@@ -8,6 +8,7 @@ o comando lê ``FORGE3D_ROBLOX_API_KEY``, ``FORGE3D_ROBLOX_API_KEY_FILE`` ou
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 import urllib.error
@@ -39,8 +40,13 @@ from .upload_ledger import (
 
 API_PADRAO = "https://apis.roblox.com"
 TAMANHO_MAX = 20 * 1024 * 1024
+CDN_WAIT_PADRAO_S = 20.0
+_ESTADOS_APROVADOS = frozenset({"MODERATION_STATE_APPROVED", "Approved", "MODERATION_APPROVED"})
+_ESTADOS_REJEITADOS = frozenset({"MODERATION_STATE_REJECTED", "Rejected", "MODERATION_REJECTED"})
 
 __all__ = [
+    "CDN_WAIT_PADRAO_S",
+    "aguardar_aprovacao_asset",
     "asset_ids_do_ledger",
     "chave_api",
     "executar",
@@ -169,6 +175,83 @@ def _http(
     raise erro_upload("Open Cloud: tentativas esgotadas")
 
 
+def _resolver_cdn_wait_s(cdn_wait_s: float | None) -> float:
+    if cdn_wait_s is not None:
+        try:
+            eff = float(cdn_wait_s)
+        except (TypeError, ValueError) as exc:
+            raise erro_upload(f"cdn-wait invalido: {cdn_wait_s!r}") from exc
+    else:
+        raw_env = (os.environ.get("FORGE3D_UPLOAD_CDN_WAIT_S") or "").strip()
+        if raw_env:
+            try:
+                eff = float(raw_env)
+            except ValueError as exc:
+                raise erro_upload(
+                    f"FORGE3D_UPLOAD_CDN_WAIT_S invalido: {raw_env!r}"
+                ) from exc
+        else:
+            eff = CDN_WAIT_PADRAO_S
+    if not math.isfinite(eff) or eff < 0:
+        raise erro_upload(f"cdn-wait precisa ser >= 0 (recebido: {eff})")
+    return eff
+
+
+def aguardar_aprovacao_asset(
+    base: str,
+    asset_id: str,
+    key: str,
+    *,
+    intervalo: float = 2.0,
+    max_espera: float = 300.0,
+    cdn_wait_s: float = CDN_WAIT_PADRAO_S,
+    estado_inicial: str | None = None,
+) -> dict[str, Any]:
+    """Aguarda moderacao Approved no Open Cloud e propagacao CDN antes de retornar."""
+    if intervalo <= 0 or max_espera <= 0:
+        raise erro_upload("intervalo e max-espera precisam ser > 0")
+    if not math.isfinite(cdn_wait_s) or cdn_wait_s < 0:
+        raise erro_upload(f"cdn-wait precisa ser >= 0 (recebido: {cdn_wait_s})")
+
+    mod_state = estado_inicial
+    if mod_state in _ESTADOS_REJEITADOS:
+        raise erro_upload(f"asset {asset_id} rejeitado pela moderacao Roblox ({mod_state})")
+
+    polled = False
+    polls = 0
+    base_norm = base.rstrip("/")
+    asset_url = f"{base_norm}/assets/v1/assets/{urllib.parse.quote(str(asset_id), safe='')}"
+    if mod_state not in _ESTADOS_APROVADOS:
+        polled = True
+        inicio = time.time()
+        while True:
+            polls += 1
+            info = _http(asset_url, key)
+            mod_state = (info.get("moderationResult") or {}).get("moderationState")
+            if mod_state in _ESTADOS_REJEITADOS:
+                raise erro_upload(
+                    f"asset {asset_id} rejeitado pela moderacao Roblox ({mod_state})"
+                )
+            if mod_state in _ESTADOS_APROVADOS:
+                break
+            if time.time() - inicio > max_espera:
+                raise erro_upload(
+                    f"moderacao do asset {asset_id} nao aprovou em {max_espera:.0f}s "
+                    f"(ultimo estado: {mod_state})"
+                )
+            time.sleep(intervalo)
+
+    if cdn_wait_s > 0:
+        time.sleep(float(cdn_wait_s))
+
+    return {
+        "moderation": mod_state,
+        "polled": polled,
+        "polls": polls,
+        "cdn_wait_s": float(cdn_wait_s),
+    }
+
+
 def executar(
     arquivo: str | Path,
     *,
@@ -183,6 +266,8 @@ def executar(
     intervalo: float = 2.0,
     max_espera: float = 300.0,
     strip_embedded_textures: bool = False,
+    wait_approved: bool = True,
+    cdn_wait_s: float | None = None,
 ) -> dict:
     caminho = Path(arquivo).expanduser()
     if not caminho.is_file():
@@ -205,6 +290,7 @@ def executar(
         raise erro_upload(f"asset_type nao suportado: {asset_type}")
     if intervalo <= 0 or max_espera <= 0:
         raise erro_upload("intervalo e max-espera precisam ser > 0")
+    eff_cdn = _resolver_cdn_wait_s(cdn_wait_s)
 
     payload_bytes: bytes | None = None
     strip_info: dict[str, Any] | None = None
@@ -251,6 +337,8 @@ def executar(
             "nome": nome,
             "request": request,
             "key_presente": bool(chave_api(exigir=False)),
+            "wait_approved": bool(wait_approved),
+            "cdn_wait_s": eff_cdn,
         }
         if strip_info is not None:
             res_dry["strip_embedded_textures"] = strip_info
@@ -282,7 +370,7 @@ def executar(
         raise erro_upload(f"upload falhou: {op['error']}")
     asset = op.get("response") or {}
     mod_state = (asset.get("moderationResult") or {}).get("moderationState")
-    if mod_state in ("MODERATION_STATE_REJECTED", "Rejected", "MODERATION_REJECTED"):
+    if mod_state in _ESTADOS_REJEITADOS:
         raise erro_upload(f"asset rejeitado pela moderacao Roblox ({mod_state})")
     asset_id = asset.get("assetId")
     if not asset_id:
@@ -299,6 +387,23 @@ def executar(
         "creator": creator,
         "url": url,
     }
+    if wait_approved:
+        info_mod = aguardar_aprovacao_asset(
+            base,
+            str(asset_id),
+            key,
+            intervalo=intervalo,
+            max_espera=max_espera,
+            cdn_wait_s=eff_cdn,
+            estado_inicial=mod_state,
+        )
+        res_ok["moderation"] = info_mod["moderation"]
+        res_ok["wait_approved"] = True
+        res_ok["cdn_wait_s"] = eff_cdn
+        res_ok["moderation_polls"] = info_mod["polls"]
+    else:
+        res_ok["wait_approved"] = False
+        res_ok["cdn_wait_s"] = 0.0
     if strip_info is not None:
         res_ok["strip_embedded_textures"] = strip_info
     return res_ok

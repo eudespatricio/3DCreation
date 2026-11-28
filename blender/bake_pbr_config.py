@@ -416,6 +416,35 @@ def filtrar_casca_interna_high(
     return {"aplicado": True, "faces_removidas": n_removidas, "faces_restantes": len(high_obj.data.polygons)}
 
 
+def _componentes_faces_bmesh(bm) -> list[list]:
+    """Agrupa faces conectadas por arestas compartilhadas."""
+    vistos: set[int] = set()
+    comps: list[list] = []
+    for f0 in bm.faces:
+        if f0.index in vistos:
+            continue
+        comp, pilha = [f0], [f0]
+        vistos.add(f0.index)
+        while pilha:
+            fc = pilha.pop()
+            for e in fc.edges:
+                for fn in e.link_faces:
+                    if fn.index not in vistos:
+                        vistos.add(fn.index)
+                        comp.append(fn)
+                        pilha.append(fn)
+        comps.append(comp)
+    return comps
+
+
+def _diag_comp_bmesh(comp: list) -> float:
+    pts = [v.co for f in comp for v in f.verts]
+    if not pts:
+        return 0.0
+    xs, ys, zs = [p.x for p in pts], [p.y for p in pts], [p.z for p in pts]
+    return math.sqrt((max(xs) - min(xs)) ** 2 + (max(ys) - min(ys)) ** 2 + (max(zs) - min(zs)) ** 2)
+
+
 def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
     """Remove espuma/casca interna presa por visibilidade de 9 raios hemisfericos em espaco local."""
     if (
@@ -437,7 +466,10 @@ def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
         if total < 200 or diag <= 1e-6:
             return {"aplicado": False, "faces_removidas": 0, "faces_restantes": total}
 
+        open_before = sum(1 for e in bm.edges if e.is_boundary)
+        n_edges_before = len(bm.edges)
         vol_before = bm.calc_volume(signed=True)
+        comps = _componentes_faces_bmesh(bm)
         bvh = BVHTree.FromBMesh(bm)
         eps = 1e-4 * diag
         ref_x, ref_y = Vector((1.0, 0.0, 0.0)), Vector((0.0, 1.0, 0.0))
@@ -458,15 +490,43 @@ def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
             if all(bvh.ray_cast(orig, d)[0] is not None for d in raios):
                 presas.append(f)
 
-        rem = len(presas)
-        if rem < 100 or not (0.15 <= (rem / float(total)) <= 0.85):
-            return {"aplicado": False, "faces_removidas": 0, "faces_restantes": total}
+        if len(comps) > 1:
+            main_comp = max(comps, key=lambda c: (len(c), _diag_comp_bmesh(c)))
+            main_indices = {f.index for f in main_comp}
+            presas = [f for f in presas if f.index not in main_indices]
+            rem = len(presas)
+            frac = rem / float(total)
+            if rem == 0 or (rem < 16 and rem < 0.02 * total) or frac > 0.85:
+                return {"aplicado": False, "faces_removidas": 0, "faces_restantes": total}
+        else:
+            rem = len(presas)
+            frac = rem / float(total)
+            if rem < 100 or not (0.15 <= frac <= 0.85):
+                return {"aplicado": False, "faces_removidas": 0, "faces_restantes": total}
 
         _deletar_faces_e_orfaos(bm, presas)
         bm.normal_update()
+        open_after = sum(1 for e in bm.edges if e.is_boundary)
+        tol_open = max(8, int(0.002 * n_edges_before))
+        if (
+            open_after > open_before + tol_open
+            or (len(comps) == 1 and open_before == 0 and open_after > 0)
+            or (len(comps) > 1 and frac < 0.15 and open_after > open_before)
+        ):
+            return {
+                "aplicado": False,
+                "faces_removidas": 0,
+                "faces_restantes": total,
+                "rollback_motivo": "boundary_edges",
+            }
         vol_after = bm.calc_volume(signed=True)
         if abs(vol_after) < max(abs(vol_before) * 0.70, 1e-6):
-            return {"aplicado": False, "faces_removidas": 0, "faces_restantes": total}
+            return {
+                "aplicado": False,
+                "faces_removidas": 0,
+                "faces_restantes": total,
+                "rollback_motivo": "volume",
+            }
 
         bm.to_mesh(obj.data)
         obj.data.update()

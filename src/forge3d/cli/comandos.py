@@ -173,7 +173,7 @@ def _run(args) -> int:
         no_cache=getattr(args, "no_cache", False),
         clean_dest=getattr(args, "clean_dest", False),
         overlap=getattr(args, "overlap", None),
-        warm_worker=getattr(args, "warm_worker", False),
+        warm_worker=getattr(args, "warm_worker", None),
     )
     if args.json:
         emit_json(relatorio)

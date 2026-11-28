@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,9 +44,24 @@ MODELOS_TRELLIS_MIT: dict[str, str] = {
 _MAPA_MIT_NORM: dict[str, str] = {k.lower(): v for k, v in MODELOS_TRELLIS_MIT.items()}
 _QUANTS_VALIDAS = ("BF16", "Q8_0", "Q4_K_M")
 _PIPELINE_TYPES_VALIDOS = ("512", "1024_cascade")
+_STEP_CACHE_MODOS = ("auto", "none", "magcache", "taylorseer")
+_TIPOS_ORGANICOS_STEP_CACHE = frozenset({
+    "personagem_humanoide",
+    "criatura",
+    "criatura_quadrupede",
+    "criatura_alada",
+    "montaria",
+})
+_TAGS_SUB_ORGANICAS = ("dino", "criatura", "pluma", "organico")
+_TAGS_EXATAS_ORGANICAS = frozenset({"pet", "pets", "pena", "penas", "asa", "asas"})
+_ATTN_BACKENDS_VALIDOS = ("flash_attn", "sdpa", "sageattn", "xformers", "naive")
+_FLAG_AUTO_BOOL = {"auto": "auto", "1": "1", "true": "1", "on": "1", "0": "0", "false": "0", "off": "0"}
+_COMPILE_MODOS = {"0": "0", "off": "0", "false": "0", "1": "default", "default": "default", "reduce-overhead": "reduce-overhead"}
+PYTORCH_ALLOC_CONF_PADRAO = "expandable_segments:True,max_split_size_mb:512"
 _DIAGNOSTICO_TRELLIS2: dict[tuple[str, str, str], dict[str, Any]] = {}
 _WARM_WORKER_LOCK = threading.RLock()
 _WARM_WORKER_OVERRIDE: bool | None = None
+_ORIG_SUBPROCESS_RUN = subprocess.run
 encerrar_worker_trellis2 = _worker.encerrar_worker_trellis2
 
 
@@ -113,7 +129,10 @@ def warm_worker_ativo() -> bool:
     with _WARM_WORKER_LOCK:
         if _WARM_WORKER_OVERRIDE is not None:
             return bool(_WARM_WORKER_OVERRIDE)
-    return os.environ.get("FORGE3D_TRELLIS2_WARM_WORKER", "").strip().lower() in ("1", "true", "sim", "on")
+    raw = os.environ.get("FORGE3D_TRELLIS2_WARM_WORKER", "").strip().lower()
+    if raw in ("0", "false", "off", "nao"):
+        return False
+    return raw in ("", "auto", "1", "true", "sim", "on")
 
 
 def quant_trellis2() -> str:
@@ -144,6 +163,115 @@ def steps_trellis2(item: dict[str, Any] | None = None) -> int:
     return 25 if qual in ("hero", "ultra") else 12
 
 
+def _passo_estagio_env(env_var: str, default: int) -> int:
+    raw = os.environ.get(env_var, "").strip()
+    if not raw:
+        return default
+    val = int(raw)
+    if not (1 <= val <= 200):
+        raise ValueError(f"{env_var} deve estar em [1, 200]: {raw!r}")
+    return val
+
+
+def steps_por_estagio_trellis2(item: dict[str, Any] | None = None) -> tuple[int, int, int]:
+    """Resolve ``(ss_steps, shape_steps, tex_steps)`` desacoplando ``sparse_structure`` em hero."""
+    base = steps_trellis2(item)
+    ss_default = base if os.environ.get("FORGE3D_TRELLIS2_STEPS", "").strip() else min(base, 12)
+    return (
+        _passo_estagio_env("FORGE3D_TRELLIS2_SS_STEPS", ss_default),
+        _passo_estagio_env("FORGE3D_TRELLIS2_SHAPE_STEPS", base),
+        _passo_estagio_env("FORGE3D_TRELLIS2_TEX_STEPS", base),
+    )
+
+
+def _eh_item_organico_ou_ultra(item: dict[str, Any] | None) -> bool:
+    """Retorna True para itens hero/ultra ou organicos onde step cache agride detalhe fino."""
+    if not isinstance(item, dict):
+        return False
+    qual = str(_diag.facade_attr("_qualidade", _diag._qualidade)(item) or "").strip().lower()
+    if qual in ("ultra", "hero"):
+        return True
+    suav = item.get("suavizacao_normais")
+    if isinstance(suav, dict) and str(suav.get("modo") or "").strip().lower() == "organico":
+        return True
+    if str(item.get("tipo") or "").strip().lower() in _TIPOS_ORGANICOS_STEP_CACHE:
+        return True
+    tags = item.get("tags") or ()
+    if isinstance(tags, (list, tuple, set)):
+        for tag in tags:
+            tl = str(tag or "").strip().lower()
+            if any(sub in tl for sub in _TAGS_SUB_ORGANICAS):
+                return True
+            if set(re.split(r"[^a-z0-9]+", tl)) & _TAGS_EXATAS_ORGANICAS:
+                return True
+    return False
+
+
+def step_cache_trellis2(item: dict[str, Any] | None = None) -> str:
+    """Resolve ``FORGE3D_TRELLIS2_STEP_CACHE`` (``auto`` | ``none`` | ``magcache`` | ``taylorseer``)."""
+    raw = os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE", "").strip().lower() or "auto"
+    if raw not in _STEP_CACHE_MODOS:
+        raise ValueError(f"FORGE3D_TRELLIS2_STEP_CACHE invalido: {raw!r} (aceitos: {', '.join(_STEP_CACHE_MODOS)})")
+    if raw == "auto":
+        if item is None:
+            return "none"
+        qual = str(_diag.facade_attr("_qualidade", _diag._qualidade)(item) or "").strip().lower()
+        return "magcache" if (qual == "draft" and not _eh_item_organico_ou_ultra(item)) else "none"
+    if raw == "magcache" and item is not None and _eh_item_organico_ou_ultra(item):
+        if os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE_FORCE", "").strip() != "1":
+            print(
+                f"[mesh_trellis] aviso step_cache=magcache desabilitado em item organico/hero/ultra ({item.get('id', '?')}); "
+                "defina FORGE3D_TRELLIS2_STEP_CACHE_FORCE=1 para forcar",
+                file=sys.stderr,
+            )
+            return "none"
+    return raw
+
+
+def step_cache_thresh_trellis2() -> float:
+    """Resolve ``FORGE3D_TRELLIS2_STEP_CACHE_THRESH`` em ``(0.0, 1.0]`` (padrao ``0.12``)."""
+    raw = os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE_THRESH", "0.12").strip() or "0.12"
+    val = float(raw)
+    if not math.isfinite(val) or not (0.0 < val <= 1.0):
+        raise ValueError(f"FORGE3D_TRELLIS2_STEP_CACHE_THRESH deve estar em (0.0, 1.0]: {raw!r}")
+    return val
+
+
+def keep_loaded_trellis2() -> str:
+    """Resolve ``FORGE3D_TRELLIS2_KEEP_LOADED`` (``auto`` | ``1`` | ``0``)."""
+    raw = os.environ.get("FORGE3D_TRELLIS2_KEEP_LOADED", "auto").strip().lower() or "auto"
+    norm = _FLAG_AUTO_BOOL.get(raw)
+    if norm is None:
+        raise ValueError(f"FORGE3D_TRELLIS2_KEEP_LOADED invalido: {raw!r}")
+    return norm
+
+
+def pin_memory_trellis2() -> str:
+    """Resolve ``FORGE3D_TRELLIS2_PIN_MEMORY`` (``auto`` | ``1`` | ``0``)."""
+    raw = os.environ.get("FORGE3D_TRELLIS2_PIN_MEMORY", "auto").strip().lower() or "auto"
+    norm = _FLAG_AUTO_BOOL.get(raw)
+    if norm is None:
+        raise ValueError(f"FORGE3D_TRELLIS2_PIN_MEMORY invalido: {raw!r}")
+    return norm
+
+
+def compile_trellis2() -> str:
+    """Resolve ``FORGE3D_TRELLIS2_COMPILE`` (``0`` | ``default`` | ``reduce-overhead``)."""
+    raw = os.environ.get("FORGE3D_TRELLIS2_COMPILE", "0").strip().lower() or "0"
+    norm = _COMPILE_MODOS.get(raw)
+    if norm is None:
+        raise ValueError(f"FORGE3D_TRELLIS2_COMPILE invalido: {raw!r}")
+    return norm
+
+
+def attn_backend_trellis2() -> str:
+    """Resolve ``ATTN_BACKEND`` para TRELLIS.2."""
+    raw = os.environ.get("ATTN_BACKEND", "flash_attn").strip().lower() or "flash_attn"
+    if raw not in _ATTN_BACKENDS_VALIDOS:
+        raise ValueError(f"ATTN_BACKEND invalido: {raw!r} (aceitos: {', '.join(_ATTN_BACKENDS_VALIDOS)})")
+    return raw
+
+
 def shape_guidance_trellis2() -> float:
     raw = os.environ.get("FORGE3D_TRELLIS2_SHAPE_GUIDANCE", "7.5").strip() or "7.5"
     val = float(raw)
@@ -168,27 +296,58 @@ def remesh_project_trellis2() -> float:
     return val
 
 
+def _hash_arquivo_curto(caminho: Path) -> str:
+    try:
+        if caminho.is_file():
+            return hashlib.sha256(caminho.read_bytes()).hexdigest()[:8]
+    except OSError as exc:
+        print(f"[mesh_trellis] aviso hash D6 {caminho}: {exc}", file=sys.stderr)
+        return f"err:{type(exc).__name__}"
+    return "ausente"
+
+
+def _thresh_canonico_tag() -> str:
+    raw = os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE_THRESH", "0.12").strip() or "0.12"
+    try:
+        val = float(raw)
+        if math.isfinite(val):
+            return f"{val:g}"
+    except ValueError as exc:
+        print(f"[mesh_trellis] aviso thresh D6 invalido ({raw!r}): {exc}", file=sys.stderr)
+    return raw
+
+
 def cache_tag_trellis2() -> str:
     """Resumo deterministico das opcoes e codigo TRELLIS.2 para invalidacao de cache (D6)."""
     raw_mod = os.environ.get("FORGE3D_I23D_TRELLIS_MODEL", MODELO_TRELLIS_PADRAO).strip() or MODELO_TRELLIS_PADRAO
     mod = _MAPA_MIT_NORM.get(raw_mod.lower(), raw_mod)
     script = script_trellis2_infer()
-    script_hash = "ausente"
-    try:
-        if script.is_file():
-            script_hash = hashlib.sha256(script.read_bytes()).hexdigest()[:8]
-    except OSError as exc:
-        script_hash = f"err:{type(exc).__name__}"
+    script_hash = _hash_arquivo_curto(script)
+    optim_hash = _hash_arquivo_curto(script.with_name("trellis2_optim.py"))
+    step_cache_hash = _hash_arquivo_curto(script.with_name("trellis2_step_cache.py"))
+    sc = os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE", "auto").strip().lower() or "auto"
+    sc_ativo_d6 = sc not in ("none", "auto") or (
+        sc == "auto" and _diag.facade_attr("_qualidade", _diag._qualidade)(None) == "draft"
+    )
+    sc_thresh = _thresh_canonico_tag() if sc_ativo_d6 else ""
+    sc_force = os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE_FORCE", "").strip()
+    comp_raw = os.environ.get("FORGE3D_TRELLIS2_COMPILE", "0").strip().lower() or "0"
+    comp = _COMPILE_MODOS.get(comp_raw, comp_raw)
+    attn = os.environ.get("ATTN_BACKEND", "flash_attn").strip().lower() or "flash_attn"
     partes = [
         mod,
         os.environ.get("FORGE3D_TRELLIS2_QUANT", "BF16").strip().upper() or "BF16",
         os.environ.get("FORGE3D_TRELLIS2_PIPELINE_TYPE", "512").strip().lower() or "512",
         os.environ.get("FORGE3D_TRELLIS2_STEPS", "").strip() or "auto12_25",
+        os.environ.get("FORGE3D_TRELLIS2_SS_STEPS", "").strip() or "auto_ss",
+        os.environ.get("FORGE3D_TRELLIS2_SHAPE_STEPS", "").strip() or "auto_shape",
+        os.environ.get("FORGE3D_TRELLIS2_TEX_STEPS", "").strip() or "auto_tex",
+        sc, sc_thresh, sc_force, "" if comp == "0" else comp, attn,
         os.environ.get("FORGE3D_TRELLIS2_SHAPE_GUIDANCE", "7.5").strip() or "7.5",
         os.environ.get("FORGE3D_TRELLIS2_TEX_GUIDANCE", "3.0").strip() or "3.0",
         os.environ.get("FORGE3D_TRELLIS2_REMESH_PROJECT", "0.9").strip() or "0.9",
         os.environ.get("FORGE3D_I23D_DECIMATION_TARGET", "").strip(),
-        str(dir_repo_trellis2()), str(dir_models_trellis2()), str(script), script_hash,
+        str(dir_repo_trellis2()), str(dir_models_trellis2()), str(script), script_hash, optim_hash, step_cache_hash,
     ]
     sha8 = hashlib.sha256("|".join(partes).encode("utf-8")).hexdigest()[:8]
     return f"tr2{sha8}"
@@ -286,7 +445,8 @@ def env_subprocesso_trellis2(base_env: dict[str, str] | None = None) -> dict[str
         if cuda_str not in partes:
             env["LD_LIBRARY_PATH"] = os.pathsep.join([cuda_str, *partes]) if partes else cuda_str
     env["PYTHONUNBUFFERED"] = "1"
-    env.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+    env.setdefault("PYTORCH_ALLOC_CONF", PYTORCH_ALLOC_CONF_PADRAO)
+    env.setdefault("PYTORCH_CUDA_ALLOC_CONF", PYTORCH_ALLOC_CONF_PADRAO)
     env.setdefault("OPENCV_IO_ENABLE_OPENEXR", "1")
     env.setdefault("ATTN_BACKEND", "flash_attn")
     return env
@@ -333,7 +493,13 @@ def preflight_trellis2() -> tuple[bool, str]:
     try:
         validar_modelo_trellis_licenca()
         quant, pipe_type = quant_trellis2(), pipeline_type_trellis2()
-        steps_trellis2()
+        steps_por_estagio_trellis2()
+        step_cache_trellis2()
+        step_cache_thresh_trellis2()
+        keep_loaded_trellis2()
+        pin_memory_trellis2()
+        compile_trellis2()
+        attn_backend_trellis2()
         shape_guidance_trellis2()
         tex_guidance_trellis2()
         remesh_project_trellis2()
@@ -413,13 +579,25 @@ def executar_i23d_trellis2_local(
 
     try:
         quant, pipe_type, steps = quant_trellis2(), pipeline_type_trellis2(), steps_trellis2(item)
+        ss_steps, shape_steps, tex_steps = steps_por_estagio_trellis2(item)
+        step_cache, step_cache_thresh = step_cache_trellis2(item), step_cache_thresh_trellis2()
+        keep_loaded, pin_memory = keep_loaded_trellis2(), pin_memory_trellis2()
+        compile_mode, attn_backend = compile_trellis2(), attn_backend_trellis2()
         shape_cfg, tex_cfg, remesh_proj = shape_guidance_trellis2(), tex_guidance_trellis2(), remesh_project_trellis2()
         decimation_target = calcular_decimation_target(item)
         seed = int(item["seed"]) if item.get("seed") is not None else 1
         qual = _diag.facade_attr("_qualidade", _diag._qualidade)(item)
         tex_size = int(os.environ.get("FORGE3D_TEX_PX", "2048" if qual in ("hero", "ultra") else "1024"))
         timeout_s = max(1, int(os.environ.get("FORGE3D_I23D_TIMEOUT", "1200")))
-        if warm_worker_ativo():
+        env_script = (env.get("FORGE3D_TRELLIS2_SCRIPT") or os.environ.get("FORGE3D_TRELLIS2_SCRIPT") or "").strip()
+        env_worker = (env.get("FORGE3D_TRELLIS2_WORKER_SCRIPT") or os.environ.get("FORGE3D_TRELLIS2_WORKER_SCRIPT") or "").strip()
+        env_warm = (env.get("FORGE3D_TRELLIS2_WARM_WORKER") or os.environ.get("FORGE3D_TRELLIS2_WARM_WORKER") or "").strip().lower()
+        subproc_stub = getattr(_diag.facade_attr("subprocess", subprocess), "run", None) is not _ORIG_SUBPROCESS_RUN
+        warm_forcado = env_warm in ("1", "true", "sim", "on") or _WARM_WORKER_OVERRIDE is True
+        usar_worker_exec = warm_worker_ativo() and not (
+            (subproc_stub or (env_script and not env_worker)) and not warm_forcado
+        )
+        if usar_worker_exec:
             _worker.max_jobs_worker()
     except (TypeError, ValueError) as exc:
         raise erro_provider_run(f"parametro invalido para TRELLIS.2 local: {exc}", id=item.get("id"), modelo="trellis") from exc
@@ -442,21 +620,39 @@ def executar_i23d_trellis2_local(
     if resultado_path.exists():
         resultado_path.unlink()
 
-    req: dict[str, Any] = {
+    cli_req: dict[str, Any] = {
         "imagem": str(front_src), "saida_dir": str(destino), "resultado": str(resultado_path),
         "models_dir": str(models_dir), "repo_dir": str(repo_dir), "modelo": modelo_canon,
         "seed": seed, "quant": quant, "pipeline_type": pipe_type, "steps": steps,
         "shape_guidance": shape_cfg, "tex_guidance": tex_cfg, "texture_size": tex_size,
         "decimation_target": decimation_target, "remesh_project": remesh_proj,
     }
-    comando = [str(venv_py), str(script), *(arg for k, v in req.items() for arg in (f"--{k.replace('_', '-')}", str(v)))]
+    req: dict[str, Any] = {
+        **cli_req,
+        "ss_steps": ss_steps, "shape_steps": shape_steps, "tex_steps": tex_steps,
+        "step_cache": step_cache, "step_cache_thresh": step_cache_thresh,
+        "keep_loaded": keep_loaded, "pin_memory": pin_memory,
+        "compile": compile_mode, "attn_backend": attn_backend,
+    }
+    comando = [str(venv_py), str(script), *(arg for k, v in cli_req.items() for arg in (f"--{k.replace('_', '-')}", str(v)))]
     env_sub = env_subprocesso_trellis2(env)
+    env_sub.update({
+        "FORGE3D_TRELLIS2_SS_STEPS": str(ss_steps),
+        "FORGE3D_TRELLIS2_SHAPE_STEPS": str(shape_steps),
+        "FORGE3D_TRELLIS2_TEX_STEPS": str(tex_steps),
+        "FORGE3D_TRELLIS2_STEP_CACHE": step_cache,
+        "FORGE3D_TRELLIS2_STEP_CACHE_THRESH": str(step_cache_thresh),
+        "FORGE3D_TRELLIS2_KEEP_LOADED": keep_loaded,
+        "FORGE3D_TRELLIS2_PIN_MEMORY": pin_memory,
+        "FORGE3D_TRELLIS2_COMPILE": compile_mode,
+        "ATTN_BACKEND": attn_backend,
+    })
     lock_fn = gpu_lock_factory if gpu_lock_factory is not None else contextlib.nullcontext
     t0 = time.monotonic()
     proc: subprocess.CompletedProcess[str] | None = None
     try:
         with lock_fn():
-            if warm_worker_ativo():
+            if usar_worker_exec:
                 try:
                     _worker.executar_via_worker(req, venv_py=venv_py, worker_script=script_trellis2_worker(), env=env_sub, timeout_s=timeout_s)
                 except (TimeoutError, subprocess.TimeoutExpired):

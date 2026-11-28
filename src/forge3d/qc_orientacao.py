@@ -7,26 +7,11 @@ from typing import Any
 
 from .errors import erro_qc
 from .profiles import FRACAO_EMPUNHADURA
-from .qc_glb import (
-    _accessor,
-    _mat4_de_no,
-    _mat4_det3,
-    _matrizes_mundo_nos,
-    malha,
-)
+from .qc_glb import _accessor, _mat4_de_no, _mat4_det3, _matrizes_mundo_nos, malha
 from .qc_glb_mat import _eh_int, _ler_indices_int, _lista_nums
 
 LIMIAR_SCORE_FRENTE = 0.035
-
-_TIPOS_ORGANICOS = frozenset(
-    {
-        "personagem_humanoide",
-        "criatura",
-        "criatura_quadrupede",
-        "criatura_alada",
-        "montaria",
-    }
-)
+_TIPOS_ORGANICOS = frozenset({"personagem_humanoide", "criatura", "criatura_quadrupede", "criatura_alada", "montaria"})
 
 
 def _desvio_pivo(regra: str, minimo_y: float, maximo_y: float) -> float | None:
@@ -139,10 +124,7 @@ def _inspecionar_facetamento_organico(gltf: dict, binario: bytes) -> dict:
             raw_norms = [n for n in _accessor(gltf, binario, norm_idx) if len(n) >= 3]
             if any(not math.isfinite(float(c)) for n in raw_norms for c in n[:3]):
                 raise erro_qc(f"normal nao finita no accessor: {norm_idx}")
-            norms = [
-                _vec3_norm((float(n[0]), float(n[1]), float(n[2])))
-                for n in raw_norms
-            ]
+            norms = [_vec3_norm((float(n[0]), float(n[1]), float(n[2]))) for n in raw_norms]
             if len(norms) < len(pos):
                 sem_normal_accessor = True
                 continue
@@ -150,14 +132,7 @@ def _inspecionar_facetamento_organico(gltf: dict, binario: bytes) -> dict:
             solda_p = [(round(p[0], 5), round(p[1], 5), round(p[2], 5)) for p in pos]
             for k in range(0, len(ids) - 2, 3):
                 i0, i1, i2 = ids[k], ids[k + 1], ids[k + 2]
-                if (
-                    i0 < 0
-                    or i1 < 0
-                    or i2 < 0
-                    or i0 >= len(pos)
-                    or i1 >= len(pos)
-                    or i2 >= len(pos)
-                ):
+                if min(i0, i1, i2) < 0 or max(i0, i1, i2) >= len(pos):
                     continue
                 p0, p1, p2 = pos[i0], pos[i1], pos[i2]
                 ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
@@ -169,51 +144,46 @@ def _inspecionar_facetamento_organico(gltf: dict, binario: bytes) -> dict:
                     ka, kb = solda_p[a], solda_p[b]
                     if ka == kb:
                         continue
-                    if ka < kb:
-                        chave = (ka, kb)
-                        na, nb = norms[a], norms[b]
-                    else:
-                        chave = (kb, ka)
-                        na, nb = norms[b], norms[a]
+                    chave, na, nb = ((ka, kb), norms[a], norms[b]) if ka < kb else ((kb, ka), norms[b], norms[a])
                     arestas_adj.setdefault(chave, []).append((fn, na, nb))
 
     if sem_normal_accessor and total_tris >= 200:
-        return {
-            "facetada": True,
-            "fracao_facetada": 1.0,
-            "arestas_suaves": total_tris,
-            "arestas_facetadas": total_tris,
-            "motivo": "malha_organica_facetada",
-        }
+        return {"facetada": True, "fracao_facetada": 1.0, "arestas_suaves": total_tris, "arestas_facetadas": total_tris, "motivo": "malha_organica_facetada"}
 
-    arestas_suaves = 0
-    arestas_facetadas = 0
+    arestas_suaves = arestas_facetadas = 0
     for faces in arestas_adj.values():
         if len(faces) != 2:
             continue
         (fn1, n1a, n1b), (fn2, n2a, n2b) = faces[0], faces[1]
-        cos_dih = _vec3_dot(fn1, fn2)
-        if cos_30 < cos_dih < cos_meio_grau:
+        if cos_30 < _vec3_dot(fn1, fn2) < cos_meio_grau:
             arestas_suaves += 1
-            split_a = _vec3_dot(n1a, n2a) < 0.9995
-            split_b = _vec3_dot(n1b, n2b) < 0.9995
-            colado_face = (
-                _vec3_dot(n1a, fn1) > 0.9995
-                and _vec3_dot(n2a, fn2) > 0.9995
-                and _vec3_dot(n1b, fn1) > 0.9995
-                and _vec3_dot(n2b, fn2) > 0.9995
-            )
-            if (split_a and split_b) or colado_face:
+            split_ab = _vec3_dot(n1a, n2a) < 0.9995 and _vec3_dot(n1b, n2b) < 0.9995
+            colado = all(_vec3_dot(nv, fn) > 0.9995 for nv, fn in ((n1a, fn1), (n2a, fn2), (n1b, fn1), (n2b, fn2)))
+            if split_ab or colado:
                 arestas_facetadas += 1
 
     fracao = (arestas_facetadas / float(arestas_suaves)) if arestas_suaves > 0 else 0.0
     facetada = total_tris >= 200 and arestas_suaves >= 8 and fracao > 0.85
+    return {"facetada": facetada, "fracao_facetada": round(fracao, 4), "arestas_suaves": arestas_suaves, "arestas_facetadas": arestas_facetadas, "motivo": "malha_organica_facetada" if facetada else None}
+
+
+def eixos_orientacao_motores(
+    perfil: dict | None = None, orientacao_export: dict | None = None
+) -> dict[str, Any]:
+    """Mapeia os eixos de frente canonicos entre Blender (+Y), glTF (-Z), Godot 4 (-Z) e Roblox (+Z)."""
+    frente_raw = (
+        (orientacao_export or {}).get("frente_gltf")
+        or ((perfil or {}).get("eixos") or {}).get("frente")
+        or "-Z"
+    )
+    frente_gltf = str(frente_raw).strip() or "-Z"
     return {
-        "facetada": facetada,
-        "fracao_facetada": round(fracao, 4),
-        "arestas_suaves": arestas_suaves,
-        "arestas_facetadas": arestas_facetadas,
-        "motivo": "malha_organica_facetada" if facetada else None,
+        "forward_axis_blender": "+Y",
+        "forward_axis_gltf": frente_gltf,
+        "forward_axis_godot": frente_gltf,
+        "forward_axis_roblox": "+Z",
+        "yaw_offset_godot_deg": 0,
+        "yaw_offset_roblox_deg": 180,
     }
 
 
@@ -490,7 +460,11 @@ def _g2_orientacao(
                 _marcar("equipavel_invertido")
 
     ok = len(motivos) == 0
-    detalhes: dict = {"ok": ok, "motivos": motivos}
+    detalhes: dict = {
+        "ok": ok,
+        "motivos": motivos,
+        **eixos_orientacao_motores(perfil),
+    }
     if avisos:
         detalhes["avisos"] = avisos
     if ossos_desalinhados:

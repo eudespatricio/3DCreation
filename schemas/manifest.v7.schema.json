@@ -187,6 +187,28 @@
         },
         "det_matriz": {
           "type": "integer"
+        },
+        "forward_axis_blender": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forward_axis_gltf": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forward_axis_godot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forward_axis_roblox": {
+          "type": "string",
+          "minLength": 1
+        },
+        "yaw_offset_godot_deg": {
+          "type": "number"
+        },
+        "yaw_offset_roblox_deg": {
+          "type": "number"
         }
       }
     },
@@ -591,6 +613,9 @@
       ]
     },
     "alpha_cards": {
+      "type": "boolean"
+    },
+    "permitir_vazado": {
       "type": "boolean"
     },
     "quantidade_cena": {

@@ -24,11 +24,8 @@ if __package__:
     )
     from .postprocess_repair import reparar_malha
     from .postprocess_scene import (
-        _escrever_concept_sidecar,
-        animar,
-        bbox_local,
-        malha_triangulada,
-        medir_geometria,
+        _escrever_concept_sidecar, animar, bbox_local, malha_triangulada,
+        medir_geometria, recentrar_apos_pose_natural,
     )
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,25 +34,12 @@ else:
     import autorig
     import bake_pbr
     import postprocess_deform
-    from postprocess_lod_col import (
-        _tem_normal_map,
-        aplicar_lod,
-        clonar_malha,
-        criar_colisor,
-        exportar,
-    )
-    from postprocess_normals_uv import (
-        _enquadrar_texturas_no_teto,
-        aplicar_weighted_normal,
-        suavizar_por_angulo,
-    )
+    from postprocess_lod_col import _tem_normal_map, aplicar_lod, clonar_malha, criar_colisor, exportar
+    from postprocess_normals_uv import _enquadrar_texturas_no_teto, aplicar_weighted_normal, suavizar_por_angulo
     from postprocess_repair import reparar_malha
     from postprocess_scene import (
-        _escrever_concept_sidecar,
-        animar,
-        bbox_local,
-        malha_triangulada,
-        medir_geometria,
+        _escrever_concept_sidecar, animar, bbox_local, malha_triangulada,
+        medir_geometria, recentrar_apos_pose_natural,
     )
 
 
@@ -194,12 +178,21 @@ def _pos_escala_rig_e_animacao(
                 if callable(fn_assar := getattr(ar, "assar_pose_rest_natural", None)):
                     raw_seed = item.get("seed") if "seed" in item else job.get("seed")
                     seed_eff = raw_seed if (raw_seed is not None and cfg_post.get("variacao_seed", True)) else None
-                    info_gerada["pose_natural"] = fn_assar(
+                    pose_info = fn_assar(
                         obj, rig_obj,
                         angulo_alvo_graus=float(cfg_post.get("angulo_braco_graus", 14.0)),
                         seed=seed_eff,
                         postura_preset=cfg_post.get("preset"),
                     )
+                    pivot_regra = str(item.get("pivot") or "base")
+                    if (
+                        isinstance(pose_info, dict)
+                        and pose_info.get("aplicado")
+                        and not bruto.get("escala_preservada")
+                        and not (bruto.get("pivos") or {}).get(pivot_regra)
+                    ):
+                        pose_info["recentralizacao_pivo"] = recentrar_apos_pose_natural(obj, rig_obj, pivot_regra)
+                    info_gerada["pose_natural"] = pose_info
 
     animacoes_geradas: list[dict] = []
     if rig_obj is not None and job.get("clipes"):

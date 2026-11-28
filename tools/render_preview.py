@@ -44,6 +44,8 @@ def _args() -> dict:
         "alto": False,
         "turntable": False,
         "square": False,
+        "render_all": False,
+        "seta_frente": False,
     }
     posicionais: list[str] = []
     i = 0
@@ -69,12 +71,18 @@ def _args() -> dict:
         elif argv[i] == "--square":
             opcoes["square"] = True
             i += 1
+        elif argv[i] == "--render-all":
+            opcoes["render_all"] = True
+            i += 1
+        elif argv[i] == "--seta-frente":
+            opcoes["seta_frente"] = True
+            i += 1
         else:
             posicionais.append(argv[i])
             i += 1
     if len(posicionais) < 2:
         raise SystemExit(
-            "uso: render_preview.py [--turntable] <glb> <saida> [--size N] [--samples N]"
+            "uso: render_preview.py [--turntable | --render-all] [--seta-frente] <glb> <saida> [--size N] [--samples N]"
         )
     opcoes["glb"] = posicionais[0]
     opcoes["saida"] = posicionais[1]
@@ -104,7 +112,7 @@ def bbox_objetos() -> tuple[Vector, Vector]:
     minimo = Vector((1e9, 1e9, 1e9))
     maximo = Vector((-1e9, -1e9, -1e9))
     for obj in bpy.context.scene.objects:
-        if obj.type != "MESH" or obj.name in ignorar:
+        if obj.type != "MESH" or obj.name in ignorar or obj.name in ("piso", "seta_frente"):
             continue
         if obj.hide_render or obj.hide_viewport:
             continue
@@ -179,6 +187,55 @@ def piso(minimo: Vector, maximo: Vector) -> None:
     obj.data.materials.append(material)
 
 
+def seta_frente(minimo: Vector, maximo: Vector) -> None:
+    """Cria seta 3D direcional vermelha/laranja emissiva no chao apontando para +Y_bl (frente)."""
+    span = max(maximo.x - minimo.x, maximo.y - minimo.y, maximo.z - minimo.z, 0.2)
+    cx = (minimo.x + maximo.x) * 0.5
+    y0 = maximo.y + 0.08 * span
+    y_mid = y0 + 0.24 * span
+    y_tip = y_mid + 0.20 * span
+    hw_shaft = 0.055 * span
+    hw_head = 0.14 * span
+    z0 = minimo.z + 0.002 * span
+    z1 = z0 + max(0.035, 0.07 * span)
+
+    perfil_xy = [
+        (cx - hw_shaft, y0),
+        (cx + hw_shaft, y0),
+        (cx + hw_shaft, y_mid),
+        (cx + hw_head, y_mid),
+        (cx, y_tip),
+        (cx - hw_head, y_mid),
+        (cx - hw_shaft, y_mid),
+    ]
+    n = len(perfil_xy)
+    verts = [(x, y, z0) for x, y in perfil_xy] + [(x, y, z1) for x, y in perfil_xy]
+    faces = [
+        tuple(range(n - 1, -1, -1)),
+        tuple(range(n, 2 * n)),
+    ]
+    for k in range(n):
+        kn = (k + 1) % n
+        faces.append((k, kn, n + kn, n + k))
+
+    malha = bpy.data.meshes.new("seta_frente")
+    malha.from_pydata(verts, [], faces)
+    malha.update()
+    obj = bpy.data.objects.new("seta_frente", malha)
+    bpy.context.collection.objects.link(obj)
+    mat = bpy.data.materials.new("seta_frente")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf is not None:
+        bsdf.inputs["Base Color"].default_value = (1.0, 0.16, 0.02, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.4
+        if "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = (1.0, 0.18, 0.02, 1.0)
+        if "Emission Strength" in bsdf.inputs:
+            bsdf.inputs["Emission Strength"].default_value = 1.6
+    obj.data.materials.append(mat)
+
+
 def luzes(centro: Vector, raio: float) -> None:
     fator_escala = max(1.0, (raio / 1.05) ** 2)
 
@@ -222,52 +279,72 @@ def camera(
     bpy.context.scene.camera = obj
 
 
-def compor_contact_sheet_2x2(
-    caminhos_4: tuple[str, str, str, str],
-    destino_png: str,
-) -> str:
-    """Compoe 4 PNGs (TL=Front -Z, TR=Right +X, BL=Back +Z, BR=3/4 Persp) em contact sheet 2x2."""
-    tl_path, tr_path, bl_path, br_path = caminhos_4
-    imgs = [bpy.data.images.load(p, check_existing=False) for p in (tl_path, tr_path, bl_path, br_path)]
+def _carregar_pixels_uniformes(caminhos: tuple[str, ...]) -> tuple[int, int, list[list[float]]]:
+    imgs = [bpy.data.images.load(p, check_existing=False) for p in caminhos]
     try:
         w, h = int(imgs[0].size[0]), int(imgs[0].size[1])
         for im in imgs[1:]:
             if int(im.size[0]) != w or int(im.size[1]) != h:
                 im.scale(w, h)
-        px_tl = list(imgs[0].pixels)
-        px_tr = list(imgs[1].pixels)
-        px_bl = list(imgs[2].pixels)
-        px_br = list(imgs[3].pixels)
-
-        out_w = w * 2
-        out_h = h * 2
-        buf = [0.0] * (out_w * out_h * 4)
-        row_len = w * 4
-        out_row_len = out_w * 4
-
-        for y in range(h):
-            src_off = y * row_len
-            # Parte inferior (y = 0..h-1 no buffer de imagem do Blender): BL (esq) e BR (dir)
-            dst_bot = y * out_row_len
-            buf[dst_bot : dst_bot + row_len] = px_bl[src_off : src_off + row_len]
-            buf[dst_bot + row_len : dst_bot + out_row_len] = px_br[src_off : src_off + row_len]
-            # Parte superior (y = h..2h-1): TL (esq) e TR (dir)
-            dst_top = (y + h) * out_row_len
-            buf[dst_top : dst_top + row_len] = px_tl[src_off : src_off + row_len]
-            buf[dst_top + row_len : dst_top + out_row_len] = px_tr[src_off : src_off + row_len]
-
-        sheet = bpy.data.images.new("turntable_2x2", width=out_w, height=out_h, alpha=True)
-        try:
-            sheet.pixels.foreach_set(buf)
-            sheet.filepath_raw = destino_png
-            sheet.file_format = "PNG"
-            sheet.save()
-        finally:
-            bpy.data.images.remove(sheet)
+        return w, h, [list(im.pixels) for im in imgs]
     finally:
         for im in imgs:
             bpy.data.images.remove(im)
+
+
+def _salvar_contact_sheet(nome: str, out_w: int, out_h: int, buf: list[float], destino_png: str) -> str:
+    sheet = bpy.data.images.new(nome, width=out_w, height=out_h, alpha=True)
+    try:
+        sheet.pixels.foreach_set(buf)
+        sheet.filepath_raw = destino_png
+        sheet.file_format = "PNG"
+        sheet.save()
+    finally:
+        bpy.data.images.remove(sheet)
     return destino_png
+
+
+def compor_contact_sheet_2x2(
+    caminhos_4: tuple[str, str, str, str],
+    destino_png: str,
+) -> str:
+    """Compoe 4 PNGs (TL=Front -Z, TR=Right +X, BL=Back +Z, BR=3/4 Persp) em contact sheet 2x2."""
+    w, h, (px_tl, px_tr, px_bl, px_br) = _carregar_pixels_uniformes(caminhos_4)
+    out_w = w * 2
+    out_h = h * 2
+    buf = [0.0] * (out_w * out_h * 4)
+    row_len = w * 4
+    out_row_len = out_w * 4
+    for y in range(h):
+        src_off = y * row_len
+        dst_bot = y * out_row_len
+        buf[dst_bot : dst_bot + row_len] = px_bl[src_off : src_off + row_len]
+        buf[dst_bot + row_len : dst_bot + out_row_len] = px_br[src_off : src_off + row_len]
+        dst_top = (y + h) * out_row_len
+        buf[dst_top : dst_top + row_len] = px_tl[src_off : src_off + row_len]
+        buf[dst_top + row_len : dst_top + out_row_len] = px_tr[src_off : src_off + row_len]
+    return _salvar_contact_sheet("turntable_2x2", out_w, out_h, buf, destino_png)
+
+
+def compor_contact_sheet_3v(
+    caminhos_3: tuple[str, str, str],
+    destino_png: str,
+) -> str:
+    """Compoe 3 PNGs (frente +Y_bl, direita -X_bl, alto +Z_bl) lado a lado (3*W x H)."""
+    w, h, pxs = _carregar_pixels_uniformes(caminhos_3)
+    out_w = w * 3
+    out_h = h
+    buf = [0.0] * (out_w * out_h * 4)
+    row_len = w * 4
+    out_row_len = out_w * 4
+    for y in range(h):
+        src_off = y * row_len
+        dst_off = y * out_row_len
+        for idx, px in enumerate(pxs):
+            buf[dst_off + idx * row_len : dst_off + (idx + 1) * row_len] = px[
+                src_off : src_off + row_len
+            ]
+    return _salvar_contact_sheet("orientacao_3v", out_w, out_h, buf, destino_png)
 
 
 def configurar_render(saida: str, size: int, samples: int) -> None:
@@ -328,6 +405,8 @@ def main() -> int:
     raio = max(raio, (maximo.z - minimo.z) / 2.0 * 1.05)
 
     piso(minimo, maximo)
+    if opcoes["render_all"] or opcoes["seta_frente"]:
+        seta_frente(minimo, maximo)
     luzes(centro, raio)
 
     # frente do asset e +Y no Blender (equivale a -Z no glTF, frente do Godot)
@@ -336,6 +415,9 @@ def main() -> int:
     # asset largo e baixo (setor de dungeon 4x4x2,4 m) estoura a moldura quando a escala vem
     # so da altura: a diagonal do footprint tambem manda. Personagem (0,9 m) nao muda.
     escala = max(escala, math.hypot(maximo.x - minimo.x, maximo.y - minimo.y) * 1.25)
+    if opcoes["render_all"] or opcoes["seta_frente"]:
+        span_seta = max(maximo.x - minimo.x, maximo.y - minimo.y, maximo.z - minimo.z, 0.2)
+        escala = max(escala, ((maximo.y - minimo.y) + 1.1 * span_seta) * 1.3)
     vistas = {
         "frente": Vector((0.0, 1.0, 0.08)),
         "tres_quartos": Vector((0.8, 1.0, 0.28)),
@@ -350,12 +432,19 @@ def main() -> int:
             "tres_quartos": Vector((0.8, 1.0, 0.28)),
         }
         vistas_persp.add("tres_quartos")
+    if opcoes["render_all"]:
+        vistas = {
+            "frente": Vector((0.0, 1.0, 0.08)),
+            "direita": Vector((-1.0, 0.0, 0.08)),
+            "alto": Vector((0.0, 0.0, 1.0)),
+        }
+        vistas_persp.clear()
     if opcoes["close"]:
         # close-up do terco superior: e onde densidade de texel e detalhe aparecem
         centro = Vector((0.0, 0.0, maximo.z - altura_total * 0.22))
         escala = altura_total * 0.42
         vistas = {"close": Vector((0.55, 1.0, 0.18))}
-    if opcoes["alto"]:
+    if opcoes["alto"] and not opcoes["render_all"]:
         # vista de cima: e a unica que mostra o lado fechado continuo de um setor (GAP-047)
         vistas["alto"] = Vector((0.55, 0.75, 1.0))
 
@@ -367,12 +456,20 @@ def main() -> int:
         camera(centro, raio, direcao, escala, perspectiva=(nome in vistas_persp))
         arq_vista = f"{saida_base}_{nome}.png"
         configurar_render(arq_vista, opcoes["size"], opcoes["samples"])
-        if nome == "alto" or opcoes["square"]:
-            # a vista de cima enquadra o footprint inteiro: moldura quadrada, nao retrato
+        if nome == "alto" or opcoes["square"] or opcoes["render_all"]:
+            # a vista de cima e orientacao 3v usam moldura quadrada (size x size)
             bpy.context.scene.render.resolution_y = opcoes["size"]
         bpy.ops.render.render(write_still=True)
         gerados[nome] = arq_vista
         print(f"RENDER_OK {arq_vista}")
+
+    if opcoes["render_all"] and all(k in gerados for k in ("frente", "direita", "alto")):
+        destino_3v = f"{saida_base}_orientacao_3v.png"
+        compor_contact_sheet_3v(
+            (gerados["frente"], gerados["direita"], gerados["alto"]),
+            destino_3v,
+        )
+        print(f"RENDER_ORIENTACAO_OK {destino_3v}")
 
     if opcoes["turntable"] and all(k in gerados for k in ("frente", "direita", "costas", "tres_quartos")):
         destino_sheet = (

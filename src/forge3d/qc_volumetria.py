@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Sequence
 import logging
 import math
 from pathlib import Path
@@ -24,6 +26,9 @@ MIN_FRONT_BACK_COVERAGE_G15B = 0.55
 MAX_THIN_SLICE_FRAC_G15B = 0.55
 MIN_Z_FILL_G15B = 0.16
 MIN_BACK_IOU_G15B = 0.40
+MAX_INTERIOR_HOLE_RATIO = 0.015
+MAX_INTERIOR_HOLE_COUNT = 4
+_TAGS_ISENTAS_VAZADO = frozenset({"vazado", "portal", "arco", "anel", "grade", "ponte"})
 _MARGEM_GRID = 4
 
 
@@ -40,6 +45,9 @@ def _nao_aplicavel() -> dict[str, Any]:
         "thin_slice_frac": 0.0,
         "z_fill_ratio": 0.0,
         "back_iou": None,
+        "interior_hole_area_ratio": 0.0,
+        "interior_hole_count": 0,
+        "buracos_por_vista": {},
     }
 
 
@@ -208,6 +216,178 @@ def _calcular_back_iou(
     return inter / float(uniao) if uniao > 0 else 0.0
 
 
+def detectar_buracos_silhueta_2d(
+    mask_bin: Sequence[bool], w: int, h: int, *, min_area_px: int = 3
+) -> dict[str, Any]:
+    """Detecta buracos internos (fundo nao alcancavel da borda) via BFS 4-conexo em mascara binaria."""
+    total = w * h
+    if w <= 0 or h <= 0 or len(mask_bin) < total:
+        return {"filled_px": 0, "hole_px": 0, "interior_hole_area_ratio": 0.0, "interior_hole_count": 0}
+    filled_px = sum(1 for i in range(total) if mask_bin[i])
+    if filled_px == 0:
+        return {"filled_px": 0, "hole_px": 0, "interior_hole_area_ratio": 0.0, "interior_hole_count": 0}
+
+    exterior = bytearray(total)
+    fila: deque[int] = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            idx = y * w + x
+            if not mask_bin[idx] and not exterior[idx]:
+                exterior[idx] = 1
+                fila.append(idx)
+    for y in range(1, h - 1):
+        for x in (0, w - 1):
+            idx = y * w + x
+            if not mask_bin[idx] and not exterior[idx]:
+                exterior[idx] = 1
+                fila.append(idx)
+
+    while fila:
+        cur = fila.popleft()
+        cx, cy = cur % w, cur // w
+        if cx > 0 and not mask_bin[cur - 1] and not exterior[cur - 1]:
+            exterior[cur - 1] = 1
+            fila.append(cur - 1)
+        if cx + 1 < w and not mask_bin[cur + 1] and not exterior[cur + 1]:
+            exterior[cur + 1] = 1
+            fila.append(cur + 1)
+        if cy > 0 and not mask_bin[cur - w] and not exterior[cur - w]:
+            exterior[cur - w] = 1
+            fila.append(cur - w)
+        if cy + 1 < h and not mask_bin[cur + w] and not exterior[cur + w]:
+            exterior[cur + w] = 1
+            fila.append(cur + w)
+
+    visitado_h = bytearray(total)
+    hole_px = 0
+    interior_hole_count = 0
+    for idx0 in range(total):
+        if mask_bin[idx0] or exterior[idx0] or visitado_h[idx0]:
+            continue
+        visitado_h[idx0] = 1
+        fila.append(idx0)
+        comp_area = 0
+        while fila:
+            cur = fila.popleft()
+            comp_area += 1
+            cx, cy = cur % w, cur // w
+            if cx > 0 and not mask_bin[cur - 1] and not exterior[cur - 1] and not visitado_h[cur - 1]:
+                visitado_h[cur - 1] = 1
+                fila.append(cur - 1)
+            if cx + 1 < w and not mask_bin[cur + 1] and not exterior[cur + 1] and not visitado_h[cur + 1]:
+                visitado_h[cur + 1] = 1
+                fila.append(cur + 1)
+            if cy > 0 and not mask_bin[cur - w] and not exterior[cur - w] and not visitado_h[cur - w]:
+                visitado_h[cur - w] = 1
+                fila.append(cur - w)
+            if cy + 1 < h and not mask_bin[cur + w] and not exterior[cur + w] and not visitado_h[cur + w]:
+                visitado_h[cur + w] = 1
+                fila.append(cur + w)
+        if comp_area >= min_area_px:
+            interior_hole_count += 1
+            hole_px += comp_area
+
+    denom = filled_px + hole_px
+    ratio = round(hole_px / float(denom), 6) if denom > 0 else 0.0
+    return {
+        "filled_px": filled_px,
+        "hole_px": hole_px,
+        "interior_hole_area_ratio": ratio,
+        "interior_hole_count": interior_hole_count,
+    }
+
+
+def _rasterizar_vista_2d(
+    pos: Sequence[tuple[float, float, float]],
+    tris: Sequence[tuple[int, int, int]],
+    eixos: tuple[tuple[int, float], tuple[int, float]],
+    tamanho: int,
+    margem: int = _MARGEM_GRID,
+) -> list[bool]:
+    (iu, su), (iv, sv) = eixos
+    us = [p[iu] * su for p in pos]
+    vs = [p[iv] * sv for p in pos]
+    min_u, max_v = min(us), max(vs)
+    bw = max(max(us) - min_u, 1e-6)
+    bh = max(max_v - min(vs), 1e-6)
+    escala = max(1, tamanho - 2 * margem) / max(bw, bh)
+    ox = (tamanho - bw * escala) / 2.0
+    oy = (tamanho - bh * escala) / 2.0
+    sx_v = [ox + (u - min_u) * escala for u in us]
+    sy_v = [oy + (max_v - v) * escala for v in vs]
+
+    im = Image.new("L", (tamanho, tamanho), 0)
+    draw, n_pts = ImageDraw.Draw(im), len(pos)
+    for a, b, c in tris:
+        if 0 <= a < n_pts and 0 <= b < n_pts and 0 <= c < n_pts:
+            draw.polygon([(sx_v[a], sy_v[a]), (sx_v[b], sy_v[b]), (sx_v[c], sy_v[c])], fill=255)
+    return [px > 0 for px in list(im.getdata())]
+
+
+def avaliar_buracos_silhueta_glb(
+    pos: Sequence[tuple[float, float, float]],
+    tris: Sequence[tuple[int, int, int]],
+    item: dict,
+    *,
+    tamanho: int = 96,
+) -> dict[str, Any]:
+    """Rasteriza 5 vistas ortograficas e reprova perfuracoes internas nao autorizadas."""
+    item_d = item if isinstance(item, dict) else {}
+    tags = {str(t).strip().lower() for t in (item_d.get("tags") or [])}
+    rota = str(item_d.get("rota") or "").strip()
+    isento = (
+        not pos
+        or not tris
+        or len(tris) <= 48
+        or bool(item_d.get("permitir_vazado"))
+        or bool(tags & _TAGS_ISENTAS_VAZADO)
+        or bool(item_d.get("alpha_cards"))
+        or bool(item_d.get("extrudir_2d"))
+        or rota == "extrude_2d"
+        or str(item_d.get("tipo") or "").strip() in ("textura", "mapa_setor")
+        or (rota == "blocky" and len(tris) <= 128)
+    )
+    if isento:
+        return {
+            "aplicavel": False,
+            "aprovado": True,
+            "motivos": [],
+            "max_interior_hole_area_ratio": 0.0,
+            "max_interior_hole_count": 0,
+            "buracos_por_vista": {},
+        }
+
+    tam = max(24, int(tamanho))
+    vistas_proj: dict[str, tuple[tuple[int, float], tuple[int, float]]] = {
+        "front": ((0, 1.0), (1, 1.0)),
+        "back": ((0, -1.0), (1, 1.0)),
+        "left": ((2, 1.0), (1, 1.0)),
+        "right": ((2, -1.0), (1, 1.0)),
+        "top": ((0, 1.0), (2, 1.0)),
+    }
+    buracos_por_vista: dict[str, dict[str, Any]] = {}
+    max_ratio = 0.0
+    max_count = 0
+    for nome_v, eixos_v in vistas_proj.items():
+        mask_v = _rasterizar_vista_2d(pos, tris, eixos_v, tam)
+        res_v = detectar_buracos_silhueta_2d(mask_v, tam, tam, min_area_px=3)
+        buracos_por_vista[nome_v] = res_v
+        max_ratio = max(max_ratio, float(res_v["interior_hole_area_ratio"]))
+        max_count = max(max_count, int(res_v["interior_hole_count"]))
+
+    motivos: list[str] = []
+    if max_ratio > MAX_INTERIOR_HOLE_RATIO or max_count > MAX_INTERIOR_HOLE_COUNT:
+        motivos.append("silhueta_buracos_internos")
+    return {
+        "aplicavel": True,
+        "aprovado": len(motivos) == 0,
+        "motivos": motivos,
+        "max_interior_hole_area_ratio": round(max_ratio, 6),
+        "max_interior_hole_count": max_count,
+        "buracos_por_vista": buracos_por_vista,
+    }
+
+
 def avaliar_volumetria_glb(
     gltf: dict, binario: bytes, item: dict, info: dict, *, concept_back: Path | None = None, tamanho: int = 64
 ) -> dict[str, Any]:
@@ -233,6 +413,7 @@ def avaliar_volumetria_glb(
     )
     back_iou = _calcular_back_iou(pos, tris, concept_back, max(16, int(tamanho)))
     shell_solidity = aabb_fill / max(sil_bbox_frac * z_fill_ratio, 1e-6)
+    bur_res = avaliar_buracos_silhueta_glb(pos, tris, item_d, tamanho=max(96, int(tamanho)))
 
     motivos: list[str] = []
     if depth_ratio_z < MIN_DEPTH_RATIO_G15B or (
@@ -247,10 +428,15 @@ def avaliar_volumetria_glb(
         motivos.append("cavidade_ou_cobertura_traseira")
     if thin_slice_frac > MAX_THIN_SLICE_FRAC_G15B:
         motivos.append("casca_fina_colapsada")
-    if z_fill_ratio < MIN_Z_FILL_G15B and aabb_fill < 0.14:
+    eh_alado_solido = shell_solidity >= 0.50 and front_cov >= 0.90 and back_cov >= 0.90
+    if z_fill_ratio < MIN_Z_FILL_G15B and aabb_fill < 0.14 and not eh_alado_solido:
         motivos.append("cavidade_profunda_z")
     if back_iou is not None and back_iou < MIN_BACK_IOU_G15B:
         motivos.append("baixa_fidelidade_traseira")
+    if bur_res["aplicavel"] and not bur_res["aprovado"]:
+        for motivo_b in bur_res["motivos"]:
+            if motivo_b not in motivos:
+                motivos.append(motivo_b)
 
     return {
         "aplicavel": True,
@@ -264,4 +450,7 @@ def avaliar_volumetria_glb(
         "thin_slice_frac": round(thin_slice_frac, 4),
         "z_fill_ratio": round(z_fill_ratio, 4),
         "back_iou": None if back_iou is None else round(back_iou, 4),
+        "interior_hole_area_ratio": bur_res["max_interior_hole_area_ratio"],
+        "interior_hole_count": bur_res["max_interior_hole_count"],
+        "buracos_por_vista": bur_res["buracos_por_vista"],
     }

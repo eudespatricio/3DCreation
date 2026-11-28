@@ -17,7 +17,7 @@ from .errors import ForgeError, erro_ambiente, erro_bpy
 
 __all__ = ["binario", "versao", "script", "executar", "preflight", "PIPELINE_VERSION"]
 
-PIPELINE_VERSION = "0.9.14"
+PIPELINE_VERSION = "0.9.15"
 VERSAO_MIN = (4, 2)
 VERSAO_MAX = (4, 3)
 
@@ -98,6 +98,18 @@ def _preparar_job(job: dict) -> dict:
                 preparado[chave] = item[chave]
         if "clipes" in item and "clipes_pedidos" not in preparado:
             preparado["clipes_pedidos"] = list(item["clipes"])
+        perfil_d = preparado.get("perfil")
+        i23d_cfg = (perfil_d.get("i23d") or {}) if isinstance(perfil_d, dict) else {}
+        eh_i23d = str(item.get("rota") or "").strip().lower() == "i23d"
+        if eh_i23d:
+            v_raw = item.get("vistas")
+            pediu_v4 = (not isinstance(v_raw, bool)) and v_raw in (4, "4")
+            vo_item = item.get("vistas_ortograficas")
+            tem_vo = isinstance(vo_item, dict) and bool(vo_item)
+            if not pediu_v4 and not tem_vo:
+                preparado.setdefault("vistas", int(i23d_cfg.get("vistas_padrao", 1)))
+                if not isinstance(preparado.get("vistas_ortograficas"), dict) or not preparado["vistas_ortograficas"]:
+                    preparado["vistas_ortograficas"] = dict(i23d_cfg.get("vistas_ortograficas_padrao") or {})
     lote_spec = preparado.get("lote_spec") or preparado.get("spec")
     if (
         isinstance(lote_spec, dict)

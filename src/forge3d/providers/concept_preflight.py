@@ -225,6 +225,90 @@ def aplicar_auto_pad_wddm(
     return dst, {"auto_padded": True, "fg_fill_antes": round(fill_atual, 4), "fg_fill_pos": round(fill_pos, 4), "largura": new_w, "altura": new_h}
 
 
+def _preencher_micro_buracos_rgba(rgba: Image.Image, max_hole_frac: float = 0.02) -> tuple[Image.Image, int]:
+    """Fecha micro-buracos transparentes internos (< ``max_hole_frac`` do foreground) em RGBA ja recortado."""
+    w, h = rgba.size
+    n = w * h
+    if n <= 0 or max_hole_frac <= 0.0:
+        return rgba, 0
+    raw = bytearray(rgba.tobytes())
+    trans = [raw[i * 4 + 3] < 160 for i in range(n)]
+    fg_area = n - sum(1 for v in trans if v)
+    if fg_area <= 0 or not any(trans):
+        return rgba, 0
+    lim_area = max_hole_frac * float(fg_area)
+    visitado = bytearray(n)
+    fila: deque[int] = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            idx = y * w + x
+            if trans[idx] and not visitado[idx]:
+                visitado[idx] = 1
+                fila.append(idx)
+    for y in range(h):
+        for x in (0, w - 1):
+            idx = y * w + x
+            if trans[idx] and not visitado[idx]:
+                visitado[idx] = 1
+                fila.append(idx)
+    while fila:
+        cur = fila.popleft()
+        cx, cy = cur % w, cur // w
+        for dx, dy in _VIZINHOS_4:
+            nx, ny = cx + dx, cy + dy
+            if 0 <= nx < w and 0 <= ny < h:
+                ni = ny * w + nx
+                if trans[ni] and not visitado[ni]:
+                    visitado[ni] = 1
+                    fila.append(ni)
+
+    preenchidos = 0
+    for i in range(n):
+        if trans[i] and not visitado[i]:
+            visitado[i] = 1
+            comp = [i]
+            q = deque([i])
+            while q:
+                cur = q.popleft()
+                cx, cy = cur % w, cur // w
+                for dx, dy in _VIZINHOS_4:
+                    nx, ny = cx + dx, cy + dy
+                    if 0 <= nx < w and 0 <= ny < h:
+                        ni = ny * w + nx
+                        if trans[ni] and not visitado[ni]:
+                            visitado[ni] = 1
+                            q.append(ni)
+                            comp.append(ni)
+            if float(len(comp)) < lim_area:
+                preenchidos += 1
+                pendentes = set(comp)
+                while pendentes:
+                    resolvidos: list[tuple[int, int, int, int]] = []
+                    for pi in pendentes:
+                        cx, cy = pi % w, pi // w
+                        viz = [
+                            (cy + dy) * w + (cx + dx)
+                            for dx, dy in _VIZINHOS_4
+                            if 0 <= cx + dx < w and 0 <= cy + dy < h
+                            and ((cy + dy) * w + (cx + dx)) not in pendentes
+                            and (not trans[(cy + dy) * w + (cx + dx)] or raw[((cy + dy) * w + (cx + dx)) * 4 + 3] == 255)
+                        ]
+                        if viz:
+                            r_m = round(sum(raw[v * 4] for v in viz) / len(viz))
+                            g_m = round(sum(raw[v * 4 + 1] for v in viz) / len(viz))
+                            b_m = round(sum(raw[v * 4 + 2] for v in viz) / len(viz))
+                            resolvidos.append((pi, r_m, g_m, b_m))
+                    if not resolvidos:
+                        for pi in pendentes:
+                            raw[pi * 4 + 3] = 255
+                        break
+                    for pi, r_m, g_m, b_m in resolvidos:
+                        o = pi * 4
+                        raw[o], raw[o + 1], raw[o + 2], raw[o + 3] = r_m, g_m, b_m, 255
+                        pendentes.discard(pi)
+    return (Image.frombytes("RGBA", (w, h), bytes(raw)) if preenchidos else rgba), preenchidos
+
+
 def validar_e_preparar_concept_2d(
     imagem: str | Path | Image.Image, destino: str | Path, item: dict[str, Any] | None = None,
     *, env: dict[str, str] | None = None, min_dim_lint: int = MIN_DIM_LINT_PADRAO,
@@ -239,15 +323,23 @@ def validar_e_preparar_concept_2d(
             dst_png.parent.mkdir(parents=True, exist_ok=True)
             imagem.convert("RGBA").save(dst_png, format="PNG")
         return (dst_png if isinstance(imagem, Image.Image) else Path(imagem)), {"ok": True, "ativo": False, "auto_padded": False, "erros": [], "falhas": [], "avisos": []}
-    rel = avaliar_concept_2d(imagem, item=item, min_dim_lint=min_dim_lint)
+    rgba = _carregar_rgba(imagem)
+    buracos_preenchidos = 0
+    entrada_eval: str | Path | Image.Image = imagem
+    if min(rgba.getchannel("A").tobytes()) < 250:
+        rgba_limpa, buracos_preenchidos = _preencher_micro_buracos_rgba(rgba)
+        if buracos_preenchidos > 0:
+            rgba = rgba_limpa
+            entrada_eval = rgba_limpa
+    rel = avaliar_concept_2d(entrada_eval, item=item, min_dim_lint=min_dim_lint)
     rel["ativo"] = True
+    rel["micro_buracos_preenchidos"] = buracos_preenchidos
     if not rel["ok"]:
         raise erro_provider_run(f"preflight 2D reprovou concept ({', '.join(rel['erros'])})", id=(item or {}).get("id"), erros=rel["erros"], preflight_2d=rel)
-    rgba = _carregar_rgba(imagem)
     if not rel["lint_aplicado"] and min(rgba.getchannel("A").tobytes()) >= 250:
         if isinstance(imagem, Image.Image):
             dst_png.parent.mkdir(parents=True, exist_ok=True)
             rgba.save(dst_png, format="PNG")
         return (dst_png if isinstance(imagem, Image.Image) else Path(imagem)), {**rel, "auto_padded": False, "fg_fill_antes": rel["fg_fill"], "fg_fill_pos": rel["fg_fill"]}
-    out_path, pad_info = aplicar_auto_pad_wddm(imagem, dst_png, fg_fill=float(rel["fg_fill"]))
+    out_path, pad_info = aplicar_auto_pad_wddm(entrada_eval, dst_png, fg_fill=float(rel["fg_fill"]))
     return out_path, {**rel, **pad_info}

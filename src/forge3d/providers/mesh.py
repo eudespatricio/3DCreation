@@ -93,6 +93,8 @@ def _conceito_usa_gpu_local(item: dict) -> bool:
         prov_c = _concept.resolver_provider_conceito(item)
     except ValueError:
         return False
+    if prov_c == "z_image_turbo":
+        return True
     return prov_c == "sd15" and not _concept._device().startswith("cpu")
 
 

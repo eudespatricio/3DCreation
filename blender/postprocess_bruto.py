@@ -14,6 +14,7 @@ from mathutils import Matrix, Vector
 if __package__:
     from . import autorig, bake_pbr, extrude_2d, organic_sculpt
     from . import postprocess_normals_uv as _nuv
+    from . import postprocess_repair as _rp
     from .postprocess_canon import _alinhar_frente_humanoide, canonicalizar
     from .postprocess_normals_uv import aplicar_weighted_normal, suavizar_por_angulo
     from .postprocess_repair import reparar_malha
@@ -31,6 +32,7 @@ else:
     import extrude_2d
     import organic_sculpt
     import postprocess_normals_uv as _nuv
+    import postprocess_repair as _rp
     from postprocess_canon import _alinhar_frente_humanoide, canonicalizar
     from postprocess_normals_uv import aplicar_weighted_normal, suavizar_por_angulo
     from postprocess_repair import reparar_malha
@@ -269,8 +271,10 @@ def _preparar_bruto_arquivo(
         "px": px,
         "px_sub": px_sub,
         "qualidade_item": str(qualidade_item or "").strip().lower(),
+        "tipo_item": str(item.get("tipo") or "").strip(),
         "item_bake_check": item_bake_check,
         "usar_bake_high_low": usar_bake_high_low,
+        "alpha_cards_ativo": bool(alpha_cards_ativo),
     }
 
 
@@ -281,6 +285,10 @@ def _reduzir_low(
     retopo, qf_faces, proteger = ctx["retopologia_pedida"], ctx["quadriflow_faces"], ctx["proteger"]
     eh_org = bool(cfg_suav.get("eh_organico", proteger))
     ang_sharp = float(ctx.get("angulo_smooth", 38.0))
+    if callable(fn_retry := getattr(_rp, "aplicar_voxel_solidify_retry", None)):
+        if (rep_vr := fn_retry(alvo_o, alpha_cards_ativo=bool(ctx.get("alpha_cards_ativo", False)), eh_organico=eh_org)) is not None:
+            info_gerada["retry_voxel_solidify"] = True
+            info_gerada["reparo_pos_voxel_retry"] = rep_vr
     if retopo == "quadriflow":
         if _chamar_compat(
             retopo_fn, alvo_o, lim_t, alvo_faces=qf_faces, eh_organico=eh_org,
@@ -293,6 +301,7 @@ def _reduzir_low(
         _chamar_compat(
             decimar_fn, alvo_o, lim_t, proteger_cabeca_maos=proteger,
             eh_organico=eh_org, angulo_sharp_graus=ang_sharp,
+            permitir_bordas_abertas=bool(ctx.get("alpha_cards_ativo", False)),
         )
     if cfg_suav["corrective_smooth"] and malha_triangulada(alvo_o) >= 120:
         if ctx.get("usar_bake_high_low"):
@@ -318,6 +327,10 @@ def _reduzir_e_suavizar_sem_bake(
     fn_uv_ov = getattr(_nuv, "tem_uv_sobreposta", None)
     qf_aplicado = False
     info_gerada["triangulos_antes_decimate"] = malha_triangulada(obj)
+    if callable(fn_retry := getattr(_rp, "aplicar_voxel_solidify_retry", None)):
+        if (rep_vr := fn_retry(obj, alpha_cards_ativo=alpha_cards_ativo, eh_organico=eh_org)) is not None:
+            info_gerada["retry_voxel_solidify"] = True
+            info_gerada["reparo_pos_voxel_retry"] = rep_vr
     if ctx["retopologia_pedida"] == "quadriflow":
         if _chamar_compat(
             retopo_fn, obj, limite_tris, alvo_faces=ctx["quadriflow_faces"], eh_organico=eh_org,
@@ -326,21 +339,24 @@ def _reduzir_e_suavizar_sem_bake(
         ):
             qf_aplicado = True
             info_gerada["retopologia"] = "quadriflow"
-            _chamar_compat(uv_fn, obj, eh_organico=eh_org)
+            _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
     if malha_triangulada(obj) > limite_tris:
         _chamar_compat(
             decimar_fn, obj, limite_tris, proteger_cabeca_maos=proteger,
             eh_organico=eh_org, angulo_sharp_graus=angulo_smooth,
+            permitir_bordas_abertas=alpha_cards_ativo,
         )
         info_gerada["reparo_pos_decimate"] = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
         if not obj.data.uv_layers or (callable(fn_uv_ov) and fn_uv_ov(obj)):
-            info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org)
+            info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
         if cfg_suav["corrective_smooth"] and malha_triangulada(obj) >= 120:
             info_gerada["corrective_smooth"] = organic_sculpt.aplicar_corrective_smooth(
                 obj, iteracoes=2, fator=0.35
             )
     elif bruto.get("armadura_modular"):
         info_gerada["reparo_pos_decimate"] = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
+    if not obj.data.uv_layers:
+        info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
     info_gerada["smooth"] = suavizar_por_angulo(obj, angulo_graus=angulo_smooth)
     weighted = False
     if rig_obj is None and cfg_suav["weighted_normals"] and not bruto.get("armadura_modular"):
@@ -406,12 +422,13 @@ def _preparar_low_antes_escala(
         _chamar_compat(
             decimar_fn, obj, max(50, int(lim_t * 0.97)),
             proteger_cabeca_maos=ctx["proteger"], eh_organico=eh_org, angulo_sharp_graus=ang_sharp,
+            permitir_bordas_abertas=alpha_cards_ativo,
         )
         info_reparo = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
     info_gerada["reparo_pos_decimate"] = info_reparo
     info_gerada["triangulos_pos_decimate"] = malha_triangulada(obj)
     info_gerada["smooth"] = suavizar_por_angulo(obj, angulo_graus=ctx["angulo_smooth"])
-    info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org)
+    info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
     weighted = False
     if cfg_suav["weighted_normals"] and rig_obj is None and not bruto.get("armadura_modular"):
         info_gerada["weighted_normal"] = aplicar_weighted_normal(obj)

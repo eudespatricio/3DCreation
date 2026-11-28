@@ -38,20 +38,11 @@ else:
 
 
 def _sementes_osso_ilha(
-    ilha: list[int],
-    adj: list[list[tuple[int, float]]],
-    coords: list[Vector],
-    coords_xyz: list[tuple[float, float, float]],
-    o: dict,
-    m: dict,
-    bracos_baixos: bool,
-    e_ilha_central: bool,
-    tem_lado_l: bool,
-    tem_lado_r: bool,
-    d_global_min: float | None = None,
-    tem_neck: bool = True,
-    lim: dict[str, float] | None = None,
-    tem_ombro: bool = True,
+    ilha: list[int], adj: list[list[tuple[int, float]]], coords: list[Vector],
+    coords_xyz: list[tuple[float, float, float]], o: dict, m: dict, bracos_baixos: bool,
+    e_ilha_central: bool, tem_lado_l: bool, tem_lado_r: bool,
+    d_global_min: float | None = None, tem_neck: bool = True,
+    lim: dict[str, float] | None = None, tem_ombro: bool = True,
 ) -> dict[int, float]:
     """Seleciona sementes anatômicas multi-quadrante na superfície da ilha para um osso."""
     nome = o["nome"]
@@ -329,10 +320,13 @@ def _pesos_ilha_geodesicos(
             if 1 <= cat_id <= 3 and arms_abducted and abs_x > leg_x_cap:
                 continue
             if cat_id == 1:
-                if vz < upper_leg_z_min - 0.06 * h or vz > leg_z_max:
+                leg_z_soft = m["hip_z"] - 0.01 * h
+                if vz < upper_leg_z_min - 0.06 * h or vz > leg_z_max + 0.045 * h:
                     continue
                 if vz < upper_leg_z_min:
                     d += (upper_leg_z_min - vz) * 6.0
+                elif vz > leg_z_soft:
+                    d += (vz - leg_z_soft) * 4.5
             if cat_id == 2 and (vz < z_min_floor or vz > lower_leg_z_max):
                 continue
             if cat_id == 3 and vz > foot_z_max:
@@ -360,19 +354,26 @@ def _pesos_ilha_geodesicos(
                 prox_r15 = (not tem_ombro) and (nome in _OSSOS_BRACO_PROXIMAL_R15)
                 z_cut_a = arm_z_cut_lo if prox_r15 else arm_z_cut
                 min_x_a = ombro_min_x if prox_r15 else arm_root_x
-                min_x_soft = max(x_tol, 0.55 * min_x_a) if nome in prox_arm_geral else min_x_a
+                min_x_soft = max(x_tol, 0.55 * min_x_a) if (nome in prox_arm_geral and (not prox_r15 or vz >= arm_z_cut)) else min_x_a
                 if vz >= z_cut_a:
                     if abs_x < min_x_soft:
                         continue
                     if abs_x < min_x_a:
-                        d += (min_x_a - abs_x) * 8.0
+                        d += (min_x_a - abs_x) * (4.0 if (prox_r15 and vz >= arm_z_cut) else 8.0)
                     if tem_ombro and arms_abducted and nome in ("UpperArm.L", "UpperArm.R") and abs_x < sh_x_eff:
                         d += (sh_x_eff - abs_x) * 8.0
-                    if e_ilha_central and abs_x < arm_deltoid_x:
-                        d += (arm_deltoid_x - abs_x) * (2.0 if prox_r15 else 4.5)
-                    z_hi_a = m["shoulder_z"] if prox_r15 else shoulder_z_hi
-                    if vz > z_hi_a:
-                        d += (vz - z_hi_a) * (14.0 if prox_r15 else 3.5)
+                    if e_ilha_central:
+                        x_lim_delt = sh_x_eff if prox_r15 else arm_deltoid_x
+                        if abs_x < x_lim_delt:
+                            d += (x_lim_delt - abs_x) * (2.0 if prox_r15 else 4.5)
+                    if prox_r15:
+                        if abs_x < arm_root_x:
+                            if vz > m["shoulder_z"]:
+                                d += (vz - m["shoulder_z"]) * 14.0
+                        elif vz > shoulder_z_hi:
+                            d += (vz - shoulder_z_hi) * 3.5
+                    elif vz > shoulder_z_hi:
+                        d += (vz - shoulder_z_hi) * 3.5
                 elif (arms_abducted and vz <= arm_hip_block_z and abs_x < hips_max_x) or not (bracos_baixos and abs_x > braco_baixo_min_x and vz >= arm_z_min):
                     continue
             elif cat_id == 6:
@@ -398,7 +399,8 @@ def _pesos_ilha_geodesicos(
                     d += (abs_x - neck_max_x) * 5.0
             elif cat_id >= 8:
                 z_cut_tr = (spine_z_min if cat_id == 11 else upper_torso_z_min) if (arms_abducted and cat_id <= 11) else arm_z_cut_lo
-                if abs_x > tronco_max_x and vz >= z_cut_tr:
+                tronco_hard_x = (tronco_max_x + 0.03 * h) if (cat_id == 9 and vz >= arm_z_cut_lo) else tronco_max_x
+                if abs_x > tronco_hard_x and vz >= z_cut_tr:
                     continue
                 if cat_id in (8, 9):
                     z_lo = chest_z_min if cat_id == 8 else upper_torso_z_min
@@ -406,8 +408,8 @@ def _pesos_ilha_geodesicos(
                     if vz < z_lo or vz > z_hi:
                         continue
                     # Rampa lateral suave na axila/deltoide para evitar degrau brusco em tronco_max_x.
-                    if arms_abducted and arm_root_x < abs_x <= tronco_max_x:
-                        d += (abs_x - arm_root_x) * 8.0
+                    if arms_abducted and arm_root_x < abs_x <= tronco_hard_x:
+                        d += (abs_x - arm_root_x) * (4.5 if cat_id == 9 else 8.0)
                     if cat_id == 8 and vz > chest_z_max and abs_x <= head_max_x * 0.9:
                         d += (vz - chest_z_max) * 4.0
                 elif cat_id == 10 and (vz < spine1_z_min or vz > spine1_z_max):
@@ -473,12 +475,16 @@ def _pesos_ilha_geodesicos(
                 d = dist_v[vi]
                 if d >= inf or not _osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b):
                     continue
-                if cat_id in (4, 5) and e_ilha_central and abs_x < arm_deltoid_x:
+                if cat_id in (4, 5) and e_ilha_central:
                     prox_r15 = (not tem_ombro) and (nome in _OSSOS_BRACO_PROXIMAL_R15)
-                    fator_d = 3.0 if cat_id == 4 else (2.0 if prox_r15 else 4.5)
-                    d += (arm_deltoid_x - abs_x) * fator_d
-                elif cat_id in (8, 9) and arms_abducted and arm_root_x < abs_x <= tronco_max_x:
-                    d += (abs_x - arm_root_x) * 8.0
+                    x_lim_delt = sh_x_eff if (cat_id == 5 and prox_r15) else arm_deltoid_x
+                    if abs_x < x_lim_delt:
+                        fator_d = 3.0 if cat_id == 4 else (2.0 if prox_r15 else 4.5)
+                        d += (x_lim_delt - abs_x) * fator_d
+                elif cat_id in (8, 9) and arms_abducted:
+                    t_lim_x = (tronco_max_x + 0.03 * h) if (cat_id == 9 and _vz >= arm_z_cut_lo) else tronco_max_x
+                    if arm_root_x < abs_x <= t_lim_x:
+                        d += (abs_x - arm_root_x) * (4.5 if cat_id == 9 else 8.0)
                 de = d + eps
                 de2 = de * de
                 brutos_wn.append((1.0 / (de2 * de2), nome))

@@ -21,6 +21,74 @@ from .qc_orientacao import _desvio_pivo, _g2_orientacao
 logger = logging.getLogger(__name__)
 
 
+_TAGS_ISENTAS_VAZADO = frozenset({"vazado", "portal", "arco", "anel", "grade", "ponte"})
+_TIPOS_CRIATURA_UNICA = frozenset({"criatura", "criatura_quadrupede", "criatura_alada", "montaria"})
+_TIPOS_ORGANICOS_G2B = frozenset({"personagem_humanoide", *_TIPOS_CRIATURA_UNICA})
+
+
+def avaliar_g2b_topologia(
+    topo: dict,
+    item: dict,
+    *,
+    permite_alpha_cards: bool = False,
+) -> dict:
+    """Avalia invariantes topologicos G2b (bordas abertas, ilhas fragmentadas, genero)."""
+    item_d = item if isinstance(item, dict) else {}
+    bordas_abertas = int(topo.get("bordas_abertas", 0))
+    boundary_loops = int(topo.get("boundary_loops", 0))
+    island_count = int(topo.get("island_count", 0))
+    small_island_ratio = float(topo.get("small_island_ratio", 0.0))
+    genus = int(topo.get("genus", 0))
+    triangulos = int(topo.get("triangulos", 0))
+
+    tags = {str(t).strip().lower() for t in (item_d.get("tags") or [])}
+    rota = str(item_d.get("rota") or "").strip()
+    tipo = str(item_d.get("tipo") or "").strip()
+    eh_blocky = (
+        rota == "blocky"
+        or str(item_d.get("estilo") or "").strip() == "blocky_voxel"
+        or "blocky_voxel" in tags
+    )
+    tem_partes = bool(item_d.get("partes"))
+    isento = (
+        bool(item_d.get("permitir_vazado"))
+        or bool(tags & _TAGS_ISENTAS_VAZADO)
+        or bool(permite_alpha_cards or item_d.get("alpha_cards"))
+        or eh_blocky
+        or tem_partes
+        or triangulos < 200
+    )
+    if isento:
+        return {
+            "aplicavel": False,
+            "aprovado": True,
+            "motivos": [],
+            "bordas_abertas": bordas_abertas,
+            "boundary_loops": boundary_loops,
+            "island_count": island_count,
+            "small_island_ratio": small_island_ratio,
+            "genus": genus,
+        }
+
+    motivos: list[str] = []
+    if bordas_abertas > 0 or boundary_loops > 0:
+        motivos.append("g2b_bordas_abertas")
+    if rota in ("mesh", "i23d") and tipo in _TIPOS_CRIATURA_UNICA and (island_count > 3 or small_island_ratio > 0.03):
+        motivos.append("g2b_ilhas_fragmentadas")
+    if rota in ("mesh", "i23d") and tipo in _TIPOS_ORGANICOS_G2B and genus > 6:
+        motivos.append("g2b_genero_anomalo")
+    return {
+        "aplicavel": True,
+        "aprovado": len(motivos) == 0,
+        "motivos": motivos,
+        "bordas_abertas": bordas_abertas,
+        "boundary_loops": boundary_loops,
+        "island_count": island_count,
+        "small_island_ratio": small_island_ratio,
+        "genus": genus,
+    }
+
+
 def _avaliar_g1(
     gltf: dict,
     binario: bytes,
@@ -29,6 +97,8 @@ def _avaliar_g1(
     permite_alpha_cards: bool,
     checar_facetamento: bool,
     fac_info: dict,
+    *,
+    item: dict | None = None,
 ) -> dict:
     malha_facetada = bool(fac_info.get("facetada", False))
     topo = (
@@ -40,6 +110,11 @@ def _avaliar_g1(
             "arestas_t": 0,
             "degeneradas": 0,
             "invertidas": 0,
+            "island_count": 0,
+            "small_island_ratio": 0.0,
+            "boundary_loops": 0,
+            "genus": 0,
+            "triangulos": 0,
         }
     )
     nao_manifold = max(int(medidas.get("nao_manifold", 0)), int(topo.get("nao_manifold", 0)))
@@ -55,11 +130,18 @@ def _avaliar_g1(
         if permite_alpha_cards
         else nao_manifold <= int(v["nao_manifold_max"])
     )
+    g2b = (
+        avaliar_g2b_topologia(topo, item, permite_alpha_cards=permite_alpha_cards)
+        if item is not None
+        else None
+    )
+    g2b_ok = g2b is None or (not g2b["aplicavel"]) or bool(g2b["aprovado"])
     g1_ok = (
         malha_manifold_ok
         and degeneradas <= int(v["faces_degeneradas_max"])
         and invertidas == 0
         and not malha_facetada
+        and g2b_ok
     )
     medido_g1: dict = {
         "nao_manifold": nao_manifold,
@@ -68,14 +150,21 @@ def _avaliar_g1(
         "degeneradas": degeneradas,
         "invertidas": invertidas,
     }
+    if g2b is not None:
+        medido_g1["g2b_topologia"] = g2b
     if permite_alpha_cards:
         medido_g1["alpha_cards"] = True
     if checar_facetamento:
         medido_g1["fracao_facetada"] = fac_info["fracao_facetada"]
         medido_g1["malha_organica_facetada"] = malha_facetada
+    motivos_g1: list[str] = []
     if malha_facetada:
-        medido_g1["motivo"] = "malha_organica_facetada"
-        medido_g1["motivos"] = ["malha_organica_facetada"]
+        motivos_g1.append("malha_organica_facetada")
+    if g2b is not None and g2b["aplicavel"] and not g2b["aprovado"]:
+        motivos_g1.extend(g2b["motivos"])
+    if motivos_g1:
+        medido_g1["motivo"] = motivos_g1[0]
+        medido_g1["motivos"] = motivos_g1
     return {
         "id": "G1",
         "status": "ok" if g1_ok else "falhou",

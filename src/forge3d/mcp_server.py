@@ -89,8 +89,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "warm_worker": {
                     "type": "boolean",
-                    "description": "Mantem o worker TRELLIS.2 residente durante o lote (encerrado no fim).",
-                    "default": False,
+                    "description": "Mantem o worker TRELLIS.2 residente durante o lote (encerrado no fim); ausente = auto/ativo.",
                 },
             },
             "required": ["lote"],
@@ -178,7 +177,7 @@ def _executar_tool(nome: str, args: dict[str, Any]) -> tuple[dict[str, Any], boo
             kw_run["clean_dest"] = bool(args["clean_dest"])
         if "overlap" in args and args["overlap"] is not None:
             kw_run["overlap"] = bool(args["overlap"])
-        if "warm_worker" in args:
+        if "warm_worker" in args and args["warm_worker"] is not None:
             kw_run["warm_worker"] = bool(args["warm_worker"])
         relatorio, codigo = pipeline.executar(lote, **kw_run)
         return relatorio, codigo != 0

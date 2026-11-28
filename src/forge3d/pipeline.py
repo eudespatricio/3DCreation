@@ -103,14 +103,31 @@ _WARM_WORKER_CTX: contextlib.AbstractContextManager[None] | None = None
 def _warm_worker(ativo: bool | None) -> Iterator[None]:
     """Worker TRELLIS.2 residente durante o lote; encerrado so quando ultima chamada ativa termina."""
     global _WARM_WORKER_CTX, _WARM_WORKER_REFS
-    if ativo is not True:
-        yield
-        return
+    if ativo is None:
+        raw = os.environ.get("FORGE3D_TRELLIS2_WARM_WORKER", "").strip().lower()
+        eff = raw not in ("0", "false", "off", "nao")
+    else:
+        eff = bool(ativo)
     from .providers import mesh_trellis
 
     usar = getattr(mesh_trellis, "usar_warm_worker", None)
     if usar is None:
-        raise erro_ambiente("warm worker TRELLIS.2 indisponivel nesta versao (mesh_trellis.usar_warm_worker)")
+        if eff:
+            raise erro_ambiente("warm worker TRELLIS.2 indisponivel nesta versao (mesh_trellis.usar_warm_worker)")
+        yield
+        return
+    if not eff:
+        with usar(False):
+            try:
+                yield
+            finally:
+                if ativo is False:
+                    with _WARM_WORKER_LOCK:
+                        sem_refs = _WARM_WORKER_REFS == 0
+                    if sem_refs:
+                        worker = importlib.import_module("forge3d.providers.mesh_trellis_worker")
+                        worker.encerrar_worker_trellis2()
+        return
     with _WARM_WORKER_LOCK:
         if _WARM_WORKER_REFS == 0:
             ctx = usar(True)
@@ -145,8 +162,9 @@ def executar(
     overlap: bool | None = None,
     warm_worker: bool | None = None,
 ) -> tuple[dict, int]:
-    """``overlap``: None = auto/``FORGE3D_OVERLAP``; ``warm_worker``: True mantem TRELLIS.2 residente."""
-    with _warm_worker(warm_worker if not plano_apenas else None):
+    """``overlap``: None = auto/``FORGE3D_OVERLAP``; ``warm_worker``: None = auto/ativo, False = single-shot."""
+    ctx_ww = contextlib.nullcontext() if plano_apenas else _warm_worker(warm_worker)
+    with ctx_ww:
         return _executar(
             caminho,
             plano_apenas=plano_apenas,

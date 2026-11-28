@@ -276,6 +276,7 @@ def verificar(
         permite_alpha_cards,
         checar_facetamento,
         fac_info,
+        item=item,
     )
     if erros_gltf:
         g1_gate["status"] = "falhou"

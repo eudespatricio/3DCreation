@@ -470,3 +470,29 @@ def _detectar_esqueleto_pelos_ossos(rig_obj) -> str | None:
     if "Neck" in nomes and "Hand.L" in nomes:
         return "godot-humanoid@1"
     return None
+
+
+def recentrar_apos_pose_natural(obj, rig_obj, pivot_nome: str) -> list[float]:
+    """Recentra malha e armadura apos bake de pose natural para preservar G2 sem desalinhar ossos."""
+    regra = str(pivot_nome or "").strip()
+    if regra not in ("base", "centro", "topo") or obj is None or obj.type != "MESH" or not obj.data.vertices:
+        return [0.0, 0.0, 0.0]
+    minimo, maximo = bbox_local()
+    pivo_delta, _ = calcular_pivo(regra, minimo, maximo, None)
+    if pivo_delta.length <= 1e-7:
+        return [0.0, 0.0, 0.0]
+    transformar(1.0, -pivo_delta)
+    if rig_obj is not None and rig_obj.type == "ARMATURE":
+        ativo = bpy.context.view_layer.objects.active
+        if ativo is not None and getattr(ativo, "mode", "OBJECT") != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        _selecionar(rig_obj)
+        delta_arm = rig_obj.matrix_world.inverted_safe().to_3x3() @ (-pivo_delta)
+        bpy.ops.object.mode_set(mode="EDIT")
+        for eb in rig_obj.data.edit_bones:
+            eb.head = eb.head + delta_arm
+            eb.tail = eb.tail + delta_arm
+        bpy.ops.object.mode_set(mode="OBJECT")
+        rig_obj.select_set(False)
+    bpy.context.view_layer.update()
+    return [round(float(pivo_delta.x), 6), round(float(pivo_delta.y), 6), round(float(pivo_delta.z), 6)]

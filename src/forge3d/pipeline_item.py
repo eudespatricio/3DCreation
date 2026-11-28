@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import inspect
+import os
+import shutil
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -17,13 +21,15 @@ from . import (
     profiles,
     providers,
     publish,
+    qc_geom,
+    qc_glb,
     spec,
 )
 from .canonical import sha256_arquivo
 from .errors import EXIT_QC, ForgeError, erro_licenca
 from .plan import perfil_resolvido
 
-__all__ = ["executar_item", "finalizar_item_cpu", "preparar_item_bruto"]
+__all__ = ["_falha_recuperavel_pos_cpu", "executar_item", "finalizar_item_cpu", "preparar_item_bruto"]
 
 
 def _aceita_kwarg(fn: Callable[..., Any], nome: str) -> bool:
@@ -65,7 +71,10 @@ def _pos_processar(
     *,
     env_extra: dict[str, str] | None = None,
 ) -> dict:
-    final = paths.dir_staging() / run_id / item["id"] / "final"
+    eh_retry = bool(env_extra and str(env_extra.get("FORGE3D_POST_RETRY") or "").strip() == "1")
+    final = paths.dir_staging() / run_id / item["id"] / ("final_retry" if eh_retry else "final")
+    if eh_retry and final.exists():
+        shutil.rmtree(final)
     final.mkdir(parents=True, exist_ok=True)
     job: dict = {
         "bruto_dir": str(bruto.dir),
@@ -184,6 +193,72 @@ def _segmentar_motor6d(item: dict, resultado: dict) -> None:
     resultado["arquivos"] = list(resultado.get("arquivos", [])) + info_seg["arquivos"]
 
 
+def _falha_recuperavel_pos_cpu(relatorio_qc: dict, bruto_dir: Path | None) -> tuple[bool, list[str]]:
+    """Verifica se falha de QC vem apenas de pos-processo Blender com bruto solido recuperavel em CPU."""
+    if os.environ.get("FORGE3D_CPU_RETRY", "1").strip().lower() in ("0", "false", "off") or bruto_dir is None:
+        return False, []
+    modelo_glb = Path(bruto_dir) / "modelo.glb"
+    if not modelo_glb.is_file():
+        return False, []
+    falhos = [g for g in (relatorio_qc.get("gates") or []) if g.get("status") == "falhou"]
+    if not falhos:
+        return False, []
+    ids_falhos: list[str] = []
+    for gate in falhos:
+        gid = str(gate.get("id") or "")
+        motivo_gate = str(gate.get("motivo") or (gate.get("medido") or {}).get("motivo") or "")
+        if gid in ("G1", "G3", "G9") or (
+            gid == "G15" and motivo_gate in ("volumetria_g15b_reprovada", "silhueta_buracos_internos")
+        ):
+            ids_falhos.append(gid)
+        else:
+            return False, []
+    try:
+        gltf, binario = qc_glb.ler_glb_bin(modelo_glb)
+        pos, tris = qc_glb.malha(gltf, binario)
+        if pos is None or tris is None or len(pos) == 0 or len(tris) == 0:
+            return False, []
+        topo = qc_geom.topologia(pos, tris)
+        if not isinstance(topo, dict) or float(topo.get("aabb_fill", 0.0)) < 0.06:
+            return False, []
+    except (ForgeError, OSError, ValueError, TypeError, IndexError) as exc:
+        print(f"[pipeline_item] aviso leitura bruto para CPU retry ({modelo_glb}): {exc}", file=sys.stderr)
+        return False, []
+    return True, ids_falhos
+
+
+def _rodar_pos_e_qc(
+    item_exec: dict,
+    item_qc: dict,
+    perfil: dict,
+    prep: dict[str, Any],
+    run_id: str,
+    pos_fn: Callable[..., dict],
+    env_extra_post: dict[str, str] | None,
+    qc_mod: Any,
+) -> tuple[dict, dict]:
+    bruto, provider, licenca = prep["bruto"], prep["provider"], prep["licenca"]
+    if env_extra_post and _aceita_kwarg(pos_fn, "env_extra"):
+        resultado = pos_fn(item_exec, perfil, bruto, run_id, env_extra=env_extra_post)
+    else:
+        resultado = pos_fn(item_exec, perfil, bruto, run_id)
+    resultado["determinism"] = provider.determinism
+    resultado["licenca"] = licenca
+    divergencia = _esqueleto_divergente(resultado.get("medidas") or {})
+    if divergencia:
+        pedido, real = divergencia
+        raise ForgeError(
+            "FORGE-E-QC",
+            f"esqueleto pedido '{pedido}' difere do real medido '{real}'",
+            EXIT_QC,
+            {"esqueleto_pedido": pedido, "esqueleto_real": real},
+        )
+    if (item_qc.get("partes") or []) and str((item_qc.get("rig") or {}).get("modo") or "") == "motor6d":
+        _segmentar_motor6d(item_qc, resultado)
+    relatorio_qc = qc_mod.verificar(item_qc, perfil, Path(resultado["dir_final"]), resultado)
+    return resultado, relatorio_qc
+
+
 def _processar_bruto(
     item: dict,
     tarefa: dict,
@@ -197,28 +272,28 @@ def _processar_bruto(
     from . import qc as qc_mod
 
     provider, bruto, licenca = prep["provider"], prep["bruto"], prep["licenca"]
-    if env_extra_post and _aceita_kwarg(pos_fn, "env_extra"):
-        resultado = pos_fn(item, perfil, bruto, run_id, env_extra=env_extra_post)
-    else:
-        resultado = pos_fn(item, perfil, bruto, run_id)
-    resultado["determinism"] = provider.determinism
-    resultado["licenca"] = licenca
-
-    # D-03: esqueleto real medido tem que bater com o pedido; nunca publicar divergente.
-    divergencia = _esqueleto_divergente(resultado.get("medidas") or {})
-    if divergencia:
-        pedido, real = divergencia
-        raise ForgeError(
-            "FORGE-E-QC",
-            f"esqueleto pedido '{pedido}' difere do real medido '{real}'",
-            EXIT_QC,
-            {"esqueleto_pedido": pedido, "esqueleto_real": real},
-        )
-
-    if (item.get("partes") or []) and str((item.get("rig") or {}).get("modo") or "") == "motor6d":
-        _segmentar_motor6d(item, resultado)
-
-    relatorio_qc = qc_mod.verificar(item, perfil, Path(resultado["dir_final"]), resultado)
+    resultado, relatorio_qc = _rodar_pos_e_qc(item, item, perfil, prep, run_id, pos_fn, env_extra_post, qc_mod)
+    if not relatorio_qc["aprovado"]:
+        bruto_dir_raw = getattr(bruto, "dir", None)
+        bruto_dir = Path(str(bruto_dir_raw)) if bruto_dir_raw is not None else None
+        recuperavel, ids_falhos = _falha_recuperavel_pos_cpu(relatorio_qc, bruto_dir)
+        if recuperavel:
+            item_retry = copy.deepcopy(item)
+            item_retry["retopologia"] = "padrao"
+            if str(item.get("tipo") or "") == "prop_estatico" and any(g in ("G1", "G15") for g in ids_falhos):
+                suav = dict(item_retry.get("suavizacao_normais") or {})
+                suav["modo"] = "hard_surface"
+                item_retry["suavizacao_normais"] = suav
+            env_retry = {
+                **(env_extra_post or {}),
+                "FORGE3D_POST_RETRY": "1",
+                "FORGE3D_UV_FALLBACK_STRICT": "1",
+                "FORGE3D_SKIP_ESPUMA_INTERNA": "1",
+                "FORGE3D_RETRY_VOXEL_SOLIDIFY": "1",
+            }
+            resultado, relatorio_qc = _rodar_pos_e_qc(item_retry, item, perfil, prep, run_id, pos_fn, env_retry, qc_mod)
+            if relatorio_qc["aprovado"]:
+                resultado["cpu_retry_recuperado"] = True
     if not relatorio_qc["aprovado"]:
         falhou = [g["id"] for g in relatorio_qc["gates"] if g["status"] == "falhou"]
         raise ForgeError(

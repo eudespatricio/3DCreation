@@ -79,6 +79,7 @@ CAMPOS_CANONICOS_ITEM = (
     "pbr_zonas",
     "render_fidelity_roblox",
     "alpha_cards",
+    "permitir_vazado",
     "smart_fit",
 )
 

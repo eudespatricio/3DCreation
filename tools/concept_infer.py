@@ -19,10 +19,29 @@ import argparse
 import gc
 import hashlib
 import json
+import os
 import sys
 import time
 import traceback
 from pathlib import Path
+
+_ALLOC_CONF_PADRAO = "expandable_segments:True,max_split_size_mb:512"
+os.environ.setdefault("PYTORCH_ALLOC_CONF", _ALLOC_CONF_PADRAO)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", _ALLOC_CONF_PADRAO)
+
+
+def resolver_attention_slicing(
+    modo: str, largura: int, altura: int, controlnet: str = ""
+) -> bool:
+    """Resolve ``attention_slicing``: em ``auto``, desativa em <=512x512 sem ControlNet para liberar SDPA."""
+    norm = str(modo or "auto").strip().lower()
+    if norm in ("on", "1", "true", "sim"):
+        return True
+    if norm in ("off", "0", "false", "nao"):
+        return False
+    if norm == "auto":
+        return (int(largura) * int(altura) > 512 * 512) or bool(str(controlnet or "").strip())
+    raise ValueError(f"--attention-slicing invalido: {modo!r} (use auto, on ou off)")
 
 
 def _salvar(caminho: str, obj: dict) -> None:
@@ -50,6 +69,11 @@ def _args() -> argparse.Namespace:
     p.add_argument("--controlnet-scale", type=float, default=0.85)
     p.add_argument("--init-imagem", default="")
     p.add_argument("--strength", type=float, default=0.45)
+    p.add_argument(
+        "--attention-slicing",
+        choices=("auto", "on", "off"),
+        default=(os.environ.get("FORGE3D_CONCEPT_ATTENTION_SLICING", "auto").strip().lower() or "auto"),
+    )
     return p.parse_args()
 
 
@@ -256,7 +280,11 @@ def main() -> int:
 
                 pipe.vae.encode = _encode_fp32
 
-        if hasattr(pipe, "enable_attention_slicing"):
+        usar_slicing = resolver_attention_slicing(
+            args.attention_slicing, args.largura, args.altura, args.controlnet
+        )
+        resultado["attention_slicing"] = usar_slicing
+        if usar_slicing and hasattr(pipe, "enable_attention_slicing"):
             pipe.enable_attention_slicing()
         if hasattr(pipe, "enable_vae_slicing"):
             pipe.enable_vae_slicing()

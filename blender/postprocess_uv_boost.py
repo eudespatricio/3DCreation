@@ -9,6 +9,7 @@ import math
 import bmesh
 
 _UV_GRID = 64
+_MAX_RAZAO_DENSIDADE_SUBSET = 350.0
 
 
 def _area_tri_2d(
@@ -268,6 +269,35 @@ def _area_uv_subset_buf(mesh, uv_buf, face_set: set[int]) -> tuple[float, bool]:
     return area, True
 
 
+def _metricas_densidade_uv_buf(mesh, uv_buf, face_set: set[int] | None = None) -> tuple[float, float, int]:
+    """Mede (r_min, r_max, colapsadas) de ``area_uv / area_3d`` para detectar pinçamento extremo (G3)."""
+    mesh.calc_loop_triangles()
+    verts = mesh.vertices
+    r_min, r_max, colapsadas = float("inf"), 0.0, 0
+    for lt in mesh.loop_triangles:
+        if face_set is not None and lt.polygon_index not in face_set:
+            continue
+        v0, v1, v2 = lt.vertices[0], lt.vertices[1], lt.vertices[2]
+        a3 = 0.5 * (verts[v1].co - verts[v0].co).cross(verts[v2].co - verts[v0].co).length
+        i0, i1, i2 = lt.loops[0] * 2, lt.loops[1] * 2, lt.loops[2] * 2
+        a2 = _area_tri_2d(
+            (uv_buf[i0], uv_buf[i0 + 1]),
+            (uv_buf[i1], uv_buf[i1 + 1]),
+            (uv_buf[i2], uv_buf[i2 + 1]),
+        )
+        if a2 <= 1e-10:
+            if a3 > 1e-10:
+                colapsadas += 1
+            continue
+        if a3 > 1e-7:
+            ratio = a2 / a3
+            if ratio < r_min:
+                r_min = ratio
+            if ratio > r_max:
+                r_max = ratio
+    return (0.0 if r_min == float("inf") else r_min), r_max, colapsadas
+
+
 def unificar_ilha_uv_rosto_cabeca(
     obj,
     *,
@@ -385,7 +415,15 @@ def unificar_ilha_uv_rosto_cabeca(
             me_obj.uv_layers.active = ul_now
             ul_now.data.foreach_get("uv", cur_uv)
             area_cur, finita = _area_uv_subset_buf(me_obj, cur_uv, target_set)
-            if finita and area_cur > 1e-8 and not _subset_tem_uv_sobreposta(obj, target_set):
+            r_min, r_max, colapsadas = _metricas_densidade_uv_buf(me_obj, cur_uv, target_set)
+            dens_ok = (r_max <= 0.0) or (r_min > 0.0 and (r_max / r_min) <= _MAX_RAZAO_DENSIDADE_SUBSET)
+            if (
+                finita
+                and area_cur > 1e-8
+                and colapsadas == 0
+                and dens_ok
+                and not _subset_tem_uv_sobreposta(obj, target_set)
+            ):
                 ok_unwrap = True
                 break
         if not ok_unwrap:
@@ -474,7 +512,15 @@ def aplicar_prioridade_uv_cabeca(
         return 0
 
     z_corte = z_min + float(z_frac_inicio) * h
+    uv_act_g = mesh.uv_layers.active or mesh.uv_layers[0]
+    uv_buf_all = array("f", [0.0] * (len(mesh.loops) * 2))
+    uv_act_g.data.foreach_get("uv", uv_buf_all)
+    r_min_g, r_max_g, _ = _metricas_densidade_uv_buf(mesh, uv_buf_all, None)
     escala = float(fator)
+    if r_min_g > 0.0 and r_max_g > 0.0:
+        escala = min(escala, math.sqrt(850.0 * r_min_g / r_max_g))
+    if escala < 1.05:
+        return 0
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)

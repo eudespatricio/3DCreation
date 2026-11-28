@@ -275,7 +275,8 @@ def test_env_subprocesso_trellis2_ld_e_defaults(tmp_path: Path, monkeypatch: pyt
     env1 = mesh_trellis.env_subprocesso_trellis2({"LD_LIBRARY_PATH": "/opt/a:/opt/b", "PYTHONUNBUFFERED": "0"})
     assert env1["LD_LIBRARY_PATH"] == f"{cuda_str}:/opt/a:/opt/b"
     assert env1["PYTHONUNBUFFERED"] == "1"
-    assert env1["PYTORCH_ALLOC_CONF"] == "expandable_segments:True"
+    assert env1["PYTORCH_ALLOC_CONF"] == "expandable_segments:True,max_split_size_mb:512"
+    assert env1["PYTORCH_CUDA_ALLOC_CONF"] == "expandable_segments:True,max_split_size_mb:512"
     assert env1["OPENCV_IO_ENABLE_OPENEXR"] == "1"
     assert env1["ATTN_BACKEND"] == "flash_attn"
 

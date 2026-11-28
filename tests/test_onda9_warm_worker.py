@@ -200,7 +200,9 @@ def _infer(wk, client, n: int, timeout_s: int = 30, **over) -> int:
 
 
 @pytest.mark.parametrize(("env", "esperado"), [
-    (None, False), ("", False), ("0", False), ("off", False), ("1", True), ("true", True), ("sim", True), ("on", True), (" TRUE ", True),
+    (None, True), ("", True), ("auto", True), ("AUTO", True),
+    ("0", False), ("false", False), ("off", False), ("nao", False),
+    ("1", True), ("true", True), ("sim", True), ("on", True), (" TRUE ", True),
 ])
 def test_warm_worker_ativo_env(monkeypatch, env, esperado):
     if env is not None:
@@ -209,17 +211,19 @@ def test_warm_worker_ativo_env(monkeypatch, env, esperado):
 
 
 def test_usar_warm_worker_override_restaura(monkeypatch):
+    assert mesh_trellis.warm_worker_ativo() is True
+    with mesh_trellis.usar_warm_worker(False):
+        assert mesh_trellis.warm_worker_ativo() is False
+        with mesh_trellis.usar_warm_worker(True):
+            assert mesh_trellis.warm_worker_ativo() is True
+        assert mesh_trellis.warm_worker_ativo() is False
+    assert mesh_trellis.warm_worker_ativo() is True
+    monkeypatch.setenv("FORGE3D_TRELLIS2_WARM_WORKER", "0")
     assert mesh_trellis.warm_worker_ativo() is False
-    with mesh_trellis.usar_warm_worker(True):
+    with pytest.raises(RuntimeError, match="x"), mesh_trellis.usar_warm_worker(True):
         assert mesh_trellis.warm_worker_ativo() is True
-        with mesh_trellis.usar_warm_worker(False):
-            assert mesh_trellis.warm_worker_ativo() is False
-        assert mesh_trellis.warm_worker_ativo() is True
-    assert mesh_trellis.warm_worker_ativo() is False
-    monkeypatch.setenv("FORGE3D_TRELLIS2_WARM_WORKER", "1")
-    with pytest.raises(RuntimeError, match="x"), mesh_trellis.usar_warm_worker(False):
         raise RuntimeError("x")
-    assert mesh_trellis.warm_worker_ativo() is True  # restaura mesmo com excecao
+    assert mesh_trellis.warm_worker_ativo() is False  # restaura mesmo com excecao
 
 
 def test_script_worker_resolve_repo_e_override(tmp_path, monkeypatch):
@@ -316,7 +320,8 @@ def test_local_warm_reusa_worker_e_recicla_por_config(wk, monkeypatch):
     assert r2["pid"] != r1["pid"] and r2["jobs"] == 1
 
 
-def test_local_sem_warm_usa_single_shot(wk):
+def test_local_sem_warm_usa_single_shot(wk, monkeypatch):
+    monkeypatch.setenv("FORGE3D_TRELLIS2_WARM_WORKER", "0")
     assert _local(wk, 0)["via"] == "single_shot" and wk.log.read_text() == "single\n"
 
 

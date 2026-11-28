@@ -288,6 +288,7 @@ def verificar(destino: Path, only: str | None = None) -> dict:
             **({"anexo": anexo_man, "parte": anexo_man.get("parte")} if isinstance(anexo_man, dict) else {}),
             **({"qualidade": qualidade_item} if qualidade_item else {}),
             **({"alpha_cards": bool(man["alpha_cards"])} if "alpha_cards" in man else {}),
+            **({"permitir_vazado": bool(man["permitir_vazado"])} if "permitir_vazado" in man else {}),
             **({"partes": man["partes"]} if man.get("partes") else {}),
             **({"rig": man["rig"]} if man.get("rig") else {}),
             **({"pbr_zonas": man["pbr_zonas"]} if man.get("pbr_zonas") else {}),

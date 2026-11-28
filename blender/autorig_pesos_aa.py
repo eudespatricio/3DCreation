@@ -452,7 +452,7 @@ def _atribuir_pesos_inverso(
         return _osso_permitido(nome_osso, coords[vi_idx], m, bracos_baixos, tem_neck=tem_neck, lim=lim_anat)
 
     _suavizar_aneis_juntas(
-        adj, pesos_por_vertice, base_ossos, permitido_fn=_perm_humano, passos=2, alpha=0.25,
+        adj, pesos_por_vertice, base_ossos, permitido_fn=_perm_humano, passos=4, alpha=0.35, aneis=2,
         pares_bloqueados={frozenset(("Chest", "Head")), frozenset(("UpperTorso", "Head")), frozenset(("Chest", "Neck"))},
     )
     _, dist_hier_base, _ = construir_hierarquia_ossos(base_ossos)

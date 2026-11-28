@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 # Salvaguardas obrigatorias antes de importar torch/cv2 em GPU 6 GB
-os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+_ALLOC_CONF_PADRAO = "expandable_segments:True,max_split_size_mb:512"
+os.environ.setdefault("PYTORCH_ALLOC_CONF", _ALLOC_CONF_PADRAO)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", _ALLOC_CONF_PADRAO)
 os.environ.setdefault("OPENCV_IO_ENABLE_OPENEXR", "1")
 os.environ.setdefault("ATTN_BACKEND", "flash_attn")
 
@@ -23,6 +25,7 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 import trellis2_infer as _infer  # noqa: E402
+import trellis2_optim as _optim  # noqa: E402
 
 
 class _WorkerEstado:
@@ -30,7 +33,12 @@ class _WorkerEstado:
 
     def __init__(self) -> None:
         self.pipe: Any = None
-        self.config: tuple[str, str, str, str, bool] | None = None
+        self.config: tuple[str, str, str, str, bool, bool, bool, str, str] | None = None
+        self.profiler: Any = None
+        self.step_cache: Any = None
+        self.pin_meta: dict[str, Any] = {}
+        self.compile_meta: dict[str, Any] = {}
+        self.attn_meta: dict[str, Any] = {}
         self.jobs: int = 0
 
 
@@ -47,6 +55,11 @@ def _descarregar_pipe(estado: _WorkerEstado) -> None:
             sys.stderr.write(f"[trellis2_worker] aviso move_all_to_cpu no unload: {exc}\n")
         estado.pipe = None
         estado.config = None
+        estado.profiler = None
+        estado.step_cache = None
+        estado.pin_meta = {}
+        estado.compile_meta = {}
+        estado.attn_meta = {}
     gc.collect()
     torch_mod = sys.modules.get("torch")
     if torch_mod is not None and torch_mod.cuda.is_available():
@@ -64,6 +77,7 @@ def _req_para_args(req: dict[str, Any]) -> argparse.Namespace:
     if pipeline_type not in ("512", "1024_cascade"):
         raise ValueError(f"--pipeline-type invalido: {pipeline_type!r}")
     to_glb_def = float(os.environ.get("FORGE3D_TRELLIS2_TO_GLB_TIMEOUT_S", "240") or "240")
+    steps = int(req.get("steps") if req.get("steps") is not None else 25)
     return argparse.Namespace(
         imagem=imagem, saida_dir=saida_dir, resultado=resultado,
         models_dir=str(req.get("models_dir") or _infer._default_models_dir()),
@@ -71,7 +85,16 @@ def _req_para_args(req: dict[str, Any]) -> argparse.Namespace:
         modelo=str(req.get("modelo") or "microsoft/TRELLIS.2-4B"),
         seed=int(req.get("seed") if req.get("seed") is not None else 1),
         quant=quant, pipeline_type=pipeline_type,
-        steps=int(req.get("steps") if req.get("steps") is not None else 25),
+        steps=steps,
+        ss_steps=int(req.get("ss_steps") if req.get("ss_steps") is not None else steps),
+        shape_steps=int(req.get("shape_steps") if req.get("shape_steps") is not None else steps),
+        tex_steps=int(req.get("tex_steps") if req.get("tex_steps") is not None else steps),
+        step_cache=str(req.get("step_cache") or os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE", "none") or "none").strip().lower(),
+        step_cache_thresh=float(req.get("step_cache_thresh") if req.get("step_cache_thresh") is not None else os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE_THRESH", "0.12") or "0.12"),
+        keep_loaded=str(req.get("keep_loaded") or os.environ.get("FORGE3D_TRELLIS2_KEEP_LOADED", "auto") or "auto").strip().lower(),
+        pin_memory=str(req.get("pin_memory") or os.environ.get("FORGE3D_TRELLIS2_PIN_MEMORY", "0") or "0").strip().lower(),
+        compile_mode=str(req.get("compile") or os.environ.get("FORGE3D_TRELLIS2_COMPILE", "0") or "0").strip().lower(),
+        attn_backend=str(req.get("attn_backend") or os.environ.get("ATTN_BACKEND", "flash_attn") or "flash_attn").strip(),
         shape_guidance=float(req.get("shape_guidance") if req.get("shape_guidance") is not None else 7.5),
         tex_guidance=float(req.get("tex_guidance") if req.get("tex_guidance") is not None else 3.0),
         max_tokens=int(req.get("max_tokens") if req.get("max_tokens") is not None else 49152),
@@ -84,10 +107,12 @@ def _req_para_args(req: dict[str, Any]) -> argparse.Namespace:
 
 
 def _obter_pipe(
-    estado: _WorkerEstado, cfg: tuple[str, str, str, str, bool],
-    models_dir: Path, repo_dir: Path, quant: str, tiled_tex: bool, torch_mod: Any,
+    estado: _WorkerEstado, cfg: tuple[str, str, str, str, bool, bool, bool, str, str],
+    models_dir: Path, repo_dir: Path, args: argparse.Namespace, torch_mod: Any,
 ) -> Any:
     if estado.pipe is not None and estado.config == cfg:
+        estado.step_cache.mode = args.step_cache
+        estado.step_cache.thresh = args.step_cache_thresh
         return estado.pipe
     if estado.pipe is not None:
         _descarregar_pipe(estado)
@@ -97,13 +122,20 @@ def _obter_pipe(
     from trellis2_gguf.utils import gguf_utils
 
     _infer._aplicar_patch_ggml(gguf_utils, torch_mod)
-    is_bf16 = quant == "BF16"
+    estado.attn_meta = _optim.aplicar_attn_backend(args.attn_backend)
+    is_bf16 = args.quant == "BF16"
+    keep_models = cfg[5]
+    pin_mem = cfg[6]
     pipe = Trellis2ImageTo3DPipeline.from_pretrained(
-        str(models_dir / "Trellis2"), keep_models_loaded=False,
-        enable_gguf=not is_bf16, gguf_quant="Q8_0" if is_bf16 else quant, precision=None,
+        str(models_dir / "Trellis2"), keep_models_loaded=keep_models,
+        enable_gguf=not is_bf16, gguf_quant="Q8_0" if is_bf16 else args.quant, precision=None,
     )
     pipe.low_vram = True
-    pipe.use_tiled_decoder_for_texture = bool(tiled_tex)
+    pipe.use_tiled_decoder_for_texture = bool(args.tiled_tex)
+    estado.profiler = _optim.instalar_profiler_estagios(pipe)
+    estado.compile_meta = _optim.aplicar_torch_compile(pipe, args.compile_mode, torch_mod)
+    estado.step_cache = _optim.instalar_step_cache(pipe, mode=args.step_cache, thresh=args.step_cache_thresh, torch_mod=torch_mod)
+    estado.pin_meta = _optim.aplicar_pinned_offload(pipe, torch_mod) if pin_mem else {"ativo": False, "tensors_pinned": 0}
     estado.pipe, estado.config = pipe, cfg
     return pipe
 
@@ -145,17 +177,25 @@ def _executar_infer(estado: _WorkerEstado, req_path_str: str) -> dict[str, Any]:
         if _infer._tem_alfa_transparente(img_pil):
             _infer._copiar_se_diferente(imagem_path, saida_dir / "input_rgba.png")
 
-        cfg = (str(models_dir), str(repo_dir), args.quant, args.pipeline_type, bool(args.tiled_tex))
+        mem_mb = _optim.mem_disponivel_mb()
+        keep_models = _optim.resolver_keep_loaded(args.keep_loaded, args.pipeline_type, args.quant, mem_mb)
+        pin_mem = _optim.resolver_pin_memory(args.pin_memory, keep_models, args.pipeline_type, args.quant, mem_mb)
+        cfg = (
+            str(models_dir), str(repo_dir), args.quant, args.pipeline_type,
+            bool(args.tiled_tex), keep_models, pin_mem, args.compile_mode, args.attn_backend,
+        )
         t0 = time.monotonic()
-        pipe = _obter_pipe(estado, cfg, models_dir, repo_dir, args.quant, args.tiled_tex, torch)
+        pipe = _obter_pipe(estado, cfg, models_dir, repo_dir, args, torch)
+        estado.profiler.reset()
+        estado.step_cache.reset({"ss": args.ss_steps, "shape_slat": args.shape_steps, "tex_slat": args.tex_steps})
         pipe.cuda()
         t_carga = time.monotonic()
 
         meshes = pipe.run(
             image=img_pil, seed=args.seed, preprocess_image=True, pipeline_type=args.pipeline_type,
-            sparse_structure_sampler_params={"steps": args.steps},
-            shape_slat_sampler_params={"steps": args.steps, "guidance_strength": args.shape_guidance},
-            tex_slat_sampler_params={"steps": args.steps, "guidance_strength": args.tex_guidance},
+            sparse_structure_sampler_params={"steps": args.ss_steps},
+            shape_slat_sampler_params={"steps": args.shape_steps, "guidance_strength": args.shape_guidance},
+            tex_slat_sampler_params={"steps": args.tex_steps, "guidance_strength": args.tex_guidance},
             max_num_tokens=args.max_tokens, sparse_structure_resolution=32,
             use_tiled=True, generate_texture_slat=True,
         )
@@ -178,6 +218,13 @@ def _executar_infer(estado: _WorkerEstado, req_path_str: str) -> dict[str, Any]:
             "ok": True, "arquivo": "modelo.glb", "glb": str(destino_glb),
             "glb_bytes": int(destino_glb.stat().st_size), "faces": _infer._contar_faces_glb(glb_obj),
             "to_glb_meta": to_glb_meta,
+            "steps_estagios": {"ss": args.ss_steps, "shape_slat": args.shape_steps, "tex_slat": args.tex_steps},
+            "tempos_estagios_s": estado.profiler.resumo(),
+            "step_cache_meta": estado.step_cache.stats(),
+            "keep_models_loaded": keep_models,
+            "pin_memory": estado.pin_meta,
+            "compile_meta": estado.compile_meta,
+            "attn_backend": estado.attn_meta,
             "vram_pico_mb": round(torch.cuda.max_memory_allocated() / (1024**2), 1),
             "vram_reservada_mb": round(torch.cuda.max_memory_reserved() / (1024**2), 1),
             "tempos_s": {

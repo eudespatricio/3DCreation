@@ -27,7 +27,7 @@ def max_jobs_worker() -> int:
     return val
 
 
-def _config_chave(req: dict[str, Any]) -> tuple[str, str, str, str, bool]:
+def _config_chave(req: dict[str, Any]) -> tuple[str, str, str, str, bool, str, str, str, str]:
     raw_models = str(req.get("models_dir") or "").strip()
     raw_repo = str(req.get("repo_dir") or "").strip()
     return (
@@ -36,11 +36,18 @@ def _config_chave(req: dict[str, Any]) -> tuple[str, str, str, str, bool]:
         str(req.get("quant", "BF16")).strip().upper() or "BF16",
         str(req.get("pipeline_type", "512")).strip().lower() or "512",
         bool(req.get("tiled_tex", False)),
+        str(req.get("keep_loaded", "auto")).strip().lower() or "auto",
+        str(req.get("pin_memory", "auto")).strip().lower() or "auto",
+        str(req.get("compile", "0")).strip().lower() or "0",
+        str(req.get("attn_backend", "flash_attn")).strip() or "flash_attn",
     )
 
 
-def _spec_chave(venv_py: Path, worker_script: Path, env: dict[str, str]) -> tuple[str, str, str, str]:
-    return (str(venv_py), str(worker_script), env.get("FORGE3D_TRELLIS2_DIR", ""), env.get("LD_LIBRARY_PATH", ""))
+def _spec_chave(venv_py: Path, worker_script: Path, env: dict[str, str]) -> tuple[str, str, str, str, str]:
+    return (
+        str(venv_py), str(worker_script), env.get("FORGE3D_TRELLIS2_DIR", ""),
+        env.get("LD_LIBRARY_PATH", ""), env.get("ATTN_BACKEND", "flash_attn"),
+    )
 
 
 def _iniciar_leitor(proc: subprocess.Popen[str]) -> queue.Queue[str | Exception | None]:
@@ -66,8 +73,8 @@ class Trellis2WorkerClient:
         self._lock = threading.RLock()
         self.active_proc: subprocess.Popen[str] | None = None
         self.jobs_executados: int = 0
-        self.config_chave: tuple[str, str, str, str, bool] | None = None
-        self.worker_spec_key: tuple[str, str, str, str] | None = None
+        self.config_chave: tuple[str, str, str, str, bool, str, str, str, str] | None = None
+        self.worker_spec_key: tuple[str, str, str, str, str] | None = None
         self._reader_q: queue.Queue[str | Exception | None] | None = None
         self._last_launch: tuple[Path, Path, dict[str, str]] | None = (
             (Path(venv_py), Path(worker_script), dict(os.environ if env is None else env))
@@ -102,7 +109,8 @@ class Trellis2WorkerClient:
 
     def _spawn(
         self, venv_py: Path, worker_script: Path, env: dict[str, str],
-        cfg_key: tuple[str, str, str, str, bool] | None, spec_key: tuple[str, str, str, str],
+        cfg_key: tuple[str, str, str, str, bool, str, str, str, str] | None,
+        spec_key: tuple[str, str, str, str, str],
     ) -> None:
         env_copia = dict(env)
         proc = subprocess.Popen(
@@ -147,7 +155,7 @@ class Trellis2WorkerClient:
             raise RuntimeError(f"resposta nao-objeto do worker TRELLIS.2: {type(resp).__name__}")
         return resp
 
-    def shutdown(self, timeout_s: float = 5.0) -> None:
+    def shutdown(self, timeout_s: float = 15.0) -> None:
         """Encerra graciosamente o worker ativo (ou mata apos ``timeout_s``)."""
         with self._lock:
             self._last_launch = None

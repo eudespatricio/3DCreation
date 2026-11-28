@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from .. import locks
-from . import cloud_ai, concept_views
+from . import cloud_ai, concept_sdcpp, concept_views
 from .concept_prompt import (
     DIRETRIZ_RIG_APOSE,
     LIMITE_TOKENS_CLIP,
@@ -187,7 +187,7 @@ def _diagnostico() -> dict:
 
 
 def resolver_provider_conceito(item: dict | None = None) -> str:
-    """Resolve ``provider_conceito`` ('auto' | 'sd15' | 'gemini' | 'higgsfield')."""
+    """Resolve ``provider_conceito`` ('auto' | 'sd15' | 'gemini' | 'higgsfield' | 'z_image_turbo')."""
     raw = (
         str(
             (item or {}).get("provider_conceito")
@@ -197,7 +197,9 @@ def resolver_provider_conceito(item: dict | None = None) -> str:
         .strip()
         .lower()
     )
-    if raw in ("sd15", "gemini", "higgsfield"):
+    if raw == "sdcpp":
+        return "z_image_turbo"
+    if raw in ("sd15", "gemini", "higgsfield", "z_image_turbo"):
         return raw
     if raw == "auto":
         if cloud_ai.gemini_disponivel()[0]:
@@ -206,7 +208,7 @@ def resolver_provider_conceito(item: dict | None = None) -> str:
             return "higgsfield"
         return "sd15"
     raise ValueError(
-        f"provider_conceito invalido: {raw!r} (use 'auto', 'sd15', 'gemini' ou 'higgsfield')"
+        f"provider_conceito invalido: {raw!r} (use 'auto', 'sd15', 'gemini', 'higgsfield' ou 'z_image_turbo')"
     )
 
 
@@ -231,6 +233,8 @@ def preflight(item: dict | None = None) -> tuple[bool, str]:
     if prov == "higgsfield":
         ok, razao = cloud_ai.higgsfield_disponivel()
         return ok, f"higgsfield: {razao}" if not ok else razao
+    if prov == "z_image_turbo":
+        return concept_sdcpp.preflight_sdcpp()
 
     pose_raw = _pose_env_raw()
     if pose_raw not in ("", "none", "off", "0", "tpose", "apose", "auto"):
@@ -305,28 +309,13 @@ def montar_comando(item: dict, destino: Path) -> tuple[list[str], dict]:
         pose_png = destino / f"pose_{pose}.png"
         controlnet = controlnet_modelo_escolhido()
         controlnet_scale = os.environ.get("FORGE3D_CONCEPT_CONTROLNET_SCALE", "0.85").strip() or "0.85"
-        comando.extend(
-            [
-                "--controlnet",
-                controlnet,
-                "--pose-imagem",
-                str(pose_png),
-                "--controlnet-scale",
-                controlnet_scale,
-            ]
-        )
+        comando.extend(["--controlnet", controlnet, "--pose-imagem", str(pose_png), "--controlnet-scale", controlnet_scale])
 
     info = {
-        "png": png,
-        "resultado_path": resultado_path,
-        "prompt_final": prompt_final,
-        "negative_final": negative_final,
-        "pose": pose,
-        "pose_png": pose_png,
-        "controlnet": controlnet,
-        "controlnet_scale": controlnet_scale,
-        "largura": int(largura),
-        "altura": int(altura),
+        "png": png, "resultado_path": resultado_path, "prompt_final": prompt_final,
+        "negative_final": negative_final, "pose": pose, "pose_png": pose_png,
+        "controlnet": controlnet, "controlnet_scale": controlnet_scale,
+        "largura": int(largura), "altura": int(altura),
     }
     return comando, info
 
@@ -338,7 +327,7 @@ class ConceptProvider:
 
     @property
     def versao(self) -> str:
-        return f"{VERSAO}+{estado_pose_cache()}"
+        return f"{VERSAO}+{estado_pose_cache()}{concept_sdcpp.sufixo_versao_env(resolver_provider_conceito)}"
 
     @property
     def licenca(self) -> dict:
@@ -357,6 +346,8 @@ class ConceptProvider:
             prov = "sd15"
         if prov in ("gemini", "higgsfield"):
             return {"segundos_estimados": 8.0, "vram_mb": 0, "disco_mb": 20}
+        if prov == "z_image_turbo":
+            return {"segundos_estimados": 25.0, "vram_mb": 4000, "disco_mb": 6000}
         if _device().startswith("cpu"):
             return {"segundos_estimados": 180.0, "vram_mb": 0, "disco_mb": 4000}
         return {"segundos_estimados": 15.0, "vram_mb": 3000, "disco_mb": 4000}
@@ -414,6 +405,17 @@ class ConceptProvider:
         if vistas == 4:
             raise erro_provider_run(
                 "vistas=4 exige provider 'gemini'", id=item.get("id"), modelo=prov_conceito
+            )
+        if prov_conceito == "z_image_turbo":
+            return concept_sdcpp.gerar_conceito_zimage(
+                item,
+                destino,
+                versao=self.versao,
+                licenca=LICENCAS["z_image_turbo"],
+                escrever_metadados_fn=escrever_metadados_concept,
+                normalizar_fn=_normalizar_png_real,
+                timeout_s=TIMEOUT_S,
+                subprocess_mod=subprocess,
             )
 
         try:

@@ -90,7 +90,7 @@ def _osso_permitido(
     if nome in _OSSOS_CANELA:
         return b["z_min_floor"] <= vz <= b["lower_leg_z_max"]
     if nome in _OSSOS_COXA:
-        return b["upper_leg_z_min"] <= vz <= b["leg_z_max"]
+        return b["upper_leg_z_min"] - 0.06 * h <= vz <= b["leg_z_max"] + 0.045 * h
     x_med_arm = (0.30 if not tem_neck else 0.245) * h
     if nome in _OSSOS_OMBROS:
         if (abs_x <= x_med_arm and vz > b["arm_z_hi_medial"]) or not _vertice_no_raio_ombro(v, b, m):
@@ -101,8 +101,9 @@ def _osso_permitido(
             return False
         if nome in _OSSOS_EXTREMIDADE_BRACO and (vz > b["arm_ext_z_hi"] or (vz > b["arm_ext_z_max"] and abs_x < b["arm_ext_x_min"])):
             return False
-        z_cut_a = b["arm_z_cut_lo"] if nome in _OSSOS_BRACO_PROXIMAL_R15 else b["arm_z_cut"]
-        min_x_a = b["ombro_min_x"] if nome in _OSSOS_BRACO_PROXIMAL_R15 else b["arm_root_x"]
+        prox_r15 = nome in _OSSOS_BRACO_PROXIMAL_R15
+        z_cut_a = b["arm_z_cut_lo"] if prox_r15 else b["arm_z_cut"]
+        min_x_a = (max(b["x_tol"], 0.55 * b["ombro_min_x"]) if vz >= b["arm_z_cut"] else b["ombro_min_x"]) if prox_r15 else b["arm_root_x"]
         if vz >= z_cut_a and abs_x >= min_x_a:
             return True
         if arms_abducted and vz <= b.get("arm_hip_block_z", -1e9) and abs_x < b.get("hips_max_x", b["perna_max_x"] + 0.03 * h):
@@ -125,7 +126,8 @@ def _osso_permitido(
             return vz <= b["hips_z_max"]
         # Em A-pose abduzida, fecha a brecha abaixo de arm_z_cut_lo para impedir vazamento de tronco no cotovelo/antebraco.
         z_cut_tronco = (b["spine_z_min"] if nome == "Spine" else b["upper_torso_z_min"]) if arms_abducted else b["arm_z_cut_lo"]
-        if abs_x > b["tronco_max_x"] and vz >= z_cut_tronco:
+        tronco_hard_x = (b["tronco_max_x"] + 0.03 * h) if (nome == "UpperTorso" and vz >= b["arm_z_cut_lo"]) else b["tronco_max_x"]
+        if abs_x > tronco_hard_x and vz >= z_cut_tronco:
             return False
         if nome in ("Chest", "UpperTorso"):
             z_lo = b["chest_z_min"] if nome == "Chest" else b["upper_torso_z_min"]
@@ -369,6 +371,7 @@ def _suavizar_aneis_juntas(
     alpha: float = 0.25,
     pares_bloqueados: set[frozenset[str]] | None = None,
     max_k: int = MAX_INFLUENCIAS_VERTICE,
+    aneis: int = 1,
 ) -> None:
     """Suaviza pesos apenas nos aneis de fronteira entre ossos pai-filho adjacentes."""
     if not pesos_por_vertice:
@@ -395,14 +398,23 @@ def _suavizar_aneis_juntas(
         return
 
     anel: set[int] = set(fronteira)
-    for vi in fronteira:
-        d_i = dom.get(vi)
-        if not d_i:
-            continue
-        for vj, _c in adj[vi]:
-            d_j = dom.get(vj)
-            if d_j and _junta_valida(d_i, d_j):
-                anel.add(vj)
+    frente: set[int] = set(fronteira)
+    for _ in range(max(1, aneis)):
+        prox: set[int] = set()
+        for vi in frente:
+            d_i = dom.get(vi)
+            if not d_i:
+                continue
+            for vj, _c in adj[vi]:
+                if vj in anel:
+                    continue
+                d_j = dom.get(vj)
+                if d_j and _junta_valida(d_i, d_j):
+                    prox.add(vj)
+        if not prox:
+            break
+        anel.update(prox)
+        frente = prox
 
     for _ in range(passos):
         novos: dict[int, list[tuple[str, float]]] = {}

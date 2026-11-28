@@ -233,8 +233,14 @@ def executar_bake_high_low(
     passo_zona_x = _passes._calcular_passo_zona_x(obj.data)
     obj["forge3d_passo_zona_x"] = passo_zona_x
     zonas_deslocadas = _passes._deslocar_zonas_uv(obj, pbr_zonas, passo_zona_x) if tem_zonas else False
+    pular_espuma = (
+        os.environ.get("FORGE3D_POST_RETRY", "").strip() == "1"
+        or os.environ.get("FORGE3D_SKIP_ESPUMA_INTERNA", "").strip() == "1"
+    )
     info_casca = {"aplicado": False, "faces_removidas": 0, "faces_restantes": 0}
-    if tem_pbr_nativo and not zonas_deslocadas:
+    if pular_espuma:
+        info_casca["motivo"] = "ignorado_retry"
+    elif tem_pbr_nativo and not zonas_deslocadas:
         info_casca = _cfg.remover_espuma_interna_malha(obj, suavizar_fn=suavizar_fn)
     tris_high, diag_original = _cfg._contar_triangulos(obj), _cfg._bbox_diag(obj)
 

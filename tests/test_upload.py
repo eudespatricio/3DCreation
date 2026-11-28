@@ -84,6 +84,7 @@ def test_upload_model_contra_servidor_local(tmp_path, monkeypatch):
         monkeypatch.setenv("FORGE3D_ROBLOX_API_KEY", "test-key-123")
         monkeypatch.setenv("FORGE3D_ROBLOX_CREATOR_ID", "123")
         monkeypatch.setenv("FORGE3D_ROBLOX_API_URL", f"http://127.0.0.1:{servidor.server_port}")
+        monkeypatch.setenv("FORGE3D_UPLOAD_CDN_WAIT_S", "0")
         rel = upload.executar(p, nome="Teste", intervalo=0.01, max_espera=5)
     finally:
         servidor.shutdown()

@@ -95,6 +95,7 @@ def topologia(
 
     cascas: list[tuple[float, list[float], list[float], bool]] = []
     invertidas_abertas = 0
+    max_genus = 0
     for ctris in por_comp.values():
         arestas_comp: dict[tuple[int, int], int] = {}
         dir_arestas: dict[tuple[int, int], int] = {}
@@ -110,6 +111,9 @@ def topologia(
             if conflito_winding:
                 invertidas_abertas += 1
             continue
+        if not conflito_winding:
+            chi = len(verts_comp) - len(arestas_comp) + len(ctris)
+            max_genus = max(max_genus, max(0, (2 - chi) // 2))
         pts = [pos_solda[idx] for idx in verts_comp]
         npts = float(len(pts))
         cx = sum(p[0] for p in pts) / npts
@@ -158,6 +162,33 @@ def topologia(
 
     bordas_abertas = sum(1 for n in arestas.values() if n == 1)
     arestas_t = sum(1 for n in arestas.values() if n > 2)
+    island_count = len(por_comp)
+    total_valid_faces = len(tris_validos)
+    max_comp_faces = max((len(c) for c in por_comp.values()), default=0)
+    small_island_ratio = (
+        round(1.0 - max_comp_faces / total_valid_faces, 4)
+        if island_count > 1 and total_valid_faces > 0
+        else 0.0
+    )
+    b_adj: dict[int, list[int]] = {}
+    for (u, v), n in arestas.items():
+        if n == 1:
+            b_adj.setdefault(u, []).append(v)
+            b_adj.setdefault(v, []).append(u)
+    boundary_loops = 0
+    b_vistos: set[int] = set()
+    for v0 in b_adj:
+        if v0 in b_vistos:
+            continue
+        boundary_loops += 1
+        pilha_b = [v0]
+        b_vistos.add(v0)
+        while pilha_b:
+            vc = pilha_b.pop()
+            for vn in b_adj[vc]:
+                if vn not in b_vistos:
+                    b_vistos.add(vn)
+                    pilha_b.append(vn)
     return {
         "nao_manifold": bordas_abertas + arestas_t,
         "bordas_abertas": bordas_abertas,
@@ -168,6 +199,10 @@ def topologia(
         "triangulos": len(triangulos),
         "volume_total": round(vol_total, 8),
         "aabb_fill": aabb_fill,
+        "island_count": island_count,
+        "small_island_ratio": small_island_ratio,
+        "boundary_loops": boundary_loops,
+        "genus": max_genus,
     }
 
 

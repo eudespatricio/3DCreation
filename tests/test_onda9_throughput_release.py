@@ -273,10 +273,10 @@ def test_warm_worker_no_pipeline_liga_so_durante_o_run_e_encerra(tmp_path, monke
     gerar = _Prov.gerar
     monkeypatch.setattr(_Prov, "gerar", lambda s, *a: (vistos.append(mesh_trellis.warm_worker_ativo()), gerar(s, *a))[1])
     pipeline.executar(_lote(tmp_path), warm_worker=True)
-    assert vistos == [True] and mesh_trellis.warm_worker_ativo() is False and encerrados
+    assert vistos == [True] and mesh_trellis.warm_worker_ativo() is True and encerrados
     (tmp_path / "saida").mkdir(exist_ok=True)
-    pipeline.executar(_lote(tmp_path, prompt="outro"), warm_worker=None)
-    assert vistos == [True, False]
+    pipeline.executar(_lote(tmp_path, prompt="outro"), warm_worker=False)
+    assert vistos == [True, False] and mesh_trellis.warm_worker_ativo() is True
 
 
 def test_overlap_ativo_regras(monkeypatch):
@@ -453,16 +453,17 @@ def test_gc_ignora_por_id_mesmo_velho(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- 5. release 0.9.12 e higiene
 def test_versoes_0_9_12_consistentes():
-    assert forge3d.__version__ == forge3d.PIPELINE_VERSION == post.PIPELINE_VERSION == "0.9.14"
-    assert tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.9.14"
+    assert forge3d.__version__ == forge3d.PIPELINE_VERSION == post.PIPELINE_VERSION == "0.9.15"
+    assert tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.9.15"
 
 
 def test_cli_run_aceita_overlap_e_warm_worker():
     p = parsers.construir_parser()
-    assert p.parse_args(["run", "lote.yaml"]).overlap is None and p.parse_args(["run", "lote.yaml"]).warm_worker is False
+    assert p.parse_args(["run", "lote.yaml"]).overlap is None and p.parse_args(["run", "lote.yaml"]).warm_worker is None
     assert p.parse_args(["run", "lote.yaml", "--overlap"]).overlap is True
     assert p.parse_args(["run", "lote.yaml", "--no-overlap"]).overlap is False
     assert p.parse_args(["run", "lote.yaml", "--warm-worker"]).warm_worker is True
+    assert p.parse_args(["run", "lote.yaml", "--no-warm-worker"]).warm_worker is False
     assert p.parse_args(["run", "l.yaml", "--overlap", "--warm-worker", "--no-cache"]).no_cache is True
 
 

@@ -591,6 +591,10 @@
           "default": false,
           "description": "Permite bordas abertas (n == 1) de alpha cards na malha visual em G1/G9 mantendo arestas_t == 0."
         },
+        "permitir_vazado": {
+          "type": "boolean",
+          "description": "permite aberturas/buracos internos na silhueta (arcos, portais, aneis)"
+        },
         "detalhe_alto": {
           "type": "object",
           "additionalProperties": false,

@@ -7,6 +7,28 @@ import argparse
 from .. import __version__
 
 
+def _adicionar_args_wait_upload(sp: argparse.ArgumentParser) -> None:
+    sp.add_argument(
+        "--wait-approved",
+        dest="wait_approved",
+        action="store_true",
+        default=True,
+        help="aguarda moderacao Approved e propagacao CDN antes de retornar (padrao: ativo)",
+    )
+    sp.add_argument(
+        "--no-wait-approved",
+        dest="wait_approved",
+        action="store_false",
+        help="retorna apos concluir a operation sem aguardar moderacao Approved/CDN",
+    )
+    sp.add_argument(
+        "--cdn-wait",
+        type=float,
+        default=None,
+        help="segundos de espera apos Approved para propagacao CDN (padrao: 20s ou FORGE3D_UPLOAD_CDN_WAIT_S)",
+    )
+
+
 def construir_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="forge3d",
@@ -72,8 +94,14 @@ def construir_parser() -> argparse.ArgumentParser:
         "--warm-worker",
         dest="warm_worker",
         action="store_true",
-        default=False,
-        help="mantem o worker TRELLIS.2 residente durante o lote (encerrado no fim)",
+        default=None,
+        help="mantem o worker TRELLIS.2 residente durante o lote (encerrado no fim); padrao: auto",
+    )
+    r.add_argument(
+        "--no-warm-worker",
+        dest="warm_worker",
+        action="store_false",
+        help="desativa worker residente TRELLIS.2",
     )
 
     ve = sub.add_parser("verify", help="portao de CI: manifesto integro + hash conferido")
@@ -190,6 +218,7 @@ def construir_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="remove texturas embutidas do GLB em memoria antes do upload",
     )
+    _adicionar_args_wait_upload(u)
     u.add_argument("--json", action="store_true")
 
     an = sub.add_parser("upload-animation", help="sobe .rbxmx/.rbxm via Open Cloud Assets (Animation)")
@@ -201,6 +230,7 @@ def construir_parser() -> argparse.ArgumentParser:
     an.add_argument("--dry-run", action="store_true")
     an.add_argument("--intervalo", type=float, default=2.0)
     an.add_argument("--max-espera", type=float, default=300.0)
+    _adicionar_args_wait_upload(an)
     an.add_argument("--json", action="store_true")
 
     i = sub.add_parser("upload-image", help="sobe PNG/JPG via Open Cloud Assets (Image)")
@@ -212,6 +242,7 @@ def construir_parser() -> argparse.ArgumentParser:
     i.add_argument("--dry-run", action="store_true")
     i.add_argument("--intervalo", type=float, default=2.0)
     i.add_argument("--max-espera", type=float, default=300.0)
+    _adicionar_args_wait_upload(i)
     i.add_argument("--json", action="store_true")
 
     sub.add_parser("mcp", help="servidor MCP (JSON-RPC 2.0 sobre stdio)")

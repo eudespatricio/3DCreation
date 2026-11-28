@@ -265,6 +265,13 @@ def montar_manifesto(
         rig["partes_combinadas"] = str(resultado["partes_combinadas"])
 
     orientacao_export = resultado.get("orientacao_export") or medidas.get("orientacao_export")
+    orientacao_enriquecida: dict[str, Any] | None = None
+    if isinstance(orientacao_export, dict) and orientacao_export:
+        from .qc_orientacao import eixos_orientacao_motores
+
+        orientacao_enriquecida = dict(orientacao_export)
+        for chave_eixo, valor_eixo in eixos_orientacao_motores(perfil, orientacao_export).items():
+            orientacao_enriquecida.setdefault(chave_eixo, valor_eixo)
     sockets_meta = (
         resultado.get("sockets") if "sockets" in resultado else medidas.get("sockets")
     )
@@ -283,6 +290,7 @@ def montar_manifesto(
         "determinism": resultado.get("determinism", provider["determinism"]),
         **({"qualidade": str(item["qualidade"])} if item.get("qualidade") else {}),
         **({"alpha_cards": bool(item["alpha_cards"])} if "alpha_cards" in item else {}),
+        **({"permitir_vazado": bool(item["permitir_vazado"])} if "permitir_vazado" in item else {}),
         **({"quantidade_cena": int(item["quantidade_cena"])} if "quantidade_cena" in item else {}),
         **(
             {"orcamento_cena": dict(spec_doc["orcamento_cena"])}
@@ -316,8 +324,8 @@ def montar_manifesto(
         # D62: o glb do roblox-r15 sai em studs; quem consome le a unidade aqui, nunca supoe metro
         "unidades_export": unidades_export,
         **(
-            {"orientacao_export": dict(orientacao_export)}
-            if isinstance(orientacao_export, dict) and orientacao_export
+            {"orientacao_export": orientacao_enriquecida}
+            if orientacao_enriquecida
             else {}
         ),
         **(

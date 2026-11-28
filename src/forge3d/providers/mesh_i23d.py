@@ -67,9 +67,7 @@ def executar_cutout_2d(
     if proc.returncode != 0:
         raise erro_provider_run(
             "falha no recorte 2D (pose_guard --acao decompor)",
-            id=item_id,
-            exit=proc.returncode,
-            stderr=(proc.stderr or proc.stdout or "")[-1500:],
+            id=item_id, exit=proc.returncode, stderr=(proc.stderr or proc.stdout or "")[-1500:],
         )
     info: dict[str, Any] = {}
     if cutout_json.is_file():
@@ -77,9 +75,7 @@ def executar_cutout_2d(
         if not info.get("ok"):
             raise erro_provider_run(f"recorte 2D falhou: {info.get('erro')}", id=item_id)
     if not cutout_png.is_file():
-        raise erro_provider_run(
-            f"recorte 2D nao produziu {cutout_png.name} em {destino}", id=item_id
-        )
+        raise erro_provider_run(f"recorte 2D nao produziu {cutout_png.name} em {destino}", id=item_id)
     return cutout_png, info
 
 
@@ -119,10 +115,7 @@ def executar_delight(
             sys.stderr.write(f"[mesh] aviso delight_resultado.json invalido: {exc}\n")
     if proc.returncode != 0:
         report["returncode"] = proc.returncode
-        report.setdefault(
-            "erro",
-            (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-500:],
-        )
+        report.setdefault("erro", (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-500:])
 
     arquivos_extras: list[Path] = []
     if proc.returncode == 0:
@@ -293,6 +286,22 @@ def _processar_vistas_i23d(
         modelo["vistas_pbr_hints"] = pbr_hints
 
 
+def _item_eh_3_4(item: dict[str, Any], concept_meta: dict[str, Any] | None) -> bool:
+    tags = item.get("tags") or ()
+    if isinstance(tags, (list, tuple, set)):
+        for tag in tags:
+            tl = str(tag or "").strip().lower()
+            if any(k in tl for k in ("3/4", "3_4", "three_quarter", "three-quarter", "tres_quartos")):
+                return True
+    for chave in ("angulo", "camera", "view"):
+        vl = str(item.get(chave) or "").strip().lower()
+        if any(k in vl for k in ("3/4", "3_4", "three_quarter")):
+            return True
+    return isinstance(concept_meta, dict) and (
+        concept_meta.get("vista_3_4") is True or "3/4" in str(concept_meta.get("pose") or "").lower()
+    )
+
+
 def executar_i23d_step(
     item: dict, destino: Path, imagem: Path, concept_meta: dict | None,
     env: dict[str, str], t0: float,
@@ -429,20 +438,32 @@ def executar_i23d_step(
 
     arq_modelo = destino / "modelo.json"
     arquivos = [arq_modelo, glb, resultado_path, input_png, *arquivos_extras]
+    vistas_raw = item.get("vistas")
+    pediu_v4 = (not isinstance(vistas_raw, bool)) and vistas_raw in (4, "4")
+    pediu_v1 = (not isinstance(vistas_raw, bool)) and vistas_raw in (1, "1")
+    vo_item = item.get("vistas_ortograficas")
+    tem_back_exp = isinstance(vo_item, dict) and bool(str(vo_item.get("back") or "").strip())
+    preservar_back_trellis = (
+        modelo_ativo == "trellis"
+        and not _item_eh_3_4(item, concept_meta)
+        and not pediu_v1
+        and ((pediu_v4 and str(item.get("tipo") or "").strip().lower() == "personagem_humanoide") or tem_back_exp)
+    )
     vistas_4_pedidas = (
-        (not isinstance(item.get("vistas"), bool) and item.get("vistas") in (4, "4"))
+        pediu_v4
         or bool((concept_meta or {}).get("vistas_extras_ignoradas_single_view"))
         or any(k in ((concept_meta or {}).get("vistas") or {}) for k in ("back", "left", "right"))
-        or any(k in (item.get("vistas_ortograficas") or {}) for k in ("back", "left", "right"))
+        or any(k in (vo_item or {}) for k in ("back", "left", "right"))
     )
     item_vistas, cmeta_vistas = item, concept_meta
-    if modelo_ativo == "trellis" and vistas_4_pedidas:
-        if isinstance(item.get("vistas_ortograficas"), dict):
-            vo_f = {k: v for k, v in item["vistas_ortograficas"].items() if k in ("front", "back")}
-            item_vistas = {**item, "vistas_ortograficas": vo_f}
+    if modelo_ativo == "trellis":
+        chaves_keep = ("front", "back") if preservar_back_trellis else ()
+        if isinstance(vo_item, dict):
+            item_vistas = {**item, "vistas_ortograficas": {k: v for k, v in vo_item.items() if k in chaves_keep}}
         if isinstance(concept_meta, dict) and isinstance(concept_meta.get("vistas"), dict):
-            cv_f = {k: v for k, v in concept_meta["vistas"].items() if k in ("front", "back")}
-            cmeta_vistas = {**concept_meta, "vistas": cv_f}
+            cmeta_vistas = {**concept_meta, "vistas": {k: v for k, v in concept_meta["vistas"].items() if k in chaves_keep}}
+            if not preservar_back_trellis:
+                modelo["concept"] = cmeta_vistas
 
     vistas_meta: dict[str, Any] = {}
     vistas = anexar_concept_vistas(modelo, vistas_meta, arquivos, destino, item_vistas, cmeta_vistas)
@@ -450,6 +471,8 @@ def executar_i23d_step(
         _processar_vistas_i23d(
             vistas, modelo, arquivos, destino, origem_textura, delight_ativo, dl_script_fn(), delight_fn, env
         )
+    elif modelo_ativo == "trellis" and not preservar_back_trellis:
+        modelo["vistas_ortograficas"] = {}
     arq_modelo.write_text(
         json.dumps(modelo, sort_keys=True, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -465,12 +488,8 @@ def executar_i23d_step(
         json.dumps(resultado, sort_keys=True, indent=1) + "\n", encoding="utf-8"
     )
     return {
-        "schema": str(modelo["schema"]),
-        "arquivos": arquivos,
-        "resultado": resultado,
-        "remover_fundo": remover_fundo,
-        "motivo_rembg": motivo_rembg,
-        "pose_guard_report": pose_guard_report,
-        "delight_report": delight_report,
+        "schema": str(modelo["schema"]), "arquivos": arquivos, "resultado": resultado,
+        "remover_fundo": remover_fundo, "motivo_rembg": motivo_rembg,
+        "pose_guard_report": pose_guard_report, "delight_report": delight_report,
         "vistas_ortograficas": vistas or None,
     }

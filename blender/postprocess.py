@@ -143,36 +143,37 @@ def _soldar_in_place(obj, weld_dist: float) -> None:
         bm.free()
 
 
+def _validar_pos_quadriflow(obj, alvo_tris: int, weld_dist: float = 0.0) -> None:
+    nm_pos, _, bo_pos = _rp._contar_topo_bm(obj, weld_dist=weld_dist)
+    if nm_pos > 0 or bo_pos > 0:
+        reparar_malha(obj, permitir_bordas_abertas=False)
+        nm_pos, _, bo_pos = _rp._contar_topo_bm(obj, weld_dist=weld_dist)
+    tris_pos = malha_triangulada(obj)
+    teto_tris = max(int(alvo_tris * 1.25), int(alvo_tris) + 200)
+    if nm_pos > 0 or bo_pos > 0 or tris_pos > teto_tris:
+        raise RuntimeError(f"quadriflow degradou malha (nm={nm_pos}, bo={bo_pos}, tris={tris_pos}>{teto_tris})")
+
+
 def retopologizar_quadriflow(
-    obj,
-    alvo_tris: int,
-    alvo_faces: int = 0,
-    *,
-    eh_organico: bool = True,
-    angulo_sharp_graus: float = 38.0,
-    qualidade: str = "standard",
-    forcar_hard_surface: bool = False,
-    eh_landmark: bool = False,
+    obj, alvo_tris: int, alvo_faces: int = 0, *,
+    eh_organico: bool = True, angulo_sharp_graus: float = 38.0,
+    qualidade: str = "standard", forcar_hard_surface: bool = False, eh_landmark: bool = False,
 ) -> bool:
-    """Retopologia Quadriflow deterministica; devolve False e restaura malha se falhar ou zerar faces."""
-    if not eh_organico and not forcar_hard_surface:
-        return False
-    if obj is None or obj.type != "MESH" or not obj.data or len(obj.data.polygons) < 4:
+    """Retopologia Quadriflow deterministica; devolve False e restaura malha se falhar ou degradar."""
+    if (not eh_organico and not forcar_hard_surface) or obj is None or obj.type != "MESH" or not obj.data or len(obj.data.polygons) < 4:
         return False
     _selecionar(obj)
     if getattr(obj, "mode", "OBJECT") != "OBJECT" and hasattr(bpy.ops.object, "mode_set"):
         bpy.ops.object.mode_set(mode="OBJECT")
     qual_str = str(qualidade or "standard").strip().lower() or "standard"
-    alvos_quads = calcular_quadriflow_faces(
-        alvo_tris, alvo_faces, qualidade=qual_str, eh_landmark=eh_landmark
-    )
+    alvos_quads = calcular_quadriflow_faces(alvo_tris, alvo_faces, qualidade=qual_str, eh_landmark=eh_landmark)
     backup = obj.data.copy()
     try:
         weld_dist = max(1e-7, min(1e-5, 1e-5 * max(obj.dimensions.length, 1e-6)))
-        nm_edges, nm_verts = _rp._contar_nao_manifold(obj, weld_dist=weld_dist)
+        nm_edges, nm_verts, bo_edges = _rp._contar_topo_bm(obj, weld_dist=weld_dist)
         tris = malha_triangulada(obj)
         remeshed = False
-        if nm_edges > 0 or nm_verts > 0 or tris > 60_000:
+        if nm_edges > 0 or nm_verts > 0 or bo_edges > 0 or tris > 60_000:
             alvo_pre = max(alvos_quads * 3, 24_000)
             if eh_organico and _rp._remesh_voxel_preservando_partes(obj):
                 if malha_triangulada(obj) > alvo_pre:
@@ -186,49 +187,53 @@ def retopologizar_quadriflow(
                 reparar_malha(obj)
             _selecionar(obj)
         else:
-            # Solda costuras UV duplicadas in-place sem degradar silhueta com voxel remesh.
             _soldar_in_place(obj, weld_dist)
+        _, _, bo_pre = _rp._contar_topo_bm(obj, weld_dist=weld_dist)
+        if bo_pre > 0:
+            raise RuntimeError(f"malha ainda com {bo_pre} bordas abertas antes do quadriflow")
         if not remeshed and hasattr(obj.data, "set_sharp_from_angle"):
             if getattr(obj, "mode", "OBJECT") != "OBJECT":
                 bpy.ops.object.mode_set(mode="OBJECT")
             obj.data.set_sharp_from_angle(angle=math.radians(float(angulo_sharp_graus)))
             obj.data.update()
         props = set(bpy.ops.object.quadriflow_remesh.get_rna_type().properties.keys())
-        kw = {
-            "use_mesh_symmetry": False, "use_preserve_sharp": not remeshed,
-            "use_preserve_boundary": True, "preserve_attributes": True,
-            "smooth_normals": True, "target_faces": alvos_quads, "seed": 0,
-        }
-        kw = {k: v for k, v in kw.items() if k in props}
+        kw = {k: v for k, v in {
+            "use_mesh_symmetry": False, "use_preserve_sharp": not remeshed, "use_preserve_boundary": True,
+            "preserve_attributes": True, "smooth_normals": True, "target_faces": alvos_quads, "seed": 0,
+        }.items() if k in props}
+        teto_alvo = max(int(alvo_tris), int(alvos_quads) * 2)
         try:
             bpy.ops.object.quadriflow_remesh(**kw)
             if len(obj.data.polygons) < 4 or len(obj.data.vertices) < 4:
                 raise RuntimeError("quadriflow retornou 0 faces")
+            _validar_pos_quadriflow(obj, teto_alvo, weld_dist)
         except (RuntimeError, TypeError, ValueError) as exc_qf:
             if not kw.get("use_preserve_sharp"):
                 raise
             print(f"[postprocess] aviso quadriflow sharp em {obj.name}: {exc_qf}; tentando sem preserve_sharp", file=sys.stderr)
             _rp._trocar_mesh_seguro(obj, backup.copy())
             _soldar_in_place(obj, weld_dist)
+            reparar_malha(obj)
             kw["use_preserve_sharp"] = False
             bpy.ops.object.quadriflow_remesh(**kw)
             if len(obj.data.polygons) < 4 or len(obj.data.vertices) < 4:
                 raise RuntimeError("quadriflow retornou 0 faces") from exc_qf
+            _validar_pos_quadriflow(obj, teto_alvo, weld_dist)
         bpy.data.meshes.remove(backup)
         return True
     except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
         print(f"[postprocess] aviso quadriflow em {obj.name}: {exc}", file=sys.stderr)
-        antiga = obj.data
-        obj.data = backup
-        if antiga.users == 0:
-            bpy.data.meshes.remove(antiga)
+        _rp._trocar_mesh_seguro(obj, backup)
         return False
 
 
 def desdobrar_uv(
-    obj, margem: float = 0.004, angle_limit_graus: float = 66.0, *, eh_organico: bool = True
+    obj, margem: float = 0.004, angle_limit_graus: float = 66.0, *,
+    eh_organico: bool = True, tipo_item: str | None = None,
 ) -> str:
-    return _nuv.desdobrar_uv(obj, margem=margem, angle_limit_graus=angle_limit_graus, eh_organico=eh_organico)
+    return _nuv.desdobrar_uv(
+        obj, margem=margem, angle_limit_graus=angle_limit_graus, eh_organico=eh_organico, tipo_item=tipo_item
+    )
 
 
 def _reduzir_imagens_embutidas_orcamento(
@@ -405,9 +410,11 @@ def processar(job: dict) -> dict:
         emissive_hint = _resolver_opcional_bruto(bruto_dir, bruto.get("emissive_hint"))
         vistas_orto = _sc._resolver_vistas_ortograficas(bruto_dir, bruto, job, item)
         mat_proc = ctx_bruto["mat_proc"]
+        uv_org = bool(cfg_suav["eh_organico"] if "eh_organico" in cfg_suav else ctx_bruto.get("proteger", False))
+        uv_tipo = ctx_bruto.get("tipo_item")
         bake_ctx, decimar_cb, reparo_cb, suavizar_cb, uv_cb = _nuv._preparar_contexto_bake_pos_escala(
-            obj, high_obj_src, pbr_zonas_cfg, info_gerada, alpha_cards_ativo,
-            angulo_smooth_final, desdobrar_uv, bake_pbr,
+            obj, high_obj_src, pbr_zonas_cfg, info_gerada, alpha_cards_ativo, angulo_smooth_final,
+            lambda o, *a, **kw: desdobrar_uv(o, *a, **{**kw, "eh_organico": uv_org, "tipo_item": uv_tipo}), bake_pbr,
         )
         try:
             res_bake = bake_pbr.executar_bake_high_low(
@@ -433,10 +440,8 @@ def processar(job: dict) -> dict:
 
         bake_meta = res_bake["bake"]
         info_gerada.update({
-            "triangulos_antes_decimate": bake_meta["triangulos_high"],
-            "triangulos_pos_decimate": bake_meta["triangulos_low"],
-            "reparo_pos_decimate": bake_meta["reparo"],
-            "smooth": bake_meta["smooth"], "uv": bake_meta["uv"], "bake": bake_meta,
+            "triangulos_antes_decimate": bake_meta["triangulos_high"], "triangulos_pos_decimate": bake_meta["triangulos_low"],
+            "reparo_pos_decimate": bake_meta["reparo"], "smooth": bake_meta["smooth"], "uv": bake_meta["uv"], "bake": bake_meta,
         })
         if mat_proc:
             info_gerada["material_procedural"] = mat_proc

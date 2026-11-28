@@ -20,9 +20,17 @@ from pathlib import Path
 from typing import Any
 
 # Salvaguardas obrigatorias antes de importar torch/cv2 em GPU 6 GB
-os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+_ALLOC_CONF_PADRAO = "expandable_segments:True,max_split_size_mb:512"
+os.environ.setdefault("PYTORCH_ALLOC_CONF", _ALLOC_CONF_PADRAO)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", _ALLOC_CONF_PADRAO)
 os.environ.setdefault("OPENCV_IO_ENABLE_OPENEXR", "1")
 os.environ.setdefault("ATTN_BACKEND", "flash_attn")
+
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+import trellis2_optim as _optim  # noqa: E402
 
 
 def _dir_padrao_trellis2() -> Path:
@@ -75,6 +83,12 @@ def _construir_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--no-remesh", action="store_true", help="Desativa remesh no o_voxel.to_glb")
     p.add_argument("--tiled-tex", action="store_true", help="Ativa decoder de textura em tiles")
+    p.add_argument("--ss-steps", type=int, default=None)
+    p.add_argument("--shape-steps", type=int, default=None)
+    p.add_argument("--tex-steps", type=int, default=None)
+    p.add_argument("--step-cache", default=None)
+    p.add_argument("--step-cache-thresh", type=float, default=None)
+    p.add_argument("--compile", default=None)
     return p
 
 
@@ -247,8 +261,14 @@ def _executar_to_glb_seguro(
         "remesh_fallback": False,
         "motivo_fallback": None,
         "remove_inner_faces_injetado": False,
+        "remove_inner_faces_aplicado": False,
+        "remove_inner_faces_fallback": False,
         "pre_uv_limpezas": [],
+        "bordas_abertas": 0,
+        "arestas_totais": 0,
+        "frac_bordas_abertas": 0.0,
     }
+    injetar_remove_inner = [True]
     remeshing_ns = getattr(cumesh_mod, "remeshing", None) if cumesh_mod is not None else None
     orig_rnb = getattr(remeshing_ns, "remesh_narrow_band_dc", None) if remeshing_ns is not None else None
     if remeshing_ns is not None and callable(orig_rnb):
@@ -258,8 +278,10 @@ def _executar_to_glb_seguro(
                 if "remove_inner_faces" in sig.parameters:
                     bound = sig.bind_partial(*args, **kwargs)
                     if "remove_inner_faces" not in bound.arguments:
-                        kwargs["remove_inner_faces"] = True
-                        meta["remove_inner_faces_injetado"] = True
+                        kwargs["remove_inner_faces"] = injetar_remove_inner[0]
+                        if injetar_remove_inner[0]:
+                            meta["remove_inner_faces_injetado"] = True
+                            meta["remove_inner_faces_aplicado"] = True
             except (TypeError, ValueError) as exc:
                 sys.stderr.write(f"[trellis2_infer] aviso inspect remesh_narrow_band_dc: {exc}\n")
             return orig_rnb(*args, **kwargs)
@@ -271,12 +293,21 @@ def _executar_to_glb_seguro(
     if cumesh_cls is not None and callable(orig_uv_unwrap):
         def _wrapped_uv_unwrap(self_mesh: Any, *args: Any, **kwargs: Any) -> Any:
             passos = (
-                ("remove_duplicate_faces", (), {}),
-                ("remove_degenerate_faces", (), {}),
-                ("repair_non_manifold_edges", (), {}),
-                ("remove_small_connected_components", (1e-5,), {}),
-                ("fill_holes", (), {"max_hole_perimeter": 3e-2}),
-                ("unify_face_orientations", (), {}),
+                (
+                    ("remove_duplicate_faces", (), {}),
+                    ("remove_degenerate_faces", (), {}),
+                    ("repair_non_manifold_edges", (), {}),
+                    ("remove_small_connected_components", (1e-5,), {}),
+                    ("fill_holes", (), {"max_hole_perimeter": 0.25}),
+                    ("unify_face_orientations", (), {}),
+                )
+                if injetar_remove_inner[0]
+                else (
+                    ("remove_duplicate_faces", (), {}),
+                    ("remove_degenerate_faces", (), {}),
+                    ("fill_holes", (), {"max_hole_perimeter": 0.25}),
+                    ("unify_face_orientations", (), {}),
+                )
             )
             for nome_m, m_args, m_kwargs in passos:
                 if hasattr(self_mesh, nome_m):
@@ -310,15 +341,53 @@ def _executar_to_glb_seguro(
             ),
         )
 
+    def _registrar_bordas(glb_cand: Any) -> tuple[int, int]:
+        bo_c, tot_c = _optim.medir_bordas_glb(glb_cand)
+        meta["bordas_abertas"] = bo_c
+        meta["arestas_totais"] = tot_c
+        meta["frac_bordas_abertas"] = round(bo_c / float(tot_c), 6) if tot_c > 0 else 0.0
+        return bo_c, tot_c
+
     try:
         try:
             glb_obj = _rodar(bool(remesh))
+            bo, ar_tot = _registrar_bordas(glb_obj)
+            if meta["remove_inner_faces_injetado"] and meta["remesh_aplicado"] and ar_tot > 0 and (
+                bo / float(ar_tot) > 0.05 or bo > 500
+            ):
+                sys.stderr.write(
+                    f"[trellis2_infer] aviso remove_inner_faces perfurou bruto (bo={bo}/{ar_tot}); tentando sem remove_inner_faces\n"
+                )
+                injetar_remove_inner[0] = False
+                meta["bordas_abertas_com_remove_inner_faces"] = bo
+                pre_uv_orig = list(meta["pre_uv_limpezas"])
+                meta["pre_uv_limpezas"] = []
+                gc.collect()
+                torch_mod = sys.modules.get("torch")
+                if torch_mod is not None and torch_mod.cuda.is_available():
+                    torch_mod.cuda.synchronize()
+                    torch_mod.cuda.empty_cache()
+                glb_fb = _rodar(True)
+                bo_fb, ar_fb = _optim.medir_bordas_glb(glb_fb)
+                if bo_fb < bo:
+                    glb_obj = glb_fb
+                    _registrar_bordas(glb_obj)
+                    meta["remove_inner_faces_fallback"] = True
+                    meta["remove_inner_faces_aplicado"] = False
+                else:
+                    injetar_remove_inner[0] = True
+                    meta["pre_uv_limpezas"] = pre_uv_orig
+                    meta["bordas_abertas"] = bo
+                    meta["arestas_totais"] = ar_tot
+                    meta["frac_bordas_abertas"] = round(bo / float(ar_tot), 6)
         except (TimeoutError, RuntimeError) as exc:
             if not remesh:
                 raise
             sys.stderr.write(
                 f"[trellis2_infer] to_glb(remesh=True) falhou ({type(exc).__name__}: {exc}); tentando remesh=False\n"
             )
+            injetar_remove_inner[0] = False
+            meta["remove_inner_faces_aplicado"] = False
             meta["remesh_fallback"] = True
             meta["motivo_fallback"] = str(exc)
             meta["remesh_aplicado"] = False
@@ -330,6 +399,7 @@ def _executar_to_glb_seguro(
                 torch_mod.cuda.synchronize()
                 torch_mod.cuda.empty_cache()
             glb_obj = _rodar(False)
+            _registrar_bordas(glb_obj)
     finally:
         if remeshing_ns is not None and callable(orig_rnb):
             remeshing_ns.remesh_narrow_band_dc = orig_rnb
@@ -363,6 +433,13 @@ def _executar_inferencia(
     from trellis2_gguf.utils import gguf_utils
 
     _aplicar_patch_ggml(gguf_utils, torch)
+    attn_meta = _optim.aplicar_attn_backend(os.environ.get("ATTN_BACKEND", "flash_attn"))
+    ss_steps = int(args.ss_steps or os.environ.get("FORGE3D_TRELLIS2_SS_STEPS") or args.steps)
+    shape_steps = int(args.shape_steps or os.environ.get("FORGE3D_TRELLIS2_SHAPE_STEPS") or args.steps)
+    tex_steps = int(args.tex_steps or os.environ.get("FORGE3D_TRELLIS2_TEX_STEPS") or args.steps)
+    sc_mode = (args.step_cache or os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE") or "none").strip().lower()
+    sc_thresh = float(args.step_cache_thresh or os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE_THRESH") or "0.12")
+    comp_mode = (args.compile or os.environ.get("FORGE3D_TRELLIS2_COMPILE") or "0").strip().lower()
 
     saida_dir.mkdir(parents=True, exist_ok=True)
     _copiar_se_diferente(imagem_path, saida_dir / "input.png")
@@ -385,6 +462,10 @@ def _executar_inferencia(
         pipe.low_vram = True
         pipe.cuda()
         pipe.use_tiled_decoder_for_texture = bool(args.tiled_tex)
+        profiler = _optim.instalar_profiler_estagios(pipe)
+        compile_meta = _optim.aplicar_torch_compile(pipe, comp_mode, torch)
+        step_ctrl = _optim.instalar_step_cache(pipe, mode=sc_mode, thresh=sc_thresh, torch_mod=torch)
+        step_ctrl.reset({"ss": ss_steps, "shape_slat": shape_steps, "tex_slat": tex_steps})
         t_carga = time.monotonic()
 
         meshes = pipe.run(
@@ -392,9 +473,9 @@ def _executar_inferencia(
             seed=args.seed,
             preprocess_image=True,
             pipeline_type=args.pipeline_type,
-            sparse_structure_sampler_params={"steps": args.steps},
-            shape_slat_sampler_params={"steps": args.steps, "guidance_strength": args.shape_guidance},
-            tex_slat_sampler_params={"steps": args.steps, "guidance_strength": args.tex_guidance},
+            sparse_structure_sampler_params={"steps": ss_steps},
+            shape_slat_sampler_params={"steps": shape_steps, "guidance_strength": args.shape_guidance},
+            tex_slat_sampler_params={"steps": tex_steps, "guidance_strength": args.tex_guidance},
             max_num_tokens=args.max_tokens,
             sparse_structure_resolution=32,
             use_tiled=True,
@@ -429,6 +510,13 @@ def _executar_inferencia(
                 "glb_bytes": int(destino_glb.stat().st_size),
                 "faces": _contar_faces_glb(glb_obj),
                 "to_glb_meta": to_glb_meta,
+                "steps_estagios": {"ss": ss_steps, "shape_slat": shape_steps, "tex_slat": tex_steps},
+                "tempos_estagios_s": profiler.resumo(),
+                "step_cache_meta": step_ctrl.stats(),
+                "keep_models_loaded": False,
+                "pin_memory": False,
+                "compile_meta": compile_meta,
+                "attn_backend": attn_meta,
                 "vram_pico_mb": round(torch.cuda.max_memory_allocated() / (1024**2), 1),
                 "vram_reservada_mb": round(torch.cuda.max_memory_reserved() / (1024**2), 1),
                 "tempos_s": {

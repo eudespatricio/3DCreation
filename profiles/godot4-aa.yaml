@@ -318,6 +318,10 @@ material:
   pot: true
   filtro: linear_mipmap_anisotropic
 
+i23d:
+  vistas_padrao: 1
+  vistas_ortograficas_padrao: {}
+
 validacao:
   escala_delta_pct: 0.5
   pivo_delta_mm: 1.0

@@ -107,6 +107,8 @@ def upload_asset(args, asset_type: str) -> int:
         intervalo=args.intervalo,
         max_espera=args.max_espera,
         strip_embedded_textures=bool(getattr(args, "strip_embedded_textures", False)),
+        wait_approved=bool(getattr(args, "wait_approved", True)),
+        cdn_wait_s=getattr(args, "cdn_wait", None),
     )
     if not relatorio["dry_run"]:
         registro_ledger: dict[str, str] = {

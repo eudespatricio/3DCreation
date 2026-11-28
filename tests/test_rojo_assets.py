@@ -79,6 +79,7 @@ def _rodar_uploads_com_mock(monkeypatch, ids_retorno: list[str], fn):
         monkeypatch.setenv("FORGE3D_ROBLOX_API_KEY", "test-key")
         monkeypatch.setenv("FORGE3D_ROBLOX_CREATOR_ID", "123")
         monkeypatch.setenv("FORGE3D_ROBLOX_API_URL", f"http://127.0.0.1:{srv.server_port}")
+        monkeypatch.setenv("FORGE3D_UPLOAD_CDN_WAIT_S", "0")
         return fn()
     finally:
         srv.shutdown()
@@ -395,6 +396,7 @@ def test_cli_upload_model_json_registra_ledger_e_isola_path_relativo(tmp_path, m
         monkeypatch.setenv("FORGE3D_ROBLOX_API_KEY", "test-key")
         monkeypatch.setenv("FORGE3D_ROBLOX_CREATOR_ID", "123")
         monkeypatch.setenv("FORGE3D_ROBLOX_API_URL", f"http://127.0.0.1:{srv.server_port}")
+        monkeypatch.setenv("FORGE3D_UPLOAD_CDN_WAIT_S", "0")
 
         rc_a = despachar(
             ["upload-model", str(pub_a / "sword.01.glb"), "--intervalo", "0.01", "--json"]

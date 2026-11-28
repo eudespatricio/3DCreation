@@ -62,6 +62,14 @@ LICENCAS: dict[str, dict] = {
             "isolado (uso comercial permitido)."
         ),
     },
+    "z_image_turbo": {
+        "modelo": "Z-Image-Turbo (Apache-2.0 via sd.cpp)",
+        "uso_comercial": True,
+        "notice": (
+            "Z-Image-Turbo (Apache-2.0) executado localmente via stable-diffusion.cpp (MIT) "
+            "em subprocesso isolado (uso comercial permitido)."
+        ),
+    },
 }
 
 #: rotas conhecidas e o provider que as atende nesta fase

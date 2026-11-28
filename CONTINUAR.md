@@ -1,6 +1,6 @@
 # CONTINUAR — handoff de sessão
 
-**Data:** 25/11/2026 · **`v0.9.14` (Trava Subaxilar de Ombro, Guarda Dorsal & Paridade R15/Godot ✔): posicionamento adaptativo de ombros com ombreiras em camadas sem roubar peso de `UpperArm`, mais paridade integral Godot 4 / Roblox R15.** Contratos `spec@6` e `manifest@7` (`PIPELINE_VERSION = "0.9.14"`, `@1`–`@6` compatíveis na leitura). Entrega game-ready para **Roblox R15** (`_PARTES_Z_INVERTIDO_MOTOR6D`, contra-rolagem de pé `"Y"`/`"Z"`, sockets Y-up, `Tool`/`Accessory` `--tipo` + `"Grip"`, 9 attachments + `SurfaceAppearance` `rbxassetid://`, `G13`/`G14` lateralidade/sinais, `Assets._meta` opt-in), **Godot 4** (`.L=-X`/`.R=+X`, `w_shoulder_cap` subaxilar + guarda dorsal `_braco_permitido_x`, `MOTORES_ATTACK` 2-eixos, picos `G16` suavizados, grip `Hand.R`, bleed pele/UV frontal, pivô `0.12` + `anexo`) e **i23d** (`TRELLIS.2-4B` c/ overlap/`steps=12`/warm-worker).
+**Data:** 28/11/2026 · **`v0.9.15` (Hardening Wave 12 Roblox+Godot, Ondas 1–2 GPU/Blender & Aceleração Padrão ✔): proteção anti-perfuração (`G2b` + silhueta 2D + auto-retry `Solidify+Voxel+Shrinkwrap`), cutout 2D endurecido, `step_cache=auto`, `vistas=1` 3/4, orientação explícita multi-engine + seta `+Y_bl`, `--wait-approved` (+20s CDN) e `warm_worker`/`pin_memory=auto` ativados por padrão.** Contratos `spec@6` e `manifest@7` (`PIPELINE_VERSION = "0.9.15"`, aditivos `permitir_vazado` e eixos por motor, `@1`–`@6` compatíveis na leitura).
 
 Verificação rápida: `.venv/bin/python -m pytest -m "not gpu and not blender" -q` e `bash tools/ci.sh`.
 
@@ -33,6 +33,7 @@ diretório onde roda, não escreve fora do próprio estado, não importa código
 | **Onda 8 (`v0.9.11`)** | ✔ | Godot 4 parity: sidecar `_emissive.png` em `post_import_materials.gd`/`sync_godot*.py`, `.png.import` linear/sRGB, 22 clipes (`8` cíclicos / `14` não-cíclicos), `plugin.cfg` `0.8.0` e E2E Blender→Godot 4.7.2 |
 | **Onda 9 (`v0.9.12`)** | ✔ | Throughput & Release `0.9.12`: overlap GPU/CPU (`pipeline_overlap.py`), `steps=12` standard, warm worker (`trellis2_worker.py`) e diagnóstico de miss no `plan` (`cache_diag.py`) |
 | **Onda 10 (`v0.9.13`–`v0.9.14`)** | ✔ | Simetria `.L/.R`, marcha/picos `G16`, UV/bleed pele, grip `0.12`/`anexo`, trava subaxilar de ombreiras (`D139`) e paridade Roblox R15 |
+| **Onda 11 (`v0.9.15`)** | ✔ | Wave 12 lessons (Roblox+Godot): guarda `boundary_edges`, `G2b`+buracos 2D+retry, cutout `u2net`, `step_cache=auto`, `vistas=1`, orientação/seta `+Y_bl`, `--wait-approved` e aceleração padrão (`D140`) |
 
 ## O que foi entregue nesta janela
 
@@ -113,7 +114,7 @@ calibrado, `GAP-019`, Pixal3D MIT, `referencia_estilo` · `D114–D124` B23/B24,
 sidecars, `forge3d_post_imported`, `BoneMap`, `UCX_`, 17 clipes)** · **`D127` Onda 2 Visual (sub-rotas
 explícitas, 4 vistas Gemini/Cycles, zero `fal.run`, `TRELLIS.2-4B`/`Pixal3D`, `G15`)** · **`D128` Onda 3
 (`G1–G11`, `verify` `G11`, zero `except` silencioso, `PIPELINE_VERSION = "0.9.5"`)** · **`D129` Portão E2E `M6`
-(`97/97` E2E Tiers 1–4, Opção A Tier 5 dispensado, `GAP-050/051/062` fechados, `ci.sh`/`ci_verify.sh` `exit=0`)** · **`D130` Hardening `v0.9.6`** · **`D131` Fine-Tune `v0.9.7`** · **`D132` Onda 1 `v0.9.8` (`TRELLIS.2-4B` `o_voxel`, `EMIT`, `Solidify+Voxel+Shrinkwrap`, fallback UV0)** · **`D133` `TRELLIS.2-4B` local (`tools/trellis2_infer.py`, `BF16/512`, zero Colab)** · **`D134` Onda 2 `v0.9.9` (`manifest@7`, R15 rígido `Motor6D`, coerência geodésica, `G16`)** · **`D135` Onda 3 `v0.9.10` (`F-01`–`F-08` feedback Godot/Roblox + caimento natural dos braços, `GAP-065`)** · **`D136` Fine-tuning `v0.9.11` (`C1`–`C3b`, Opção 1 `vista_back`, `C2c` projeção frontal, `GAP-066`–`GAP-067`)** · **`D137` Onda 9 (`v0.9.12`, overlap, `steps=12`, warm worker, `cache_diag`)** · **`D138`–`D139` Onda 10 (`v0.9.13`–`v0.9.14`, simetria `.L/.R`, trava subaxilar/dorsal, paridade Roblox R15)**.
+(`97/97` E2E Tiers 1–4, Opção A Tier 5 dispensado, `GAP-050/051/062` fechados, `ci.sh`/`ci_verify.sh` `exit=0`)** · **`D130` Hardening `v0.9.6`** · **`D131` Fine-Tune `v0.9.7`** · **`D132` Onda 1 `v0.9.8` (`TRELLIS.2-4B` `o_voxel`, `EMIT`, `Solidify+Voxel+Shrinkwrap`, fallback UV0)** · **`D133` `TRELLIS.2-4B` local (`tools/trellis2_infer.py`, `BF16/512`, zero Colab)** · **`D134` Onda 2 `v0.9.9` (`manifest@7`, R15 rígido `Motor6D`, coerência geodésica, `G16`)** · **`D135` Onda 3 `v0.9.10` (`F-01`–`F-08` feedback Godot/Roblox + caimento natural dos braços, `GAP-065`)** · **`D136` Fine-tuning `v0.9.11` (`C1`–`C3b`, Opção 1 `vista_back`, `C2c` projeção frontal, `GAP-066`–`GAP-067`)** · **`D137` Onda 9 (`v0.9.12`, overlap, `steps=12`, warm worker, `cache_diag`)** · **`D138`–`D139` Onda 10 (`v0.9.13`–`v0.9.14`, simetria `.L/.R`, trava subaxilar/dorsal, paridade Roblox R15)** · **`D140` Onda 11 (`v0.9.15`, hardening Wave 12 Roblox+Godot + aceleração padrão)**.
 
 ## Aberto
 
@@ -171,6 +172,6 @@ godot --headless --path tools/godot_project --script "$PWD/tools/godot_anim_chec
 
 ## Como retomar
 
-> **Estado**: `v0.9.14` (**Ondas 7–10 + `D139` completas**): trava subaxilar `w_shoulder_cap` + guarda dorsal `_braco_permitido_x`, simetria `.L=-X`/`.R=+X`, marcha/picos `G16`, UV/bleed pele, grip `0.12`/`"Grip"`/`anexo`, paridade integral Roblox R15 (`Z` Motor6D, `Tool`, `SurfaceAppearance`, `G13`/`G14`, `Assets._meta`), addon Godot `0.8.0`, overlap 1-slot, `steps=12`, warm worker TRELLIS.2 (`spec@6`, `manifest@7`, `PIPELINE_VERSION="0.9.14"`).
-> **Próximo passo**: Testar em produção (`v0.9.14`) e priorizar débitos em `docs/gaps.md`.
+> **Estado**: `v0.9.15` (**Ondas 7–11 + `D140` completas**): anti-perfuração (`remover_espuma_interna_malha` c/ rollback `boundary_edges`, `G2b`, buracos 2D na silhueta + CPU retry `Solidify+Voxel+Shrinkwrap`), cutout `fast_studio`→`rembg:u2net` + micro-buracos, `step_cache=auto`, `vistas=1` 3/4 (`roblox-aa-80`/`godot4-aa`), eixos multi-engine + seta `+Y_bl` (`render_preview --render-all`), `upload --wait-approved` (+20s CDN), e aceleração padrão (`warm_worker` ON, `pin_memory=auto`, `keep_loaded=auto`, `overlap=auto`, `SS_STEPS=12`, `PIPELINE_VERSION="0.9.15"`).
+> **Próximo passo**: Validar `v0.9.15` em produção (Roblox + Godot) e priorizar débitos em `docs/gaps.md`.
 > Sessão no Windows? Leia `AGENTS.md` §Ambiente **antes** de editar arquivo.

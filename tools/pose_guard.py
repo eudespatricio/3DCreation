@@ -23,16 +23,18 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 from cutout_clean import (  # noqa: E402
+    avaliar_qualidade_fast_studio as _avaliar_qualidade_fast_studio,
     criar_sessao_rembg_otimizada,
     estimar_cor_fundo_borda,
     limpar_halo_e_sangrar_rgb,
     modelo_rembg_padrao_cpu,
+    preencher_micro_buracos_internos as _preencher_micro_buracos_internos,
     recortar_com_margem_segura,
 )
 
 try:  # noqa: SIM105 - opcional no nucleo .venv sem numpy/cv2
-    import cv2  # type: ignore[import-not-found]
-    import numpy as np  # type: ignore[import-not-found]
+    import cv2
+    import numpy as np
 
     _TEM_CV2 = True
 except ImportError:
@@ -44,10 +46,7 @@ except ImportError:
 def _salvar(caminho: str | Path, obj: dict[str, Any]) -> None:
     destino = Path(caminho)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_text(
-        json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    destino.write_text(json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def _limpar_mascara_cv2(mask_u8: Any) -> Any:
@@ -371,18 +370,26 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
     era_opaca = rgba.getchannel("A").getextrema()[0] >= 250
     metodo, recorte, usou_rembg = "alpha", rgba, False
     rembg_avisos: list[str] = []
+    fast_studio_fallback_rembg, fast_qual = False, None
 
     if era_opaca:
         usou_fast = False
         if os.environ.get("FORGE3D_CUTOUT_FAST_STUDIO", "").strip() == "1":
             fast_cut = _recorte_rapido_estudio(rgba, bg_rgb)
             if fast_cut is not None:
-                recorte, metodo, usou_fast = fast_cut, "fast_studio", True
+                fast_qual = _avaliar_qualidade_fast_studio(fast_cut, bg_rgb)
+                if fast_qual["ok"]:
+                    recorte, metodo, usou_fast = fast_cut, "fast_studio", True
+                else:
+                    fast_studio_fallback_rembg = True
+                    msg_fs = f"fast_studio reprovado ({fast_qual['motivo']}); fallback rembg:u2net"
+                    rembg_avisos.append(msg_fs)
+                    print(f"[pose_guard] aviso {msg_fs}", file=sys.stderr)
         if not usou_fast:
             try:
-                import rembg  # type: ignore[import-not-found]
+                import rembg
 
-                rembg_modelo = modelo_rembg_padrao_cpu()
+                rembg_modelo = "u2net" if fast_studio_fallback_rembg else modelo_rembg_padrao_cpu()
                 try:
                     sessao = criar_sessao_rembg_otimizada(rembg, rembg_modelo)
                     metodo = f"rembg:{rembg_modelo}"
@@ -419,7 +426,10 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
                     recorte, metodo = Image.frombytes("RGBA", (w, h), bytes(raw)), m_sub
 
     recorte = _remover_ilhas_ruido(recorte)
+    recorte, buracos_1 = _preencher_micro_buracos_internos(recorte, rgba)
     recorte = limpar_halo_e_sangrar_rgb(recorte, bg_rgb, usou_rembg=usou_rembg, alpha_corte=160, bleed_px=6)
+    recorte, buracos_2 = _preencher_micro_buracos_internos(recorte, rgba)
+    qual_final = _avaliar_qualidade_fast_studio(recorte, bg_rgb)
     recorte = recortar_com_margem_segura(recorte, margem_frac=0.12)
 
     alfa_bytes = recorte.getchannel("A").tobytes()
@@ -438,6 +448,10 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
         "area_fg": round(opacos / total, 4),
         "halo_semitransparente": round(halo_semi, 6),
         "metodo": metodo,
+        "border_bright_frac": float(qual_final["border_bright_frac"]),
+        "bottom_shadow_detected": bool(qual_final["bottom_shadow_detected"]),
+        "fast_studio_fallback_rembg": fast_studio_fallback_rembg,
+        "internal_holes_filled": buracos_1 + buracos_2,
         **({"avisos": rembg_avisos} if rembg_avisos else {}),
     }
 
@@ -470,13 +484,7 @@ def main(argv: list[str] | None = None) -> int:
             resultado["ok"] = True
         return 0
     except Exception as exc:  # noqa: BLE001 - erro vira arquivo JSON (I9)
-        resultado.update(
-            {
-                "ok": False,
-                "erro": f"{type(exc).__name__}: {exc}",
-                "traceback": traceback.format_exc(limit=8),
-            }
-        )
+        resultado.update({"ok": False, "erro": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc(limit=8)})
         return 1
     finally:
         _salvar(args.resultado, resultado)

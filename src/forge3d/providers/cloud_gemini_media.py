@@ -126,6 +126,12 @@ def gerar_conceito_gemini(
     from . import LICENCAS, cloud_ai
 
     cloud_ai.registrar_licencas_cloud()
+    if cloud_ai.usar_antigravity_gemini():
+        return cloud_ai.gerar_conceito_antigravity(
+            prompt, negativo, seed, destino_png,
+            largura=largura, altura=altura, timeout_s=max(120, int(timeout_s)),
+            item_id=item_id, referencia_png=referencia_png, dicas_composicao=dicas_composicao,
+        )
     try:
         chave, fonte = cloud_ai._ler_chave_gemini()
     except OSError as exc:
@@ -403,6 +409,8 @@ def avaliar_qualidade_visual_gemini(caminho_png: Path, contexto: str = "") -> di
     caminho = Path(caminho_png)
     if not caminho.is_file():
         raise erro_provider_run(f"imagem para QA visual ausente: {caminho}", modelo="gemini")
+    if cloud_ai.usar_antigravity_gemini():
+        return cloud_ai.avaliar_qualidade_visual_antigravity(caminho, contexto=contexto)
 
     try:
         chave, _fonte = cloud_ai._ler_chave_gemini()

@@ -16,7 +16,16 @@ from pathlib import Path
 from typing import Any
 
 from .. import paths
-from ..errors import erro_provider_run
+from ..errors import ForgeError, erro_provider_run
+from . import cloud_antigravity as _antigravity
+from .cloud_antigravity import (
+    antigravity_disponivel,
+    avaliar_qualidade_visual_antigravity,
+    gerar_conceito_antigravity,
+    modelo_antigravity_escolhido,
+    modelo_imagem_antigravity_escolhido,
+    planejar_kitbash_antigravity,
+)
 from .cloud_gemini_kitbash import (
     _construir_pbr_zonas_padrao,
     _inferir_estilo_kitbash,
@@ -56,6 +65,7 @@ MODELO_GEMINI_KITBASH_PADRAO = "gemini-3.1-flash-lite"
 URL_GEMINI_INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions"
 API_REVISION_GEMINI = "2026-05-20"
 URL_GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+BACKENDS_GEMINI_SUPORTADOS = ("api", "antigravity", "auto")
 MODELO_HIGGSFIELD_PADRAO = "higgsfield-soul-1"
 URL_HIGGSFIELD_PADRAO = "https://api.higgsfield.ai/v1/images/generations"
 
@@ -137,6 +147,7 @@ def _sanitizar_texto_erro(texto: str, segredos: list[str]) -> str:
     saida = re.sub(r"([?&]key=)[^&\s\"']+", r"\1***REDACTED***", saida, flags=re.IGNORECASE)
     saida = re.sub(r"(Bearer\s+)[^\s\"']+", r"\1***REDACTED***", saida, flags=re.IGNORECASE)
     saida = re.sub(r"(Key\s+)[^\s\"']+", r"\1***REDACTED***", saida, flags=re.IGNORECASE)
+    saida = re.sub(r"(x-antigravity-csrf-token\s*[:=]\s*)[^\s\"',}]+", r"\1***REDACTED***", saida, flags=re.IGNORECASE)
     return saida
 
 
@@ -204,8 +215,52 @@ def url_higgsfield() -> str:
     )
 
 
+def resolver_backend_gemini() -> tuple[str, str]:
+    env_b = os.environ.get("FORGE3D_GEMINI_BACKEND", "").strip().lower()
+    if env_b:
+        if env_b not in BACKENDS_GEMINI_SUPORTADOS:
+            raise erro_provider_run(
+                f"backend Gemini invalido: {env_b!r} (use api, antigravity ou auto)",
+                modelo="gemini",
+            )
+        return env_b, "env:FORGE3D_GEMINI_BACKEND"
+    if os.environ.get("FORGE3D_GEMINI_API_KEY", "").strip():
+        return "api", "env:FORGE3D_GEMINI_API_KEY"
+    arq_b = _ler_arquivo_chave("gemini.backend").strip().lower()
+    if arq_b:
+        if arq_b not in BACKENDS_GEMINI_SUPORTADOS:
+            raise erro_provider_run(
+                f"backend Gemini invalido: {arq_b!r} (use api, antigravity ou auto)",
+                modelo="gemini",
+            )
+        return arq_b, "arquivo:gemini.backend"
+    return "api", "padrao"
+
+
+def usar_antigravity_gemini() -> bool:
+    backend, _origem = resolver_backend_gemini()
+    if backend == "antigravity":
+        return True
+    if backend == "auto":
+        return bool(antigravity_disponivel()[0])
+    return False
+
+
 def gemini_disponivel() -> tuple[bool, str]:
     modelo = modelo_gemini_escolhido()
+    try:
+        backend, origem_b = resolver_backend_gemini()
+    except OSError as exc:
+        return False, f"erro ao ler backend Gemini ({exc}; modelo={modelo})"
+    except ForgeError as exc:
+        return False, exc.mensagem
+    if backend == "antigravity":
+        ag_ok, ag_det = antigravity_disponivel()
+        if ag_ok:
+            return True, f"pronto (antigravity:conversation_service, {origem_b}, modelo={modelo})"
+        return False, f"antigravity indisponivel ({ag_det}; {origem_b})"
+    if backend == "auto" and antigravity_disponivel()[0]:
+        return True, f"pronto (antigravity:conversation_service, {origem_b}, modelo={modelo})"
     try:
         chave, fonte = _ler_chave_gemini()
     except OSError as exc:
@@ -299,6 +354,7 @@ def _post_json_seguro(
 __all__ = [
     "ALIASES_GEMINI_EMBEDDING",
     "API_REVISION_GEMINI",
+    "BACKENDS_GEMINI_SUPORTADOS",
     "LICENCAS_CLOUD",
     "MODELO_GEMINI_EMBEDDING_PADRAO",
     "MODELO_GEMINI_KITBASH_PADRAO",
@@ -310,6 +366,7 @@ __all__ = [
     "URL_GEMINI_INTERACTIONS",
     "URL_HIGGSFIELD_PADRAO",
     "_LICENCAS_CLOUD",
+    "_antigravity",
     "_construir_pbr_zonas_padrao",
     "_extrair_bytes_imagem_gemini",
     "_extrair_bytes_imagem_higgsfield",
@@ -328,17 +385,25 @@ __all__ = [
     "_post_json_seguro",
     "_resolver_modelo_embedding_gemini",
     "_sanitizar_texto_erro",
+    "antigravity_disponivel",
+    "avaliar_qualidade_visual_antigravity",
     "avaliar_qualidade_visual_gemini",
     "gemini_disponivel",
+    "gerar_conceito_antigravity",
     "gerar_conceito_gemini",
     "gerar_conceito_higgsfield",
     "gerar_embedding_gemini",
     "higgsfield_disponivel",
+    "modelo_antigravity_escolhido",
     "modelo_gemini_escolhido",
     "modelo_higgsfield_escolhido",
+    "modelo_imagem_antigravity_escolhido",
+    "planejar_kitbash_antigravity",
     "planejar_kitbash_gemini",
     "registrar_licencas_cloud",
+    "resolver_backend_gemini",
     "roblox_open_cloud_disponivel",
     "trellis_disponivel",
     "url_higgsfield",
+    "usar_antigravity_gemini",
 ]

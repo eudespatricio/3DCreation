@@ -120,6 +120,38 @@ def assar_hints_delight_uv0(cena, obj, px_sub: int, nome_base: str, img_origem, 
         cena.render.bake.margin = margin_ant
 
 
+def _sstep_c(x: float) -> float:
+    t = 0.0 if x < 0.0 else (1.0 if x > 1.0 else x)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _lin_to_srgb_c(v: float) -> float:
+    c = 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+    return c * 12.92 if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+
+
+def _ler_bc_srgb(img_bc, px_sub: int) -> tuple[object | None, int, int, bool]:
+    if img_bc is None:
+        return None, 0, 0, False
+    bc_sz = getattr(img_bc, "size", None)
+    if bc_sz and int(bc_sz[0]) > 0 and int(bc_sz[1]) > 0:
+        bc_w, bc_h = int(bc_sz[0]), int(bc_sz[1])
+    else:
+        pix_obj = getattr(img_bc, "pixels", None)
+        raw_buf = getattr(pix_obj, "_buf", pix_obj)
+        pix_len = len(raw_buf) // 4 if raw_buf is not None and hasattr(raw_buf, "__len__") else (px_sub * px_sub)
+        side = max(1, int(round(math.sqrt(max(1, pix_len)))))
+        bc_w, bc_h = (side, side) if side * side == pix_len else (px_sub, px_sub)
+    try:
+        bc_buf = array("f", [0.0]) * (bc_w * bc_h * 4)
+        img_bc.pixels.foreach_get(bc_buf)
+    except (RuntimeError, TypeError, ValueError, AttributeError):
+        return None, 0, 0, False
+    cs = str(getattr(getattr(img_bc, "colorspace_settings", None), "name", ""))
+    bc_linear = (cs == "sRGB") and (str(getattr(img_bc, "source", "")) != "FILE") and not str(getattr(img_bc, "filepath", "") or "").strip()
+    return bc_buf, bc_w, bc_h, bc_linear
+
+
 def modular_hints_pbr_nativo(img_nat_hints, img_ao, px_sub: int, img_dl_hints=None, img_bc=None) -> dict:
     """Calibra ORM nativo (TRELLIS.2) com hints Delight projetados e acoplamento suave de AO."""
     total_f = px_sub * px_sub * 4
@@ -158,6 +190,35 @@ def modular_hints_pbr_nativo(img_nat_hints, img_ao, px_sub: int, img_dl_hints=No
                 nat_buf[i + 1] = max(0.04, min(1.0, nat_buf[i + 1] + 0.05 * (0.65 - ao_c)))
             img_nat_hints.pixels.foreach_set(nat_buf)
         return {"delight_hints_aplicados": False, "nativo_puro_preservado": False, **stats}
+
+    if (p50_met > 0.85) and (frac_dl_met < 0.05):
+        bc_buf, bc_w, bc_h, bc_lin = _ler_bc_srgb(img_bc, px_sub)
+        for i in validos:
+            nm, nr, ao_c = max(0.0, min(1.0, nat_buf[i])), max(0.04, min(1.0, nat_buf[i + 1])), max(0.0, min(1.0, ao_buf[i]))
+            m_gold = min(0.92, max(0.84, nm * 0.90))
+            if bc_buf is None:
+                m_out, r_out = m_gold, max(0.22, min(0.48, nr * 0.70 + 0.14 * (1.0 - ao_c)))
+            else:
+                pix_idx = i // 4
+                bx = min(bc_w - 1, ((pix_idx % px_sub) * bc_w) // px_sub)
+                by = min(bc_h - 1, ((pix_idx // px_sub) * bc_h) // px_sub)
+                boff = (by * bc_w + bx) * 4
+                r, g, b = bc_buf[boff], bc_buf[boff + 1], bc_buf[boff + 2]
+                if bc_lin:
+                    r, g, b = _lin_to_srgb_c(r), _lin_to_srgb_c(g), _lin_to_srgb_c(b)
+                r, g, b = max(0.0, min(1.0, r)), max(0.0, min(1.0, g)), max(0.0, min(1.0, b))
+                mx, mn = max(r, g, b), min(r, g, b)
+                sat, lum = (mx - mn) / max(mx, 1e-4), 0.299 * r + 0.587 * g + 0.114 * b
+                w_gem = _sstep_c((b - r - 0.03) / 0.05) * _sstep_c((sat - 0.18) / 0.10)
+                w_pale = _sstep_c((lum - 0.67) / 0.04) * _sstep_c((0.235 - sat) / 0.025) * (1.0 - w_gem)
+                w_met = max(0.0, 1.0 - w_pale - w_gem)
+                r_gold = max(0.22, min(0.46, 0.28 + 0.16 * (1.0 - ao_c)))
+                r_leath = max(0.46, min(0.72, 0.54 + 0.14 * (1.0 - ao_c)))
+                m_out = w_met * m_gold + w_pale * 0.06 + w_gem * 0.05
+                r_out = w_met * r_gold + w_pale * r_leath + w_gem * 0.14
+            nat_buf[i], nat_buf[i + 1], nat_buf[i + 2] = max(0.0, min(1.0, m_out)), max(0.04, min(1.0, r_out)), 1.0
+        img_nat_hints.pixels.foreach_set(nat_buf)
+        return {"delight_hints_aplicados": True, "nativo_puro_preservado": False, "metal_saturado_calibrado": True, **stats}
 
     fb_met = 0.80 * frac_dl_met + 0.10 * (1.0 - frac_dl_met)
     fb_rough = 0.32 * frac_dl_met + 0.76 * (1.0 - frac_dl_met)

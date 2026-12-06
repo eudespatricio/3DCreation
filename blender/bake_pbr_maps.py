@@ -442,7 +442,8 @@ def ajustar_resolucao_orcamento(
         return
 
     piso_efetivo = max(PISO_PX_ORCAMENTO, int(piso_px))
-    passos_px = [1024, piso_efetivo] if piso_efetivo < 1024 else [piso_efetivo]
+    passos_px = [p for p in (2048, 1024, piso_efetivo) if p >= piso_efetivo]
+    passos_px = list(dict.fromkeys(passos_px)) or [piso_efetivo]
     cs_por_papel = {"textura": "sRGB", "normal": "Non-Color", "orm": "Non-Color"}
 
     for alvo_px in passos_px:
@@ -464,7 +465,10 @@ def ajustar_resolucao_orcamento(
 
         if os.path.getsize(glb_caminho) > limite_bytes:
             for tex in texturas_geradas:
-                if tex.get("papel") == "textura":
+                nome_low = os.path.basename(str(tex.get("caminho") or "")).lower()
+                if tex.get("papel") == "textura" and not (
+                    nome_low in ("sss.png", "emissive.png") or nome_low.endswith(("_sss.png", "_emissive.png"))
+                ):
                     cam = os.path.join(saida_dir, tex["caminho"])
                     if os.path.isfile(cam):
                         novo_bytes, mudou = _redimensionar_png_no_material(

@@ -405,6 +405,10 @@ def planejar_kitbash_gemini(
     from .cloud_gemini_media import _extrair_texto_gemini
 
     cloud_ai.registrar_licencas_cloud()
+    if cloud_ai.usar_antigravity_gemini():
+        return cloud_ai.planejar_kitbash_antigravity(
+            prompt, pecas_catalogo, timeout=max(45, int(timeout))
+        )
     try:
         chave, _fonte = cloud_ai._ler_chave_gemini()
     except OSError as exc:

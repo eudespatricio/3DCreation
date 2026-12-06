@@ -21,6 +21,7 @@ if __package__:
     from . import bake_pbr_nativo_blend as _nat_blend
     from . import bake_pbr_passes as _passes
     from . import bake_pbr_proj as _proj
+    from . import bake_pbr_sss as _sss_mod
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
@@ -35,6 +36,7 @@ else:
     import bake_pbr_nativo_blend as _nat_blend
     import bake_pbr_passes as _passes
     import bake_pbr_proj as _proj
+    import bake_pbr_sss as _sss_mod
 
 _TIPOS_PROJ_FRONTAL_NATIVO = frozenset({
     "personagem_humanoide", "criatura", "criatura_quadrupede", "criatura_alada", "montaria"
@@ -189,6 +191,7 @@ def executar_bake_high_low(
     pbr_zonas: list[dict] | None = None, px_sub: int | None = None,
     qualidade: str | None = None, vistas_ortograficas: dict[str, str] | None = None,
     vistas_pbr_hints: dict | None = None, criar_mat_pbr_fn=None, tipo_item: str | None = None,
+    multiview_back_nativo: bool = False,
 ) -> dict:
     """Executa bake PBR High->Low (BaseColor, Normal, ORM) e atribui material glTF PBR em ``obj``."""
     emissive_cam = _emissive._resolver_emissive_hint_alias(emissive_hint, emissive_hint_png)
@@ -241,7 +244,7 @@ def executar_bake_high_low(
     if pular_espuma:
         info_casca["motivo"] = "ignorado_retry"
     elif tem_pbr_nativo and not zonas_deslocadas:
-        info_casca = _cfg.remover_espuma_interna_malha(obj, suavizar_fn=suavizar_fn)
+        info_casca = _cfg.remover_espuma_interna_malha(obj, suavizar_fn=None)
     tris_high, diag_original = _cfg._contar_triangulos(obj), _cfg._bbox_diag(obj)
 
     high_mesh = obj.data.copy()
@@ -262,6 +265,7 @@ def executar_bake_high_low(
     info_detalhe_alto, info_back, info_front = {"aplicado": False}, {}, {}
     info_heal, stats_cage = {"aplicado": False}, {"aplicado": False}
     info_pele_met, info_bleed = {"aplicado": False}, {"aplicado": False}
+    info_solda_high = {"aplicado": False}
     delight_hints_aplicados = emissive_aplicado = False
     cena = bpy.context.scene
     estado_anterior = _cfg._capturar_estado_cena(cena)
@@ -282,6 +286,8 @@ def executar_bake_high_low(
         elif tem_detalhe_alto:
             info_detalhe_alto = _cfg.preparar_high_mesh_detalhe_alto(high_obj, detalhe_alto)
             tris_high = int(info_detalhe_alto.get("tris_high_enriquecido") or _cfg._contar_triangulos(high_obj))
+        if usar_pbr_nativo or not tem_procedural:
+            info_solda_high = _cfg.soldar_high_preservando_uv(high_obj)
         suavizar_fn(high_obj)
 
         if not tem_procedural:
@@ -390,15 +396,21 @@ def executar_bake_high_low(
                 _passes._margem_bake_px(px, submapa=False), _passes._margem_bake_px(px_sub, submapa=True),
             )
         if usar_pbr_nativo and img_bc is not None:
+            eh_humanoide = str(tipo_item or "").strip().lower() == "personagem_humanoide"
             if vistas_norm.get("back"):
-                info_back = _nat_back.aplicar_vista_traseira_pbr_nativo(
-                    cena, obj, img_bc, path_bc, px, nome_base, vistas_norm["back"], img_hints_valid=img_hints_tmp
-                )
+                if eh_humanoide and multiview_back_nativo:
+                    info_back = {"vista_back_aplicada": False, "motivo": "nativo_multiview_back_trellis"}
+                else:
+                    info_back = _nat_back.aplicar_vista_traseira_pbr_nativo(
+                        cena, obj, img_bc, path_bc, px, nome_base, vistas_norm["back"], img_hints_valid=img_hints_tmp
+                    )
             cam_front_nat = origem_textura if (origem_textura and os.path.isfile(origem_textura)) else vistas_norm.get("front")
             if (tipo_item in _TIPOS_PROJ_FRONTAL_NATIVO) or (tipo_item is None and bool(proteger_superficie)):
                 if cam_front_nat:
+                    somente_rosto_hum = eh_humanoide and len(obj.data.polygons) >= 400
                     info_front = _nat_back.aplicar_vista_frontal_pbr_nativo(
-                        cena, obj, img_bc, path_bc, px, nome_base, cam_front_nat, img_hints_valid=img_hints_tmp
+                        cena, obj, img_bc, path_bc, px, nome_base, cam_front_nat,
+                        img_hints_valid=img_hints_tmp, tipo_item=tipo_item, somente_rosto=somente_rosto_hum,
                     )
             else:
                 info_front = {"vista_front_aplicada": False, "motivo": "ignorado_hard_surface"}
@@ -407,9 +419,6 @@ def executar_bake_high_low(
             img_nat_dl_tmp = _nat_blend.assar_hints_delight_uv0(cena, obj, px_sub, nome_base, img_origem, img_met, img_rough)
             info_nat_mod = _nat_blend.modular_hints_pbr_nativo(img_hints_tmp, img_ao_tmp, px_sub, img_dl_hints=img_nat_dl_tmp, img_bc=img_bc)
             delight_hints_aplicados = bool(info_nat_mod.get("delight_hints_aplicados", False))
-            if img_nat_dl_tmp is not None and img_nat_dl_tmp.name in bpy.data.images and img_nat_dl_tmp.users == 0:
-                bpy.data.images.remove(img_nat_dl_tmp)
-                img_nat_dl_tmp = None
         else:
             delight_hints_aplicados = bool(
                 img_met is not None or img_rough is not None
@@ -417,7 +426,38 @@ def executar_bake_high_low(
             )
 
         info_pele_met = _bleed_pele.travar_metalico_rosto_pele(
-            cena, obj, img_hints_tmp, img_bc, px_sub, nome_base, tipo_item=tipo_item
+            cena,
+            obj,
+            img_hints_tmp,
+            img_bc,
+            px_sub,
+            nome_base,
+            tipo_item=tipo_item,
+            img_dl_hints=(img_nat_dl_tmp if img_met is not None else None),
+            img_nm=img_nm,
+            path_nm=path_nm,
+            img_ao_tmp=img_ao_tmp,
+        )
+        if img_nat_dl_tmp is not None and img_nat_dl_tmp.name in bpy.data.images and img_nat_dl_tmp.users == 0:
+            bpy.data.images.remove(img_nat_dl_tmp)
+            img_nat_dl_tmp = None
+
+        info_sss = _sss_mod.aplicar_orm_semantico_e_sss(
+            cena,
+            obj,
+            img_hints_tmp,
+            img_bc,
+            saida_dir,
+            nome_base,
+            px_sub,
+            tipo_item=tipo_item,
+            elmo_fechado=bool(info_pele_met.get("elmo_metalico_fechado", False)),
+            rosto_descoberto=bool(info_pele_met.get("rosto_descoberto", True)),
+        )
+        extras_sss = (
+            [{"caminho": info_sss["caminho"], "papel": "textura", "bytes": int(info_sss["bytes"])}]
+            if (info_sss.get("sss_gerado") and info_sss.get("caminho") and int(info_sss.get("bytes", 0)) > 0)
+            else []
         )
 
         nome_orm = f"{nome_base}_orm.png"
@@ -450,10 +490,17 @@ def executar_bake_high_low(
         mat_final = criar_mat_pbr_fn(f"{nome_base}_pbr", img_bc, img_nm, img_orm, **({"img_emissive": img_emissive_final} if img_emissive_final is not None else {}))
         if tem_procedural and proc_mod is not None:
             _maps._aplicar_opcoes_especiais_bsdf(mat_final, proc_mod.PRESETS_PBR.get(preset_proc, {}))
-        elif met_escalar_orig > 0.0:
+        else:
             bsdf_f = mat_final.node_tree.nodes.get("Principled BSDF")
-            if bsdf_f is not None and "Metallic" in bsdf_f.inputs:
-                bsdf_f.inputs["Metallic"].default_value = met_escalar_orig
+            if bsdf_f is not None:
+                if met_escalar_orig > 0.0 and "Metallic" in bsdf_f.inputs:
+                    bsdf_f.inputs["Metallic"].default_value = met_escalar_orig
+                if (
+                    str(tipo_item or "").strip().lower() == "personagem_humanoide"
+                    and not bool(info_pele_met.get("elmo_metalico_fechado", False))
+                    and "Specular IOR Level" in bsdf_f.inputs
+                ):
+                    bsdf_f.inputs["Specular IOR Level"].default_value = 0.20
         obj.data.materials.append(mat_final)
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
@@ -505,11 +552,12 @@ def executar_bake_high_low(
             "origem_textura_aplicada": bool((not usar_pbr_nativo and img_origem is not None) or bool(vistas_aplicadas)),
             "vistas_ortograficas_aplicadas": vistas_aplicadas, "pbr_nativo_preservado": bool(usar_pbr_nativo),
             "vista_back_nativo": info_back, "vista_front_nativo": info_front, "casca_interna_removida": info_casca,
+            "solda_high_uv": info_solda_high,
             "metallic_hint_aplicado": bool(img_met is not None or tem_met_mv or usar_emit_proc or usar_pbr_nativo),
             "roughness_hint_aplicado": bool(img_rough is not None or tem_rough_mv or usar_emit_proc or usar_pbr_nativo),
             "delight_hints_aplicados": bool(delight_hints_aplicados), "emissive_aplicado": bool(emissive_aplicado),
-            "rosto_pele_metalico": info_pele_met, "dilatacao_fundo_basecolor": info_bleed,
+            "rosto_pele_metalico": info_pele_met, "sss_semantico": info_sss, "dilatacao_fundo_basecolor": info_bleed,
             "png_bytes": bytes_bc, "baseColor_bytes": bytes_bc, "normal_bytes": bytes_nm, "orm_bytes": bytes_orm,
         },
-        "arquivos_textura": [{"caminho": nome_bc, "papel": "textura", "bytes": bytes_bc}, {"caminho": nome_nm, "papel": "normal", "bytes": bytes_nm}, {"caminho": nome_orm, "papel": "orm", "bytes": bytes_orm}, *extras_roblox],
+        "arquivos_textura": [{"caminho": nome_bc, "papel": "textura", "bytes": bytes_bc}, {"caminho": nome_nm, "papel": "normal", "bytes": bytes_nm}, {"caminho": nome_orm, "papel": "orm", "bytes": bytes_orm}, *extras_sss, *extras_roblox],
     }

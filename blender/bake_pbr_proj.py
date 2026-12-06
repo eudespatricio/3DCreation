@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import importlib
 import math
 import os
 import sys
 from array import array
+
+try:
+    np = importlib.import_module("numpy")
+except ImportError:  # pragma: no cover - fallback puro fora do Blender
+    np = None  # type: ignore[assignment]
 
 try:
     import bmesh
@@ -146,88 +152,202 @@ def _imagem_tem_alpha_valido(img) -> bool:
     return False
 
 
+def _bbox_px_para_uv(
+    min_x: int,
+    max_x: int,
+    min_y: int,
+    max_y: int,
+    w: int,
+    h: int,
+    min_span: float,
+    exigir_span_gt: bool = False,
+) -> tuple[float, float, float, float] | None:
+    """Converte limites inteiros de pixel ``[min_x..max_x, min_y..max_y]`` para UV ``[0, 1]``."""
+    valido = (max_x > min_x and max_y > min_y) if exigir_span_gt else (max_x >= min_x and max_y >= min_y)
+    if not valido:
+        return None
+    if (max_x - min_x + 1) / w < min_span or (max_y - min_y + 1) / h < min_span:
+        return None
+    return (
+        max(0.0, min_x / w),
+        min(1.0, (max_x + 1) / w),
+        max(0.0, min_y / h),
+        min(1.0, (max_y + 1) / h),
+    )
+
+
+def _bbox_mask_np(fg) -> tuple[int, int, int, int, int]:
+    """Extrai contagem e limites ``(fg_count, min_x, max_x, min_y, max_y)`` de mascara booleana 2D."""
+    fg_count = int(np.count_nonzero(fg))
+    if fg_count == 0:
+        return 0, 0, -1, 0, -1
+    ys = np.flatnonzero(fg.any(axis=1))
+    xs = np.flatnonzero(fg.any(axis=0))
+    return fg_count, int(xs[0]), int(xs[-1]), int(ys[0]), int(ys[-1])
+
+
+def _scan_bbox_pixels_py(
+    buf: array,
+    w: int,
+    h: int,
+    *,
+    bg: tuple[float, float, float] | None = None,
+    limiar_sq: float = 0.0,
+) -> tuple[int, int, int, int, int]:
+    """Varre ``buf`` em Python puro por alpha (``bg is None``) ou distancia RGB."""
+    min_x, max_x, min_y, max_y, fg_count = w, -1, h, -1, 0
+    for py in range(h):
+        row_off = py * w * 4
+        for px_i in range(w):
+            idx = row_off + px_i * 4
+            if bg is None:
+                eh_fg = buf[idx + 3] >= 0.45
+            else:
+                dr, dg, db = buf[idx] - bg[0], buf[idx + 1] - bg[1], buf[idx + 2] - bg[2]
+                eh_fg = (dr * dr + dg * dg + db * db) > limiar_sq
+            if eh_fg:
+                fg_count += 1
+                if px_i < min_x:
+                    min_x = px_i
+                if px_i > max_x:
+                    max_x = px_i
+                if py < min_y:
+                    min_y = py
+                if py > max_y:
+                    max_y = py
+    return fg_count, min_x, max_x, min_y, max_y
+
+
 def _detectar_bbox_uv_foreground(img) -> tuple[float, float, float, float]:
-    """Detecta bbox normalizado ``(u0, u1, v0, v1)`` do primeiro plano se houver margem uniforme."""
-    if img is None or not getattr(img, "size", None):
+    """Detecta bbox normalizado ``(u0, u1, v0, v1)`` do primeiro plano em resolucao exata de pixel."""
+    sz = getattr(img, "size", None) if img is not None else None
+    if not sz or len(sz) < 2:
         return (0.0, 1.0, 0.0, 1.0)
-    w, h = int(img.size[0]), int(img.size[1])
+    w, h = int(sz[0]), int(sz[1])
     if w < 4 or h < 4:
         return (0.0, 1.0, 0.0, 1.0)
-    buf = array("f", [0.0]) * (w * h * 4)
+    total = w * h
+    buf = array("f", [0.0]) * (total * 4)
     img.pixels.foreach_get(buf)
 
-    gw, gh = min(w, 128), min(h, 128)
-    min_alpha = 1.0
-    grade_rgb: list[tuple[float, float, float]] = []
-    grade_a: list[float] = []
-    for gy in range(gh):
-        py = min(h - 1, int((gy + 0.5) * h / gh))
-        row_off = py * w * 4
-        for gx in range(gw):
-            px_i = min(w - 1, int((gx + 0.5) * w / gw))
-            idx = row_off + px_i * 4
-            a = buf[idx + 3]
-            if a < min_alpha:
-                min_alpha = a
-            grade_rgb.append((buf[idx], buf[idx + 1], buf[idx + 2]))
-            grade_a.append(a)
+    if np is not None:
+        arr = np.frombuffer(buf, dtype=np.float32).reshape(h, w, 4)
+        if float(arr[:, :, 3].min()) < 0.98:
+            fg_count, min_x, max_x, min_y, max_y = _bbox_mask_np(arr[:, :, 3] >= 0.45)
+            if fg_count >= max(4, int(0.005 * total)):
+                bbox = _bbox_px_para_uv(min_x, max_x, min_y, max_y, w, h, 0.02)
+                if bbox is not None:
+                    return bbox
+            return (0.0, 1.0, 0.0, 1.0)
 
-    total = gw * gh
-    if min_alpha < 0.98:
-        min_x, max_x, min_y, max_y = gw, -1, gh, -1
-        fg_a_count = 0
-        for gy in range(gh):
-            for gx in range(gw):
-                if grade_a[gy * gw + gx] >= 0.45:
-                    fg_a_count += 1
-                    min_x, max_x = min(min_x, gx), max(max_x, gx)
-                    min_y, max_y = min(min_y, gy), max(max_y, gy)
-        if (
-            fg_a_count >= max(4, int(0.005 * total))
-            and max_x >= min_x
-            and max_y >= min_y
-            and (max_x - min_x + 1) / gw >= 0.02
-            and (max_y - min_y + 1) / gh >= 0.02
-        ):
-            return (
-                max(0.0, min_x / gw),
-                min(1.0, (max_x + 1) / gw),
-                max(0.0, min_y / gh),
-                min(1.0, (max_y + 1) / gh),
+        cantos = np.stack((arr[0, 0, :3], arr[0, -1, :3], arr[-1, 0, :3], arr[-1, -1, :3]))
+        bg = np.mean(cantos, axis=0)
+        canto_spread = float(np.sqrt(np.sum((cantos - bg) ** 2, axis=1)).max())
+        if canto_spread < 0.08:
+            fg_count, min_x, max_x, min_y, max_y = _bbox_mask_np(
+                np.sum((arr[:, :, :3] - bg) ** 2, axis=2) > 0.09 * 0.09
             )
+            if 0.05 * total <= fg_count <= 0.90 * total:
+                bbox = _bbox_px_para_uv(min_x, max_x, min_y, max_y, w, h, 0.05, exigir_span_gt=True)
+                if bbox is not None:
+                    return bbox
         return (0.0, 1.0, 0.0, 1.0)
 
-    cantos = [grade_rgb[0], grade_rgb[gw - 1], grade_rgb[(gh - 1) * gw], grade_rgb[gh * gw - 1]]
-    bg = tuple(sum(c[k] for c in cantos) * 0.25 for k in range(3))
+    if any(buf[i + 3] < 0.98 for i in range(0, total * 4, 4)):
+        fg_count, min_x, max_x, min_y, max_y = _scan_bbox_pixels_py(buf, w, h)
+        if fg_count >= max(4, int(0.005 * total)):
+            bbox = _bbox_px_para_uv(min_x, max_x, min_y, max_y, w, h, 0.02)
+            if bbox is not None:
+                return bbox
+        return (0.0, 1.0, 0.0, 1.0)
+
+    c_offs = (0, (w - 1) * 4, (h - 1) * w * 4, (total - 1) * 4)
+    cantos = [(buf[o], buf[o + 1], buf[o + 2]) for o in c_offs]
+    bg_py = (
+        sum(c[0] for c in cantos) * 0.25,
+        sum(c[1] for c in cantos) * 0.25,
+        sum(c[2] for c in cantos) * 0.25,
+    )
     canto_spread = max(
-        math.sqrt((c[0] - bg[0]) ** 2 + (c[1] - bg[1]) ** 2 + (c[2] - bg[2]) ** 2)
+        math.sqrt((c[0] - bg_py[0]) ** 2 + (c[1] - bg_py[1]) ** 2 + (c[2] - bg_py[2]) ** 2)
         for c in cantos
     )
     if canto_spread < 0.08:
-        limiar_sq = 0.09 * 0.09
-        fg_count, min_x, max_x, min_y, max_y = 0, gw, -1, gh, -1
-        for gy in range(gh):
-            for gx in range(gw):
-                r, g, b = grade_rgb[gy * gw + gx]
-                if (r - bg[0]) ** 2 + (g - bg[1]) ** 2 + (b - bg[2]) ** 2 > limiar_sq:
-                    fg_count += 1
-                    min_x, max_x = min(min_x, gx), max(max_x, gx)
-                    min_y, max_y = min(min_y, gy), max(max_y, gy)
-        if (
-            0.05 * total <= fg_count <= 0.90 * total
-            and max_x > min_x
-            and max_y > min_y
-            and (max_x - min_x + 1) / gw >= 0.05
-            and (max_y - min_y + 1) / gh >= 0.05
-        ):
-            return (
-                max(0.0, min_x / gw),
-                min(1.0, (max_x + 1) / gw),
-                max(0.0, min_y / gh),
-                min(1.0, (max_y + 1) / gh),
-            )
-
+        fg_count, min_x, max_x, min_y, max_y = _scan_bbox_pixels_py(
+            buf, w, h, bg=bg_py, limiar_sq=0.09 * 0.09
+        )
+        if 0.05 * total <= fg_count <= 0.90 * total:
+            bbox = _bbox_px_para_uv(min_x, max_x, min_y, max_y, w, h, 0.05, exigir_span_gt=True)
+            if bbox is not None:
+                return bbox
     return (0.0, 1.0, 0.0, 1.0)
+
+
+def _calcular_deslocamento_uv_cabeca(
+    obj,
+    img_vista,
+    min_v: Vector,
+    max_v: Vector,
+    uv_bbox: tuple[float, float, float, float],
+    *,
+    max_shift_frac: float = 0.025,
+) -> tuple[float, float]:
+    """Estima deslocamento horizontal de UV na regiao da cabeca comparando fatias 2D e 3D."""
+    if obj is None or getattr(obj, "data", None) is None or not getattr(obj.data, "vertices", None):
+        return (0.0, 0.0)
+    sz = getattr(img_vista, "size", None) if img_vista is not None else None
+    if not sz or len(sz) < 2:
+        return (0.0, 0.0)
+    w, h = int(sz[0]), int(sz[1])
+    if w < 4 or h < 4:
+        return (0.0, 0.0)
+
+    u0, u1, v0, v1 = uv_bbox
+    dx = float(max_v.x - min_v.x)
+    dz = float(max_v.z - min_v.z)
+    du_box = float(u1 - u0)
+    dv_box = float(v1 - v0)
+    if dx <= 1e-6 or dz <= 1e-6 or du_box <= 1e-4 or dv_box <= 1e-4:
+        return (0.0, 0.0)
+
+    buf = array("f", [0.0]) * (w * h * 4)
+    img_vista.pixels.foreach_get(buf)
+    arr_a = np.frombuffer(buf, dtype=np.float32).reshape(h, w, 4)[:, :, 3] if np is not None else None
+
+    mw = obj.matrix_world
+    verts_xz = [(float(co.x), float(co.z)) for co in (mw @ v.co for v in obj.data.vertices)]
+
+    dus: list[float] = []
+    for f in (0.88, 0.90, 0.92, 0.94, 0.96):
+        py = min(h - 1, max(0, int(round((v0 + f * dv_box) * (h - 1)))))
+        if arr_a is not None:
+            xs_np = np.flatnonzero(arr_a[py] >= 0.45)
+            if len(xs_np) < 4:
+                continue
+            u_2d = 0.5 * (int(xs_np[0]) + int(xs_np[-1]) + 1) / float(w)
+        else:
+            row_off = py * w * 4
+            xs_py = [px_i for px_i in range(w) if buf[row_off + px_i * 4 + 3] >= 0.45]
+            if len(xs_py) < 4:
+                continue
+            u_2d = 0.5 * (xs_py[0] + xs_py[-1] + 1) / float(w)
+
+        sl_x = [vx for vx, vz in verts_xz if abs((vz - min_v.z) / dz - f) <= 0.015]
+        if len(sl_x) < 4:
+            continue
+        cx_3d = 0.5 * (min(sl_x) + max(sl_x))
+        tx_3d = (max_v.x - cx_3d) / dx
+        u_3d = u0 + tx_3d * du_box
+        dus.append(u_2d - u_3d)
+
+    if len(dus) < 3:
+        return (0.0, 0.0)
+    dus.sort()
+    mid = len(dus) // 2
+    du_med = dus[mid] if len(dus) % 2 == 1 else 0.5 * (dus[mid - 1] + dus[mid])
+    lim = max(0.0, float(max_shift_frac)) * du_box
+    du = max(-lim, min(lim, du_med))
+    return (float(du), 0.0)
 
 
 def _criar_camera_ortografica_frontal(
@@ -259,6 +379,7 @@ def _projetar_uv_ortografica_bmesh(
     max_v: Vector,
     uv_bbox: tuple[float, float, float, float],
     nome_uv: str,
+    uv_shift_cabeca: tuple[float, float] = (0.0, 0.0),
 ) -> None:
     """Projeta UVs ortograficas para ``front`` (+Y), ``back`` (-Y), ``right`` (-X) ou ``left`` (+X)."""
     u0, u1, v0, v1 = uv_bbox
@@ -266,6 +387,8 @@ def _projetar_uv_ortografica_bmesh(
     dy = max(max_v.y - min_v.y, 1e-6)
     dz = max(max_v.z - min_v.z, 1e-6)
     mw = obj.matrix_world
+    du_c, dv_c = float(uv_shift_cabeca[0]), float(uv_shift_cabeca[1])
+    aplicar_shift_cabeca = (vista_key == "front") and (abs(du_c) > 1e-6 or abs(dv_c) > 1e-6)
 
     bm = bmesh.new()
     try:
@@ -283,8 +406,15 @@ def _projetar_uv_ortografica_bmesh(
                 else:
                     tx = (max_v.x - co.x) / dx
                 tz = (co.z - min_v.z) / dz
-                u = max(0.0, min(1.0, u0 + tx * (u1 - u0)))
-                v = max(0.0, min(1.0, v0 + tz * (v1 - v0)))
+                u_raw = u0 + tx * (u1 - u0)
+                v_raw = v0 + tz * (v1 - v0)
+                if aplicar_shift_cabeca:
+                    t = max(0.0, min(1.0, (tz - 0.78) / 0.08))
+                    w_head = t * t * (3.0 - 2.0 * t)
+                    u_raw += w_head * du_c
+                    v_raw += w_head * dv_c
+                u = max(0.0, min(1.0, u_raw))
+                v = max(0.0, min(1.0, v_raw))
                 loop[uv_layer].uv = (u, v)
         bm.to_mesh(obj.data)
         obj.data.update()

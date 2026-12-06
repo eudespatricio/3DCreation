@@ -1,6 +1,6 @@
 # CONTINUAR — handoff de sessão
 
-**Data:** 28/11/2026 · **`v0.9.15` (Hardening Wave 12 Roblox+Godot, Ondas 1–2 GPU/Blender & Aceleração Padrão ✔): proteção anti-perfuração (`G2b` + silhueta 2D + auto-retry `Solidify+Voxel+Shrinkwrap`), cutout 2D endurecido, `step_cache=auto`, `vistas=1` 3/4, orientação explícita multi-engine + seta `+Y_bl`, `--wait-approved` (+20s CDN) e `warm_worker`/`pin_memory=auto` ativados por padrão.** Contratos `spec@6` e `manifest@7` (`PIPELINE_VERSION = "0.9.15"`, aditivos `permitir_vazado` e eixos por motor, `@1`–`@6` compatíveis na leitura).
+**Data:** 30/11/2026 · **`v0.9.16` (Onda 12 Qualidade 3D, Multiview 2-Vistas & Estabilidade 6 GB/12 GB ✔): G16 ombros largos/Chest Godot (`Gorath 10.80×→7.60×`), marcha Boss+Heroína com `foot_x_L/R` e `Q_Z@Q_X`, TRELLIS.2 `run_multiview(front, back)` + `vista_back` humanoide automático (`Lyra` Janus zerado em `2,84 GB` VRAM), warm worker sem ciclos de referência + `malloc_trim` + guarda RAM no overlap (`2 jobs` no mesmo PID `2,43 GB` RSS / `148,7 s`), addon Godot `EMISSION_OP_MULTIPLY` + emissivo LOD1 + trava metálica cabelo (`Kaelen 254→0`), e polimento P2 (`--clean-dest`, `bake_pbr` em `G4.medido`, `ride_fly`, `Socket_HandR`/`Grip`).** Contratos `spec@6` e `manifest@7` (`PIPELINE_VERSION = "0.9.16"`, `@1`–`@6` compatíveis na leitura).
 
 Verificação rápida: `.venv/bin/python -m pytest -m "not gpu and not blender" -q` e `bash tools/ci.sh`.
 
@@ -21,7 +21,7 @@ diretório onde roda, não escreve fora do próprio estado, não importa código
 | **P0–P1** | ✔ | arquitetura, `spec@1`/`spec@2`, `manifest@1`, allowlist (D23), estado central (D24), `blocky`/`import` |
 | **P2–P3.5** | ✔ | R15 16 ossos/upload Open Cloud/`manifest@2` (D62), i23d TripoSR + bake Cycles + SD1.5 concept + híbrido A/B |
 | **P4–P5** | ✔ | `spec@3` WFC 10 setores/1 draw call (D74–D79); animação `idle` 24 fps no `.glb`/`.rbxlx` e LOD por silhueta (D66–D71) |
-| **P6** | ✔ | `migrate` (D80), `verify` no CI com Blender 4.2.0 pinado por sha256 e wheel instalável (D81) |
+| **P6** | ✔ | `migrate` (D80), `verify` no CI com Blender 5.2.5 LTS pinado por sha256 (D81/D143) e wheel instalável |
 | **Ondas A–D (`v0.6.0`–`v0.9.4`)** | ✔ | `spec@4..@6`/`manifest@4..@6`, `godot4-aa`/`roblox-aa-80`, G11, `smart_fit`, Vault CC0, Pixal3D MIT, `referencia_estilo`, `partes[]`/`split_por_ossos.py` (D85–D124) |
 | **Ondas 0–3 (`M1–M5`, `v0.9.5`)** | ✔ | CI/P0 + 54 RED (M1), Roblox R15 + G12–G14 (M2/D125), Godot 4 (M3/D126), 4-vistas/Cycles/TRELLIS.2/G15 sem `fal.run` (M4/D127), G1–G11 + `verify` G11 + zero `except` silencioso + `0.9.5` (M5/D128) |
 | **M6 (E2E Tiers 1–4)** | ✔ | **97/97** E2E (`Tiers 1–4`), `GAP-050`/`051`/`062` fechados, `UCX_` preservado, `ci.sh`/`ci_verify.sh` verdes (`D129`; Tier 5 dispensado por Opção A) |
@@ -34,6 +34,7 @@ diretório onde roda, não escreve fora do próprio estado, não importa código
 | **Onda 9 (`v0.9.12`)** | ✔ | Throughput & Release `0.9.12`: overlap GPU/CPU (`pipeline_overlap.py`), `steps=12` standard, warm worker (`trellis2_worker.py`) e diagnóstico de miss no `plan` (`cache_diag.py`) |
 | **Onda 10 (`v0.9.13`–`v0.9.14`)** | ✔ | Simetria `.L/.R`, marcha/picos `G16`, UV/bleed pele, grip `0.12`/`anexo`, trava subaxilar de ombreiras (`D139`) e paridade Roblox R15 |
 | **Onda 11 (`v0.9.15`)** | ✔ | Wave 12 lessons (Roblox+Godot): guarda `boundary_edges`, `G2b`+buracos 2D+retry, cutout `u2net`, `step_cache=auto`, `vistas=1`, orientação/seta `+Y_bl`, `--wait-approved` e aceleração padrão (`D140`) |
+| **Onda 12 (`v0.9.16`)** | ✔ | Qualidade & Estabilidade (`D141`): `P0-1` G16 ombros/Chest Godot, `P0-2`/`P0-3` TRELLIS.2 `run_multiview(front, back)`, `P1-1` worker zero-ciclo + guarda RAM overlap, `P1-2` `EMISSION_OP_MULTIPLY`/LOD1 + trava cabelo, `P1-3` marcha Boss+Heroína e `P2` (`--clean-dest`, `G4.bake_pbr`, `ride_fly`, `Grip`) |
 
 ## O que foi entregue nesta janela
 
@@ -105,7 +106,7 @@ diretório onde roda, não escreve fora do próprio estado, não importa código
 `D52–D53` colisor convex hull · `D54` CLIP 77 · `D55` rembg auto · `D57` agentapi · `D58` empunhadura 20% ·
 `D59` `flock` GPU · `D60` Studio MCP · `D62–D69` escala `manifest@2`, hull nuvem, 1 mm/m, `idle` retarget,
 `manifest@3`, Part Y/Z, `Priority=Core` · `D71–D84` LOD silhueta, `forge3d` fica, LFS, WFC/P4, I15, WSL/UNC,
-`migrate`, CI Blender 4.2.0, doc testada, sola · `D85–D93` `sync`, qualidade 3D, request contract, armadura
+`migrate`, CI Blender 5.2.5 LTS, doc testada, sola · `D85–D93` `sync`, qualidade 3D, request contract, armadura
 modular, ondas A–D, eixos · `D94–D102` `spec@5`, CC0 camadas, AA props/vidro, dragão, Godot zero-click,
 Interactions + TRELLIS MIT · `D103–D113` `spec@6`, G11, Cycles High→Low, `smart_fit`, Vault CC0, `plan`
 calibrado, `GAP-019`, Pixal3D MIT, `referencia_estilo` · `D114–D124` B23/B24, fonte única esqueleto,
@@ -114,7 +115,7 @@ calibrado, `GAP-019`, Pixal3D MIT, `referencia_estilo` · `D114–D124` B23/B24,
 sidecars, `forge3d_post_imported`, `BoneMap`, `UCX_`, 17 clipes)** · **`D127` Onda 2 Visual (sub-rotas
 explícitas, 4 vistas Gemini/Cycles, zero `fal.run`, `TRELLIS.2-4B`/`Pixal3D`, `G15`)** · **`D128` Onda 3
 (`G1–G11`, `verify` `G11`, zero `except` silencioso, `PIPELINE_VERSION = "0.9.5"`)** · **`D129` Portão E2E `M6`
-(`97/97` E2E Tiers 1–4, Opção A Tier 5 dispensado, `GAP-050/051/062` fechados, `ci.sh`/`ci_verify.sh` `exit=0`)** · **`D130` Hardening `v0.9.6`** · **`D131` Fine-Tune `v0.9.7`** · **`D132` Onda 1 `v0.9.8` (`TRELLIS.2-4B` `o_voxel`, `EMIT`, `Solidify+Voxel+Shrinkwrap`, fallback UV0)** · **`D133` `TRELLIS.2-4B` local (`tools/trellis2_infer.py`, `BF16/512`, zero Colab)** · **`D134` Onda 2 `v0.9.9` (`manifest@7`, R15 rígido `Motor6D`, coerência geodésica, `G16`)** · **`D135` Onda 3 `v0.9.10` (`F-01`–`F-08` feedback Godot/Roblox + caimento natural dos braços, `GAP-065`)** · **`D136` Fine-tuning `v0.9.11` (`C1`–`C3b`, Opção 1 `vista_back`, `C2c` projeção frontal, `GAP-066`–`GAP-067`)** · **`D137` Onda 9 (`v0.9.12`, overlap, `steps=12`, warm worker, `cache_diag`)** · **`D138`–`D139` Onda 10 (`v0.9.13`–`v0.9.14`, simetria `.L/.R`, trava subaxilar/dorsal, paridade Roblox R15)** · **`D140` Onda 11 (`v0.9.15`, hardening Wave 12 Roblox+Godot + aceleração padrão)**.
+(`97/97` E2E Tiers 1–4, Opção A Tier 5 dispensado, `GAP-050/051/062` fechados, `ci.sh`/`ci_verify.sh` `exit=0`)** · **`D130` Hardening `v0.9.6`** · **`D131` Fine-Tune `v0.9.7`** · **`D132` Onda 1 `v0.9.8` (`TRELLIS.2-4B` `o_voxel`, `EMIT`, `Solidify+Voxel+Shrinkwrap`, fallback UV0)** · **`D133` `TRELLIS.2-4B` local (`tools/trellis2_infer.py`, `BF16/512`, zero Colab)** · **`D134` Onda 2 `v0.9.9` (`manifest@7`, R15 rígido `Motor6D`, coerência geodésica, `G16`)** · **`D135` Onda 3 `v0.9.10` (`F-01`–`F-08` feedback Godot/Roblox + caimento natural dos braços, `GAP-065`)** · **`D136` Fine-tuning `v0.9.11` (`C1`–`C3b`, Opção 1 `vista_back`, `C2c` projeção frontal, `GAP-066`–`GAP-067`)** · **`D137` Onda 9 (`v0.9.12`, overlap, `steps=12`, warm worker, `cache_diag`)** · **`D138`–`D139` Onda 10 (`v0.9.13`–`v0.9.14`, simetria `.L/.R`, trava subaxilar/dorsal, paridade Roblox R15)** · **`D140` Onda 11 (`v0.9.15`, hardening Wave 12 Roblox+Godot + aceleração padrão)** · **`D141` Onda 12 (`v0.9.16`, P0-1..P2 qualidade 3D, `run_multiview` 2-vistas, worker zero-ciclo, marcha Boss/Heroína)**. · **`D143` Migração Blender 5.2.5 LTS (`VERSAO_MIN=(5,2)`/`VERSAO_MAX=(5,3)`, Slotted Actions `channelbag`, RNA UV fix, MPFB2 `2.0.18` em `~/.config/blender/5.2/`, `-20,5%` pipeline / `-32,9%` bake)**. · **`D144` Stack `GO` `TRELLIS.2` (`single_load_fixed`, `SDNQ` híbrido eager, `trellis2_retexture.py`, `p5b` opt-in, `tensors_pinned=3830`) + calibração empírica QC P0/P1**.
 
 ## Aberto
 
@@ -128,6 +129,8 @@ P6 de `docs/roadmap.md`.
 |---|---|---|---|
 | **1** | Priorizar itens de backlog em `docs/gaps.md` (`GAP-004..068`) conforme demanda dos projetos consumidores | sob demanda | débitos pós-`v0.9.14` |
 | **2** | Testar pipeline em produção (`v0.9.14`) e avaliar E2E GPU com `--overlap --warm-worker` e `steps=12` | sob demanda | validação em campo `v0.9.14` |
+| **3** | ~~Promover stack `GO` do TRELLIS.2 e calibrar limiares QC P0/P1~~ | ✔ **Concluído em `D144`** | `single_load_fixed`, `SDNQ int8+svd32` híbrido eager, `trellis2_retexture.py`, `p5b` opt-in, `tensors_pinned=3830` e QC calibrado em `260` GLBs |
+| **4** | Validar `FORGE3D_TRELLIS2_TO_GLB_PERFIL=p5b` + `SDNQ` em personagem humanoide completo (`godot4-aa` / `roblox-aa-80`) e importar skills curadas se desejado | sob demanda | validação em lote de personagem + adoção de skills |
 
 ## Comandos
 
@@ -147,7 +150,7 @@ forge3d gc --dry-run --manter-dias 30
 python -m pytest -m "not gpu and not blender" -q
 python -m pytest tests/test_v099_def06_g16.py -v
 bash tools/ci.sh                               # pytest não-Blender + ruff + mypy + contexto + P0
-bash tools/ci_verify.sh                        # Blender 4.2.0 + verify + Godot headless QA
+bash tools/ci_verify.sh                        # Blender 5.2.5 LTS + verify + Godot headless QA
 bash tools/ci_dist.sh                          # wheel 0.9.10 em venv limpo
 bash tools/check-contexto.sh && python tools/check-p0.py && python tools/conformidade.py
 python tools/r15_play_g14.py --help            # harness Play Studio G14
@@ -172,6 +175,6 @@ godot --headless --path tools/godot_project --script "$PWD/tools/godot_anim_chec
 
 ## Como retomar
 
-> **Estado**: `v0.9.15` (**Ondas 7–11 + `D140` completas**): anti-perfuração (`remover_espuma_interna_malha` c/ rollback `boundary_edges`, `G2b`, buracos 2D na silhueta + CPU retry `Solidify+Voxel+Shrinkwrap`), cutout `fast_studio`→`rembg:u2net` + micro-buracos, `step_cache=auto`, `vistas=1` 3/4 (`roblox-aa-80`/`godot4-aa`), eixos multi-engine + seta `+Y_bl` (`render_preview --render-all`), `upload --wait-approved` (+20s CDN), e aceleração padrão (`warm_worker` ON, `pin_memory=auto`, `keep_loaded=auto`, `overlap=auto`, `SS_STEPS=12`, `PIPELINE_VERSION="0.9.15"`).
-> **Próximo passo**: Validar `v0.9.15` em produção (Roblox + Godot) e priorizar débitos em `docs/gaps.md`.
+> **Estado**: `v0.9.16` (**Onda 12 + `D141` completas**, `VERDICT: APPROVE` cruzado): `G16` ombros largos (`Gorath 10.80×→7.60×`), marcha Boss/Heroína (`Gorath 63,5→16,9 cm`, `Lyra 51,2→12,1 cm`), `TRELLIS.2` `run_multiview(front, back)` (`Lyra` Janus zerado em `2,84 GB` VRAM/`182 s`), warm worker zero-ciclo + guarda RAM `<18 GB` (`2 jobs` no mesmo PID `2,43 GB` RSS/`148,7 s`), Godot `EMISSION_OP_MULTIPLY`+LOD1+`Grip`+`ride_fly`, trava metálica cabelo (`Kaelen 254→0`), `--clean-dest` e `G4.medido.bake_pbr` (`PIPELINE_VERSION="0.9.16"`).
+> **Próximo passo**: Validar `v0.9.16` em produção no lote de personagens Godot + Roblox e priorizar débitos remanescentes em `docs/gaps.md`.
 > Sessão no Windows? Leia `AGENTS.md` §Ambiente **antes** de editar arquivo.

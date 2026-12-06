@@ -189,6 +189,7 @@ def _atrasos(rec):
 def test_overlap_pipeline_sobrepoe_stage1_do_proximo_com_stage2_atual(tmp_path, monkeypatch, overlap, env_ov):
     if env_ov:
         monkeypatch.setenv("FORGE3D_OVERLAP", env_ov)
+    monkeypatch.setattr("forge3d.pipeline_overlap._ler_ram_host_mb", lambda: (24000, 16000))
     rec = _Rec(IDS3)
     _atrasos(rec)
     _instalar(monkeypatch, rec)
@@ -282,6 +283,7 @@ def test_warm_worker_no_pipeline_liga_so_durante_o_run_e_encerra(tmp_path, monke
 def test_overlap_ativo_regras(monkeypatch):
     ov = importlib.import_module("forge3d.pipeline_overlap")
     monkeypatch.setattr("forge3d.providers.obter", lambda rota: SimpleNamespace(usa_gpu=(rota == "mesh")))
+    monkeypatch.setattr(ov, "_ler_ram_host_mb", lambda: (24000, 16000))
 
     def t(rota="mesh", **kw):
         return {"id": "x", "rota": rota, "estado_previsto": "pronto", "cache_hit": False, **kw}
@@ -453,8 +455,8 @@ def test_gc_ignora_por_id_mesmo_velho(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- 5. release 0.9.12 e higiene
 def test_versoes_0_9_12_consistentes():
-    assert forge3d.__version__ == forge3d.PIPELINE_VERSION == post.PIPELINE_VERSION == "0.9.15"
-    assert tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.9.15"
+    assert forge3d.__version__ == forge3d.PIPELINE_VERSION == post.PIPELINE_VERSION == "0.9.16"
+    assert tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.9.16"
 
 
 def test_cli_run_aceita_overlap_e_warm_worker():

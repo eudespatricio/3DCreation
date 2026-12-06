@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forge3d"
-version = "0.9.15"
+version = "0.9.16"
 description = "Esteira de assets 3D por demanda: lote declarativo -> GLB verificado. Independente de projeto."
 requires-python = ">=3.12"
 dependencies = [
@@ -35,7 +35,7 @@ packages = ["src/forge3d"]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 markers = [
-  "blender: exige o binario do Blender 4.2",
+  "blender: exige o binario do Blender 5.2",
   "godot: exige o binario do Godot 4 em headless",
   "lento: execucao de ponta a ponta, varios segundos",
   "rapido: ciclo completo em um asset, alvo < 30 s",

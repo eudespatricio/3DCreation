@@ -91,7 +91,7 @@ def _blender_bin() -> str:
             return post.binario()
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"[test_smart_fit_rig56] preflight Blender falhou: {exc}", file=sys.stderr)
-    pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+    pytest.skip("Blender 5.2 nao disponivel neste ambiente")
 
 
 def _godot_bin() -> str:

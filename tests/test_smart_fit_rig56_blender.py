@@ -245,7 +245,7 @@ Path(sys.argv[sys.argv.index("--") + 1]).write_text(json.dumps({{
 def _tem_mpfb2() -> bool:
     xdg = os.environ.get("XDG_CONFIG_HOME")
     cfg_root = Path(xdg) if xdg else (Path.home() / ".config")
-    base = cfg_root / "blender" / "4.2" / "extensions"
+    base = cfg_root / "blender" / "5.2" / "extensions"
     return base.is_dir() and any(base.glob("**/mpfb/__init__.py"))
 
 

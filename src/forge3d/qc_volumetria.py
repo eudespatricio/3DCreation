@@ -29,6 +29,8 @@ MIN_BACK_IOU_G15B = 0.40
 MAX_INTERIOR_HOLE_RATIO = 0.015
 MAX_INTERIOR_HOLE_COUNT = 4
 _TAGS_ISENTAS_VAZADO = frozenset({"vazado", "portal", "arco", "anel", "grade", "ponte"})
+_PARTES_PARES_G15B = frozenset({"ombreiras", "luvas", "botas"})
+_PARTES_CASCA_G15B = frozenset({"peitoral", "elmo", "calcas", "calças", "botas", "luvas", "ombreiras"})
 _MARGEM_GRID = 4
 
 
@@ -389,7 +391,14 @@ def avaliar_buracos_silhueta_glb(
 
 
 def avaliar_volumetria_glb(
-    gltf: dict, binario: bytes, item: dict, info: dict, *, concept_back: Path | None = None, tamanho: int = 64
+    gltf: dict,
+    binario: bytes,
+    item: dict,
+    info: dict,
+    *,
+    concept_back: Path | None = None,
+    tamanho: int = 64,
+    permitir_pares_smartfit: bool = True,
 ) -> dict[str, Any]:
     """Avalia volumetria 3D e cobertura frontal/traseira do GLB (G15b)."""
     pos, tris = malha(gltf, binario) if gltf.get("meshes") else ([], [])
@@ -400,7 +409,17 @@ def avaliar_volumetria_glb(
     dx = max(p[0] for p in pos) - min(p[0] for p in pos)
     dy = max(p[1] for p in pos) - min(p[1] for p in pos)
     dz = max(p[2] for p in pos) - min(p[2] for p in pos)
-    depth_ratio_z = dz / max(dx, dy, 1e-6)
+    raw_anexo = item_d.get("anexo")
+    parte = str(item_d.get("parte") or (raw_anexo.get("parte") if isinstance(raw_anexo, dict) else "") or "").strip().lower()
+    dx_eff, par_espalhado = dx, False
+    if permitir_pares_smartfit and parte in _PARTES_PARES_G15B:
+        xs = [p[0] for p in pos]
+        mx = 0.5 * (min(xs) + max(xs))
+        xl, xr = [x for x in xs if x < mx], [x for x in xs if x >= mx]
+        if xl and xr and (min(xr) - max(xl)) > 0.15 * dx:
+            dx_eff = max(max(xl) - min(xl), max(xr) - min(xr), 1e-6)
+            par_espalhado = True
+    depth_ratio_z = dz / max(dx_eff, dy, 1e-6)
 
     g1_med = info.get("g1_medido") if isinstance(info, dict) else None
     g1_dict = g1_med if isinstance(g1_med, dict) else {}
@@ -415,12 +434,34 @@ def avaliar_volumetria_glb(
     shell_solidity = aabb_fill / max(sil_bbox_frac * z_fill_ratio, 1e-6)
     bur_res = avaliar_buracos_silhueta_glb(pos, tris, item_d, tamanho=max(96, int(tamanho)))
 
+    eh_casca_armadura = (
+        parte in _PARTES_CASCA_G15B
+        and bool(item_d.get("permitir_vazado"))
+        and depth_ratio_z >= 0.25
+        and z_fill_ratio >= 0.35
+        and front_cov >= 0.90
+        and back_cov >= 0.90
+        and thin_slice_frac <= 0.25
+        and aabb_fill >= 0.025
+    )
+
+    eh_casca_par_smartfit = (
+        par_espalhado
+        and bool(item_d.get("permitir_vazado"))
+        and depth_ratio_z >= 0.25
+        and z_fill_ratio >= 0.22
+        and front_cov >= 0.90
+        and back_cov >= 0.90
+        and thin_slice_frac <= 0.20
+        and shell_solidity >= 0.055
+    )
+
     motivos: list[str] = []
     if depth_ratio_z < MIN_DEPTH_RATIO_G15B or (
         depth_ratio_z < MIN_DEPTH_RATIO_SOFT_G15B and (aabb_fill < 0.15 or z_fill_ratio < 0.35)
     ):
         motivos.append("colapso_profundidade_z")
-    if nao_manifold == 0 and aabb_fill < MIN_AABB_FILL_G15B and shell_solidity < MIN_SHELL_SOLIDITY_G15B:
+    if nao_manifold == 0 and aabb_fill < MIN_AABB_FILL_G15B and shell_solidity < MIN_SHELL_SOLIDITY_G15B and not eh_casca_armadura and not eh_casca_par_smartfit:
         motivos.append("volume_baixo_aabb")
     if front_cov < MIN_FRONT_BACK_COVERAGE_G15B:
         motivos.append("buraco_cobertura_frontal")

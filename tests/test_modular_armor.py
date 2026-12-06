@@ -341,7 +341,7 @@ def test_blender_modular_armor_gera_peitoral_skinned_e_elmo_socket(tmp_path):
     try:
         blender_bin = post.binario()
     except ForgeError:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
 
     # 1. Testa Peitoral Skinned com DATA_TRANSFER
     dir_peitoral = tmp_path / "peitoral"
@@ -414,7 +414,7 @@ def test_blender_modular_armor_gera_peitoral_skinned_e_elmo_socket(tmp_path):
 def _tem_mpfb2_clothes() -> bool:
     xdg = os.environ.get("XDG_CONFIG_HOME")
     cfg_root = Path(xdg) if xdg else (Path.home() / ".config")
-    base = cfg_root / "blender" / "4.2" / "extensions"
+    base = cfg_root / "blender" / "5.2" / "extensions"
     return base.is_dir() and any(base.glob("**/mpfb/data/clothes/shoes01/shoes01.mhclo"))
 
 

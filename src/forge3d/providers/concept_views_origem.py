@@ -225,26 +225,55 @@ def gerar_vista_traseira_de_origem(
     }
 
 
+def _anexar_back_irmao_local(
+    front_png: Path, destino: Path, meta: dict[str, Any], motivo: str,
+) -> dict[str, Any] | None:
+    """Usa ``concept_back.png`` irmao ao lado de ``front_png`` como fallback local para TRELLIS.2."""
+    front_res = Path(front_png).expanduser()
+    irmao = front_res.with_name("concept_back.png")
+    if not irmao.is_file() or irmao.resolve() == front_res.resolve():
+        return None
+    destino.mkdir(parents=True, exist_ok=True)
+    dst_back = destino / "concept_back.png"
+    if irmao.resolve() != dst_back.resolve():
+        shutil.copyfile(irmao, dst_back)
+    meta["vistas"] = {"front": str(front_png), "back": str(dst_back)}
+    meta["vista_back_textura_trellis"] = True
+    meta["vista_back_fallback_irmao"] = True
+    sys.stderr.write(f"[concept_views_origem] fallback vista back irmao local ({irmao}) apos: {motivo}\n")
+    return meta
+
+
 def anexar_vista_back_trellis(
     item: dict, front_png: Path, meta_c: dict | None, destino: Path, env: dict[str, str],
 ) -> dict[str, Any]:
     """Anexa vista ``back`` via Gemini (quando disponivel) mantendo modo 1-view para TRELLIS.2."""
     from . import cloud_ai
 
-    meta = {**dict(meta_c or {}), "vistas_solicitadas": 4, "vistas_extras_ignoradas_single_view": True}
+    pediu_v4 = (not isinstance(item.get("vistas"), bool)) and item.get("vistas") in (4, "4")
+    meta = dict(meta_c or {})
+    if pediu_v4:
+        meta["vistas_solicitadas"] = 4
+        meta["vistas_extras_ignoradas_single_view"] = True
     vo_item = item.get("vistas_ortograficas")
     if isinstance(vo_item, dict) and vo_item.get("back") and Path(str(vo_item["back"])).is_file():
         meta["vistas"] = {"front": str(front_png), "back": str(vo_item["back"])}
         meta["vista_back_textura_trellis"] = True
         return meta
     env_map = env if env is not None else os.environ
+    pref_local = str(env_map.get("FORGE3D_CONCEPT_PREFERIR_BACK_LOCAL", "")).strip().lower()
+    if pref_local in ("1", "true", "yes", "sim"):
+        if (fb_local := _anexar_back_irmao_local(front_png, destino, meta, "preferir_back_local")) is not None:
+            return fb_local
     prov_raw = str(item.get("provider_conceito") or env_map.get("FORGE3D_PROVIDER_CONCEITO") or "gemini").strip().lower()
     ok_gem, _ = cloud_ai.gemini_disponivel()
     if prov_raw not in ("", "auto", "gemini") or not ok_gem or str(cloud_ai.modelo_gemini_escolhido()).startswith("imagen-"):
-        return meta
+        return _anexar_back_irmao_local(front_png, destino, meta, "gemini_indisponivel") or meta
     try:
         res_back = gerar_vista_traseira_de_origem(item, front_png, destino, env)
     except (ForgeError, OSError, ValueError) as exc:
+        if (fb := _anexar_back_irmao_local(front_png, destino, meta, str(exc))) is not None:
+            return fb
         sys.stderr.write(f"[concept_views_origem] aviso vista back Gemini indisponivel ({exc}); seguindo 1-vista\n")
         return meta
     vistas_res = res_back.get("vistas") or {}

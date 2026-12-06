@@ -303,8 +303,9 @@ def assar_textura_uv_limpa(obj, mat, saida: str, tex_px: int, *, png_nome: str |
         obj.data.uv_layers.new(name="UVMap")
     uv_orig_name = obj.data.uv_layers[0].name
     uv_clean = obj.data.uv_layers.new(name="UVMap_clean")
+    uv_clean_name = uv_clean.name
     obj.data.uv_layers.active = uv_clean
-    _smart_project_subset(obj, uv_name=uv_clean.name)
+    _smart_project_subset(obj, uv_name=uv_clean_name)
 
     src_img, src_tex_node, fallback_col = None, None, (0.75, 0.55, 0.42, 1.0)
     if mat and mat.use_nodes:
@@ -344,9 +345,12 @@ def assar_textura_uv_limpa(obj, mat, saida: str, tex_px: int, *, png_nome: str |
         obj.data.materials.append(mat_bake)
         for p in obj.data.polygons:
             p.material_index = 0
+        uv_clean_ref = obj.data.uv_layers.get(uv_clean_name)
+        if uv_clean_ref is None:
+            raise RuntimeError(f"camada UV ausente apos smart_project: {uv_clean_name}")
         for lyr in obj.data.uv_layers:
-            lyr.active_render = lyr.name == uv_clean.name
-        obj.data.uv_layers.active = uv_clean
+            lyr.active_render = lyr.name == uv_clean_name
+        obj.data.uv_layers.active = uv_clean_ref
         sc.render.engine, sc.cycles.samples, sc.cycles.device, sc.render.bake.margin = "CYCLES", 1, "CPU", 8
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
@@ -406,9 +410,14 @@ def assar_textura_uv_limpa(obj, mat, saida: str, tex_px: int, *, png_nome: str |
         bpy.data.materials.remove(mat_bake)
         if img_a is not None:
             bpy.data.images.remove(img_a)
-    if uv_orig_name in obj.data.uv_layers:
+    if uv_orig_name != uv_clean_name and uv_orig_name in obj.data.uv_layers:
         obj.data.uv_layers.remove(obj.data.uv_layers[uv_orig_name])
-    uv_clean.name, obj.data.uv_layers.active, uv_clean.active_render = uv_orig_name, uv_clean, True
+    uv_clean_ref = obj.data.uv_layers.get(uv_clean_name)
+    if uv_clean_ref is None:
+        raise RuntimeError(f"camada UV ausente antes de renomear: {uv_clean_name}")
+    uv_clean_ref.name = uv_orig_name
+    obj.data.uv_layers.active = uv_clean_ref
+    uv_clean_ref.active_render = True
     return out_path
 
 

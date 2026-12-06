@@ -143,13 +143,9 @@ def _sementes_osso_ilha(
         return {}
 
     d2_min, _, _, vi_best = min(cands)
-    d_min = math.sqrt(d2_min)
-    max_seed_d = 0.25 * h
-    if d_min > max_seed_d:
+    d_min, max_seed_d = math.sqrt(d2_min), 0.25 * h
+    if d_min > max_seed_d or (d_global_min is not None and d_min > max(d_global_min * 1.45, d_global_min + 0.02 * h)):
         return {}
-    if d_global_min is not None and d_min > max(d_global_min * 1.45, d_global_min + 0.02 * h):
-        return {}
-
     n_fatias = 5
     melhores_quad: list[list[tuple[float, int] | None]] = [[None, None, None, None] for _ in range(n_fatias)]
     for d2, t_proj, quad, vi in cands:
@@ -157,13 +153,8 @@ def _sementes_osso_ilha(
         atual = melhores_quad[k][quad]
         if atual is None or d2 < atual[0]:
             melhores_quad[k][quad] = (d2, vi)
-
-    escolhidos: list[tuple[float, int]] = []
     limite_fatia2 = min(max_seed_d, max(d_min * 1.9 + 0.02 * h, d_min + 0.09 * h)) ** 2
-    for fatia in melhores_quad:
-        for item in fatia:
-            if item is not None and item[0] <= limite_fatia2:
-                escolhidos.append((math.sqrt(item[0]), item[1]))
+    escolhidos = [(math.sqrt(item[0]), item[1]) for fatia in melhores_quad for item in fatia if item is not None and item[0] <= limite_fatia2]
     if not escolhidos:
         escolhidos.append((d_min, vi_best))
 
@@ -184,14 +175,8 @@ def _sementes_osso_ilha(
 
 
 def _fallback_sementes_membro(
-    ilha: list[int],
-    coords: list[Vector],
-    coords_xyz: list[tuple[float, float, float]],
-    o: dict,
-    b: dict[str, float],
-    tem_lado_l: bool,
-    tem_lado_r: bool,
-    d_global_min: float | None,
+    ilha: list[int], coords: list[Vector], coords_xyz: list[tuple[float, float, float]], o: dict,
+    b: dict[str, float], tem_lado_l: bool, tem_lado_r: bool, d_global_min: float | None,
 ) -> dict[int, float]:
     """Garante k=8 sementes travadas por lado para ossos de membro core com <3 sementes."""
     nome = o["nome"]
@@ -230,14 +215,9 @@ def _fallback_sementes_membro(
 
 
 def _pesos_ilha_geodesicos(
-    ilha: list[int],
-    adj: list[list[tuple[int, float]]],
-    coords: list[Vector],
-    coords_xyz: list[tuple[float, float, float]],
-    ossos: list[dict],
-    m: dict,
-    bracos_baixos: bool,
-    globais_min: dict[str, float] | None = None,
+    ilha: list[int], adj: list[list[tuple[int, float]]], coords: list[Vector],
+    coords_xyz: list[tuple[float, float, float]], ossos: list[dict], m: dict,
+    bracos_baixos: bool, globais_min: dict[str, float] | None = None,
 ) -> dict[int, list[tuple[str, float]]] | None:
     """Calcula pesos geodésicos intra-ilha via Dijkstra; devolve None se nenhum osso existir na ilha."""
     tem_neck = any(o["nome"] == "Neck" for o in ossos)
@@ -252,13 +232,9 @@ def _pesos_ilha_geodesicos(
     zs_ilha = [coords_xyz[vi][2] for vi in ilha]
     n_verts = len(coords)
     is_belt_like = bool(
-        ilha
-        and (len(ilha) < 0.30 * n_verts or not e_ilha_central)
-        and max(zs_ilha) < m["shoulder_z"] - 0.14 * h
-        and min(xs_ilha) < -0.045 * h
-        and max(xs_ilha) > 0.045 * h
+        ilha and (len(ilha) < 0.30 * n_verts or not e_ilha_central)
+        and max(zs_ilha) < m["shoulder_z"] - 0.14 * h and min(xs_ilha) < -0.045 * h and max(xs_ilha) > 0.045 * h
     )
-
     sementes_por_osso: list[tuple[str, dict[int, float]]] = []
     for o in ossos:
         nome = o["nome"]
@@ -266,8 +242,7 @@ def _pesos_ilha_geodesicos(
             continue
         d_glob = globais_min.get(nome) if globais_min else None
         sem = _sementes_osso_ilha(
-            ilha, adj, coords, coords_xyz, o, m, bracos_baixos,
-            e_ilha_central, tem_lado_l, tem_lado_r,
+            ilha, adj, coords, coords_xyz, o, m, bracos_baixos, e_ilha_central, tem_lado_l, tem_lado_r,
             d_global_min=d_glob, tem_neck=tem_neck, lim=b, tem_ombro=tem_ombro,
         )
         if nome in _OSSOS_MEMBROS_CORE and len(sem) < 3 and len(ilha) >= 200:
@@ -376,6 +351,13 @@ def _pesos_ilha_geodesicos(
                         d += (vz - shoulder_z_hi) * 3.5
                 elif (arms_abducted and vz <= arm_hip_block_z and abs_x < hips_max_x) or not (bracos_baixos and abs_x > braco_baixo_min_x and vz >= arm_z_min):
                     continue
+                elif arms_abducted and e_ilha_central:
+                    # Rampa radial continua abaixo de arm_z_cut evita salto Chest <-> UpperArm na axila posterior.
+                    if tem_ombro and nome in ("UpperArm.L", "UpperArm.R") and abs_x < sh_x_eff:
+                        d += (sh_x_eff - abs_x) * 8.0
+                    x_lim_delt = sh_x_eff if prox_r15 else arm_deltoid_x
+                    if abs_x < x_lim_delt:
+                        d += (x_lim_delt - abs_x) * (2.0 if prox_r15 else 4.5)
             elif cat_id == 6:
                 acima_pescoco = vz >= head_horn_z
                 chifre_lat = e_ilha_central and vz >= (head_horn_z if tem_neck else arm_z_hi_medial) and abs_x > head_max_x + 0.04 * h
@@ -399,7 +381,8 @@ def _pesos_ilha_geodesicos(
                     d += (abs_x - neck_max_x) * 5.0
             elif cat_id >= 8:
                 z_cut_tr = (spine_z_min if cat_id == 11 else upper_torso_z_min) if (arms_abducted and cat_id <= 11) else arm_z_cut_lo
-                tronco_hard_x = (tronco_max_x + 0.03 * h) if (cat_id == 9 and vz >= arm_z_cut_lo) else tronco_max_x
+                t_z_tr = max(0.0, min(1.0, (vz - (arm_z_cut_lo - 0.04 * h)) / max(0.04 * h, 1e-6))) if cat_id in (8, 9) else 0.0
+                tronco_hard_x = tronco_max_x + (0.03 * h) * t_z_tr
                 if abs_x > tronco_hard_x and vz >= z_cut_tr:
                     continue
                 if cat_id in (8, 9):
@@ -409,7 +392,7 @@ def _pesos_ilha_geodesicos(
                         continue
                     # Rampa lateral suave na axila/deltoide para evitar degrau brusco em tronco_max_x.
                     if arms_abducted and arm_root_x < abs_x <= tronco_hard_x:
-                        d += (abs_x - arm_root_x) * (4.5 if cat_id == 9 else 8.0)
+                        d += (abs_x - arm_root_x) * 4.5
                     if cat_id == 8 and vz > chest_z_max and abs_x <= head_max_x * 0.9:
                         d += (vz - chest_z_max) * 4.0
                 elif cat_id == 10 and (vz < spine1_z_min or vz > spine1_z_max):
@@ -421,7 +404,8 @@ def _pesos_ilha_geodesicos(
                         continue
                     if abs_x > tronco_max_x:
                         d += (abs_x - tronco_max_x) * 6.0
-                    if e_ilha_central and abs_x > x_tol_leg and vy >= cy - 0.055 * h:
+                    # Bloqueia Hips abaixo de knee_z + 0.02*h em qualquer vy (evita Hips=1.0 na bota traseira).
+                    if e_ilha_central and abs_x > x_tol_leg:
                         if vz < m["knee_z"] + 0.02 * h:
                             continue
                         if vz < m["knee_z"] + 0.12 * h:
@@ -438,53 +422,69 @@ def _pesos_ilha_geodesicos(
         sem_map = dict(sementes_por_osso)
         fronteira = {vj for vi in sem_alcance for vj, _comp in adj[vi]}
         ossos_tronco_base = {"Hips", "LowerTorso", "Spine", "Spine1", "Chest", "UpperTorso"}
+        cat_por_nome = {nome: cid for nome, _dv, _lid, cid in bones_meta}
+        tem_sem_abaixo_hip = any(coords_xyz[vi][2] < m["hip_z"] for vi in sem_alcance)
         recalcular = {
             nome
-            for nome, dist_v, _lado_id, _cat_id in bones_meta
+            for nome, dist_v, _lado_id, cat_id in bones_meta
             if not (is_belt_like and nome in _OSSOS_BRACO)
-            and (nome in ossos_tronco_base or any(dist_v[vj] < inf for vj in fronteira))
+            and (nome in ossos_tronco_base or (tem_sem_abaixo_hip and 1 <= cat_id <= 3) or any(dist_v[vj] < inf for vj in fronteira))
             and any(_osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b) for vi in sem_alcance)
         }
         tronco_recalc = recalcular & ossos_tronco_base
         if tronco_recalc:
             recalcular = {
-                nome
-                for nome in recalcular
+                nome for nome in recalcular
                 if nome in ossos_tronco_base
-                or any(
-                    _osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b)
-                    and not any(_osso_permitido(tb, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b) for tb in tronco_recalc)
-                    for vi in sem_alcance
-                )
+                or ((1 <= cat_por_nome.get(nome, 0) <= 3) and any(coords_xyz[vi][2] < m["hip_z"] and _osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b) for vi in sem_alcance))
+                or any(_osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b) and not any(_osso_permitido(tb, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b) for tb in tronco_recalc) for vi in sem_alcance)
             }
         if recalcular:
-            dist_mapas = [
-                (nome, _dijkstra_osso(n_verts, adj, sem_map[nome], inf) if nome in recalcular else dist_v)
-                for nome, dist_v in dist_mapas
-            ]
+            dist_mapas = [(nome, _dijkstra_osso(n_verts, adj, sem_map[nome], inf) if nome in recalcular else dist_v) for nome, dist_v in dist_mapas]
             bones_meta = _construir_meta(dist_mapas)
 
         ossos_fb = [o for o in ossos if not (is_belt_like and o["nome"] in _OSSOS_BRACO)]
         for vi in sem_alcance:
             vx, _vy, _vz = coords_xyz[vi]
             abs_x = vx if vx >= 0.0 else -vx
+            d_hips_v = d_upper_leg = d_any_leg = inf
+            for _n, _dv, _lid, _cid in bones_meta:
+                _d = _dv[vi]
+                if _d >= inf:
+                    continue
+                if _cid == 12 and _d < d_hips_v:
+                    d_hips_v = _d
+                elif _cid == 1 and not ((vx > x_tol_leg and _lid == -1) or (vx < -x_tol_leg and _lid == 1)) and _d < d_upper_leg:
+                    d_upper_leg = _d
+                if 1 <= _cid <= 3 and _osso_permitido(_n, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b) and _d < d_any_leg:
+                    d_any_leg = _d
+            # Triangulo geodesico: capa presa no ombro tem Hips estritamente mais perto que pernas; bota tem perna mais perto.
+            eh_capa_tras = (_vy < cy - 0.055 * h) and (d_hips_v < min(d_upper_leg, d_any_leg))
             brutos_wn = []
-            for nome, dist_v, _lado_id, cat_id in bones_meta:
+            for nome, dist_v, lado_id, cat_id in bones_meta:
                 if is_belt_like and nome in _OSSOS_BRACO:
                     continue
                 d = dist_v[vi]
-                if d >= inf or not _osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b):
+                if d >= inf:
+                    continue
+                if not _osso_permitido(nome, coords[vi], m, bracos_baixos, tem_neck=tem_neck, lim=b):
+                    if cat_id == 1 and not eh_capa_tras and _vz < upper_leg_z_min - 0.06 * h and not ((vx > x_tol_leg and lado_id == -1) or (vx < -x_tol_leg and lado_id == 1)) and d < d_hips_v:
+                        d += (upper_leg_z_min - _vz) * 2.0
+                    else:
+                        continue
+                if eh_capa_tras and 1 <= cat_id <= 3:
+                    continue
+                if not eh_capa_tras and cat_id == 12 and e_ilha_central and abs_x > x_tol_leg and _vz < m["knee_z"] + 0.02 * h and (d_any_leg < inf or d_upper_leg < d):
                     continue
                 if cat_id in (4, 5) and e_ilha_central:
                     prox_r15 = (not tem_ombro) and (nome in _OSSOS_BRACO_PROXIMAL_R15)
                     x_lim_delt = sh_x_eff if (cat_id == 5 and prox_r15) else arm_deltoid_x
                     if abs_x < x_lim_delt:
-                        fator_d = 3.0 if cat_id == 4 else (2.0 if prox_r15 else 4.5)
-                        d += (x_lim_delt - abs_x) * fator_d
+                        d += (x_lim_delt - abs_x) * (3.0 if cat_id == 4 else (2.0 if prox_r15 else 4.5))
                 elif cat_id in (8, 9) and arms_abducted:
-                    t_lim_x = (tronco_max_x + 0.03 * h) if (cat_id == 9 and _vz >= arm_z_cut_lo) else tronco_max_x
-                    if arm_root_x < abs_x <= t_lim_x:
-                        d += (abs_x - arm_root_x) * (4.5 if cat_id == 9 else 8.0)
+                    t_z_s = max(0.0, min(1.0, (_vz - (arm_z_cut_lo - 0.04 * h)) / max(0.04 * h, 1e-6)))
+                    if arm_root_x < abs_x <= tronco_max_x + (0.03 * h) * t_z_s:
+                        d += (abs_x - arm_root_x) * 4.5
                 de = d + eps
                 de2 = de * de
                 brutos_wn.append((1.0 / (de2 * de2), nome))

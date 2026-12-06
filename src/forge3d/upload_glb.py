@@ -56,6 +56,8 @@ def inferir_papel_textura_roblox(
 
     nome = str(caminho or "").replace("\\", "/").rsplit("/", 1)[-1]
     stem = nome.rsplit(".", 1)[0].lower()
+    if stem.endswith("_sss") or stem == "sss":
+        return None
     if stem.endswith("_orm") or stem == "orm":
         return "OrmPacked"
     for sufixo, canal in _SUFIXOS_PBR_CANAL:

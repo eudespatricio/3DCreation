@@ -47,29 +47,42 @@ def modelo_rembg_padrao_cpu() -> str:
     if dev.startswith("cpu") or not onnx_tem_cuda():
         return "u2net"
     u2net_home = Path(os.environ.get("U2NET_HOME", str(Path.home() / ".u2net"))).expanduser()
-    return "birefnet-general-lite" if (u2net_home / "birefnet-general-lite.onnx").is_file() else "birefnet-general"
+    return "birefnet-general-lite" if (u2net_home / "birefnet-general-lite.onnx").is_file() else "u2net"
 
 
-def criar_sessao_rembg_otimizada(rembg_mod: Any, modelo: str) -> Any:
-    """Cria sessao rembg injetando ``SessionOptions`` apenas quando aceito pela assinatura."""
+def criar_sessao_rembg_otimizada(
+    rembg_mod: Any,
+    modelo: str,
+    *,
+    cpu_only: bool = False,
+    intra_threads: int | None = None,
+) -> Any:
+    """Cria sessao rembg injetando ``SessionOptions`` e provedor CPU quando suportado."""
     opts: Any = None
     try:
         import onnxruntime as ort
 
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads, opts.inter_op_num_threads = min(8, os.cpu_count() or 4), 1
+        threads = max(1, int(intra_threads)) if intra_threads is not None else min(8, os.cpu_count() or 4)
+        opts.intra_op_num_threads, opts.inter_op_num_threads = threads, 1
         if hasattr(ort, "GraphOptimizationLevel"):
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     except ImportError:
         opts = None
     except (AttributeError, RuntimeError, OSError, ValueError) as exc:
         sys.stderr.write(f"[cutout_clean] aviso onnxruntime SessionOptions indisponivel: {exc}\n")
-    if opts is not None:
-        try:
-            if "sess_opts" in inspect.signature(rembg_mod.new_session).parameters:
-                return rembg_mod.new_session(modelo, sess_opts=opts)
-        except (TypeError, ValueError) as exc:
-            sys.stderr.write(f"[cutout_clean] aviso assinatura rembg.new_session: {exc}\n")
+    try:
+        params = inspect.signature(rembg_mod.new_session).parameters
+        aceita_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kwargs: dict[str, Any] = {}
+        if opts is not None and ("sess_opts" in params or aceita_kw):
+            kwargs["sess_opts"] = opts
+        if cpu_only and ("providers" in params or aceita_kw):
+            kwargs["providers"] = ["CPUExecutionProvider"]
+        if kwargs:
+            return rembg_mod.new_session(modelo, **kwargs)
+    except (TypeError, ValueError) as exc:
+        sys.stderr.write(f"[cutout_clean] aviso assinatura rembg.new_session: {exc}\n")
     return rembg_mod.new_session(modelo)
 
 
@@ -208,6 +221,264 @@ def _percentil_lista(valores: list[float], p: float) -> float:
     pos = (len(ord_v) - 1) * max(0.0, min(1.0, p))
     lo, hi = int(pos), min(len(ord_v) - 1, int(pos) + 1)
     return ord_v[lo] * (1.0 - (pos - lo)) + ord_v[hi] * (pos - lo)
+
+
+def _indices_borda(w: int, h: int) -> list[int]:
+    return [*(y * w + x for x in range(w) for y in (0, h - 1)), *(y * w + x for y in range(h) for x in (0, w - 1))]
+
+
+def _border_p90_e_dists(raw: bytes | bytearray, w: int, h: int, bg_rgb: tuple[float, float, float]) -> tuple[list[int], float]:
+    br, bg_g, bb = bg_rgb
+    bordas = _indices_borda(w, h)
+    dists_b = [((raw[i * 4] - br) ** 2 + (raw[i * 4 + 1] - bg_g) ** 2 + (raw[i * 4 + 2] - bb) ** 2) ** 0.5 for i in bordas]
+    return bordas, _percentil_lista(dists_b, 0.90)
+
+
+def recorte_rapido_estudio(
+    rgba: Image.Image,
+    bg_rgb: tuple[float, float, float],
+    *,
+    max_border_p90: float = 16.0,
+    min_fg_frac: float = 0.03,
+    max_fg_frac: float = 0.90,
+) -> Image.Image | None:
+    """Flood-fill rapido pelas 4 bordas quando o fundo de estudio e uniforme."""
+    if rgba.mode != "RGBA":
+        rgba = rgba.convert("RGBA")
+    w, h = rgba.size
+    if w < 8 or h < 8:
+        return None
+    raw = bytearray(rgba.tobytes())
+    bordas, p90 = _border_p90_e_dists(raw, w, h, bg_rgb)
+    if p90 >= max_border_p90:
+        return None
+    lim = max(18.0, p90 + 8.0)
+    if _TEM_CV2:
+        arr = np.array(rgba)
+        cand = (np.linalg.norm(arr[:, :, :3].astype(np.float32) - np.array(bg_rgb, dtype=np.float32), axis=2) < lim).astype(np.uint8)
+        n_lab, labels = cv2.connectedComponents(cand, connectivity=4)
+        ids = np.unique(np.concatenate([labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]])) if n_lab > 1 else np.array([], dtype=np.int32)
+        ids = ids[ids > 0]
+        if len(ids) == 0:
+            return None
+        eh_bg = np.isin(labels, ids)
+        if not (min_fg_frac <= 1.0 - float(np.count_nonzero(eh_bg)) / float(w * h) <= max_fg_frac):
+            return None
+        arr[eh_bg] = 0
+        return Image.fromarray(arr, mode="RGBA")
+    br, bg_g, bb = bg_rgb
+    lim2 = lim**2
+    bg_m = bytearray(w * h)
+    fila: deque[int] = deque()
+    for idx in bordas:
+        o = idx * 4
+        if not bg_m[idx] and (raw[o] - br) ** 2 + (raw[o + 1] - bg_g) ** 2 + (raw[o + 2] - bb) ** 2 < lim2:
+            bg_m[idx] = 1
+            fila.append(idx)
+    while fila:
+        idx = fila.popleft()
+        cx, cy = idx % w, idx // w
+        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                ni = ny * w + nx
+                no = ni * 4
+                if not bg_m[ni] and (raw[no] - br) ** 2 + (raw[no + 1] - bg_g) ** 2 + (raw[no + 2] - bb) ** 2 < lim2:
+                    bg_m[ni] = 1
+                    fila.append(ni)
+    if not (min_fg_frac <= 1.0 - sum(bg_m) / float(w * h) <= max_fg_frac):
+        return None
+    for i, eh in enumerate(bg_m):
+        if eh:
+            raw[i * 4 : i * 4 + 4] = b"\x00\x00\x00\x00"
+    return Image.frombytes("RGBA", (w, h), bytes(raw))
+
+
+def _garantir_borda_transparente_fallback(raw: bytearray, w: int, h: int) -> None:
+    """Garante ao menos 1px transparente na borda e interior >204 para nao quebrar pre-processamento."""
+    for idx in _indices_borda(w, h):
+        raw[idx * 4 : idx * 4 + 4] = b"\x00\x00\x00\x00"
+    if w > 2 and h > 2:
+        for y in range(1, h - 1):
+            for x in range(1, w - 1):
+                raw[(y * w + x) * 4 + 3] = 255
+
+
+def recorte_estudio_emergencia_pil(
+    rgba: Image.Image,
+    bg_rgb: tuple[float, float, float] | None = None,
+) -> Image.Image:
+    """Segmentacao zero-ONNX (<30 MB RAM) por floodfill/cor de borda para emergencia OOM."""
+    img = rgba.convert("RGBA")
+    w, h = img.size
+    if w <= 0 or h <= 0:
+        return img
+    a_ch = img.getchannel("A")
+    a_min, a_max = a_ch.getextrema()
+    if a_min < 250 and a_max > 204 and (sum(a_ch.histogram()[:250]) / float(w * h)) >= 0.01:
+        return img
+
+    bg = tuple(float(c) for c in bg_rgb) if bg_rgb is not None else estimar_cor_fundo_borda(img)
+    bg3: tuple[float, float, float] = (bg[0], bg[1], bg[2])
+    cut = recorte_rapido_estudio(img, bg3)
+    if cut is None:
+        cut = recorte_rapido_estudio(img, bg3, max_border_p90=48.0, min_fg_frac=0.01, max_fg_frac=0.98)
+    if cut is not None:
+        return limpar_halo_e_sangrar_rgb(cut, bg3, usou_rembg=False, alpha_corte=160, bleed_px=4)
+
+    raw = bytearray(img.tobytes())
+    _, p90 = _border_p90_e_dists(raw, w, h, bg3)
+    br, bg_g, bb = bg3
+    lim2 = max(24.0, min(60.0, p90 + 12.0)) ** 2
+    fg_cnt = 0
+    for i in range(w * h):
+        o = i * 4
+        if (raw[o] - br) ** 2 + (raw[o + 1] - bg_g) ** 2 + (raw[o + 2] - bb) ** 2 > lim2:
+            raw[o + 3] = 255
+            fg_cnt += 1
+        else:
+            raw[o : o + 4] = b"\x00\x00\x00\x00"
+    if fg_cnt == 0 or fg_cnt == w * h:
+        raw = bytearray(img.tobytes())
+        _garantir_borda_transparente_fallback(raw, w, h)
+        return Image.frombytes("RGBA", (w, h), bytes(raw))
+    return limpar_halo_e_sangrar_rgb(Image.frombytes("RGBA", (w, h), bytes(raw)), bg3, usou_rembg=False, alpha_corte=160, bleed_px=4)
+
+
+def _limpar_bolsos_pil(
+    rec_raw: bytearray, orig_raw: bytes, w: int, h: int, bg3: tuple[float, float, float],
+    lim_core: float, lim_bridge: float, max_comp_frac: float,
+) -> tuple[bytearray, int] | None:
+    br, bg_g, bb = bg3
+    drg_b, dgb_b, drb_b = br - bg_g, bg_g - bb, br - bb
+    lim_c2, lim_b2 = lim_core * lim_core, lim_bridge * lim_bridge
+    n = w * h
+    ext = bytearray(n)
+    fg_area = 0
+    for i in range(n):
+        if rec_raw[i * 4 + 3] < 160:
+            ext[i] = 1
+        else:
+            fg_area += 1
+    if fg_area <= 0:
+        return None
+    core = bytearray(n)
+    bridge_cand = bytearray(n)
+    for i in range(n):
+        if ext[i]:
+            continue
+        o = i * 4
+        r, g, b = orig_raw[o], orig_raw[o + 1], orig_raw[o + 2]
+        d2 = (r - br) ** 2 + (g - bg_g) ** 2 + (b - bb) ** 2
+        ch = max(abs((r - g) - drg_b), abs((g - b) - dgb_b), abs((r - b) - drb_b))
+        if d2 <= lim_c2 and ch <= 14.0:
+            core[i] = 1
+        elif d2 <= lim_b2 and ch <= 18.0:
+            bridge_cand[i] = 1
+
+    def _has_nb(buf: bytearray, x: int, y: int, rad: int) -> bool:
+        for ny in range(max(0, y - rad), min(h, y + rad + 1)):
+            row = ny * w
+            for nx in range(max(0, x - rad), min(w, x + rad + 1)):
+                if buf[row + nx]:
+                    return True
+        return False
+
+    cand = bytearray(core)
+    for i in range(n):
+        if bridge_cand[i] and _has_nb(ext, i % w, i // w, 1) and _has_nb(core, i % w, i // w, 1):
+            cand[i] = 1
+
+    max_area = max_comp_frac * float(fg_area)
+    vis = bytearray(n)
+    erased = 0
+    for i in range(n):
+        if not cand[i] or vis[i]:
+            continue
+        vis[i] = 1
+        comp = [i]
+        q: deque[int] = deque([i])
+        touches_ext = False
+        while q:
+            cur = q.popleft()
+            cx, cy = cur % w, cur // w
+            if not touches_ext and _has_nb(ext, cx, cy, 2):
+                touches_ext = True
+            for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                if 0 <= nx < w and 0 <= ny < h:
+                    ni = ny * w + nx
+                    if cand[ni] and not vis[ni]:
+                        vis[ni] = 1
+                        q.append(ni)
+                        comp.append(ni)
+        if touches_ext and float(len(comp)) <= max_area:
+            erased += len(comp)
+            for pi in comp:
+                rec_raw[pi * 4 : pi * 4 + 4] = b"\x00\x00\x00\x00"
+    return (rec_raw, erased) if erased > 0 else None
+
+
+def limpar_bolsos_fundo_borda(
+    recorte: Image.Image,
+    rgba_orig: Image.Image,
+    bg_rgb: Sequence[float],
+    *,
+    max_border_p90: float = 16.0,
+    max_comp_frac: float = 0.015,
+) -> tuple[Image.Image, int]:
+    """Remove pequenos bolsos de fundo neutro (ex. vaos entre dedos) adjacentes a borda alpha=0."""
+    rec = recorte.convert("RGBA")
+    orig = rgba_orig.convert("RGBA")
+    w, h = rec.size
+    if orig.size != (w, h) or w < 8 or h < 8 or max_comp_frac <= 0.0:
+        return recorte, 0
+    bg3 = (float(bg_rgb[0]), float(bg_rgb[1]), float(bg_rgb[2]))
+    orig_bytes = orig.tobytes()
+    _, p90 = _border_p90_e_dists(orig_bytes, w, h, bg3)
+    if p90 >= max_border_p90:
+        return recorte, 0
+
+    lim_core = max(26.0, p90 + 14.0)
+    lim_bridge = max(38.0, p90 + 22.0)
+    if _TEM_CV2:
+        rec_arr = np.array(rec)
+        orig_rgb = np.array(orig)[:, :, :3].astype(np.float32)
+        bg_arr = np.array(bg3, dtype=np.float32)
+        ext = rec_arr[:, :, 3] < 160
+        fg_area = int(np.count_nonzero(~ext))
+        if fg_area <= 0:
+            return recorte, 0
+        dist = np.linalg.norm(orig_rgb - bg_arr, axis=2)
+        drg = np.abs((orig_rgb[:, :, 0] - orig_rgb[:, :, 1]) - (bg_arr[0] - bg_arr[1]))
+        dgb = np.abs((orig_rgb[:, :, 1] - orig_rgb[:, :, 2]) - (bg_arr[1] - bg_arr[2]))
+        drb = np.abs((orig_rgb[:, :, 0] - orig_rgb[:, :, 2]) - (bg_arr[0] - bg_arr[2]))
+        chroma = np.maximum(np.maximum(drg, dgb), drb)
+        core = (~ext) & (dist <= lim_core) & (chroma <= 14.0)
+        ext_u8 = ext.astype(np.uint8)
+        ext_d1 = cv2.dilate(ext_u8, np.ones((3, 3), dtype=np.uint8), iterations=1) > 0
+        ext_d2 = cv2.dilate(ext_u8, np.ones((5, 5), dtype=np.uint8), iterations=1) > 0
+        core_d1 = cv2.dilate(core.astype(np.uint8), np.ones((3, 3), dtype=np.uint8), iterations=1) > 0
+        bridge = (~ext) & (dist <= lim_bridge) & (chroma <= 18.0) & ext_d1 & core_d1
+        cand = core | bridge
+        if not np.any(cand):
+            return recorte, 0
+        n_lab, labels, stats, _ = cv2.connectedComponentsWithStats(cand.astype(np.uint8), connectivity=4)
+        if n_lab <= 1:
+            return recorte, 0
+        max_area = max_comp_frac * float(fg_area)
+        areas = stats[:, cv2.CC_STAT_AREA].astype(np.float64)
+        touch_ids = np.unique(labels[(labels > 0) & ext_d2])
+        erase_ids = touch_ids[(areas[touch_ids] > 0) & (areas[touch_ids] <= max_area)]
+        if len(erase_ids) == 0:
+            return recorte, 0
+        erase_mask = np.isin(labels, erase_ids)
+        rec_arr[erase_mask] = 0
+        return Image.fromarray(rec_arr, mode="RGBA"), int(np.count_nonzero(erase_mask))
+
+    res_pil = _limpar_bolsos_pil(bytearray(rec.tobytes()), orig_bytes, w, h, bg3, lim_core, lim_bridge, max_comp_frac)
+    if res_pil is None:
+        return recorte, 0
+    raw_out, erased = res_pil
+    return Image.frombytes("RGBA", (w, h), bytes(raw_out)), erased
 
 
 def avaliar_qualidade_fast_studio(

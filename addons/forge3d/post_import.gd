@@ -424,6 +424,10 @@ static func _caminho_textura_emissive(source_file: String, manifesto: Dictionary
 	return Materials._caminho_textura_emissive(source_file, manifesto)
 
 
+static func _caminho_textura_sss(source_file: String, manifesto: Dictionary) -> String:
+	return Materials._caminho_textura_sss(source_file, manifesto)
+
+
 static func _carregar_textura(caminho: String) -> Texture2D:
 	return Materials._carregar_textura(caminho)
 
@@ -434,9 +438,10 @@ static func _processar_material(
 	normal_tex: Texture2D,
 	base_color_tex: Texture2D,
 	usar_nearest: bool,
-	emissive_tex: Texture2D = null
+	emissive_tex: Texture2D = null,
+	sss_tex: Texture2D = null
 ) -> Material:
-	return Materials._processar_material(mat, orm_tex, normal_tex, base_color_tex, usar_nearest, emissive_tex)
+	return Materials._processar_material(mat, orm_tex, normal_tex, base_color_tex, usar_nearest, emissive_tex, sss_tex)
 
 
 static func _configurar_materiais(

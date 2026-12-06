@@ -236,9 +236,10 @@ def _unificar_atlas_multicamadas(obj, saida: str, tex_px: int) -> str:
     if "UVMap_atlas" in obj.data.uv_layers:
         obj.data.uv_layers.remove(obj.data.uv_layers["UVMap_atlas"])
     uv_atlas = obj.data.uv_layers.new(name="UVMap_atlas")
+    uv_atlas_name = uv_atlas.name
     obj.data.uv_layers.active = uv_atlas
     _uv_mod._smart_project_subset(
-        obj, mat_indices=None, uv_name=uv_atlas.name, grupo_unico=True, max_density_ratio=500.0
+        obj, mat_indices=None, uv_name=uv_atlas_name, grupo_unico=True, max_density_ratio=500.0
     )
 
     any_clip = any(
@@ -276,9 +277,12 @@ def _unificar_atlas_multicamadas(obj, saida: str, tex_px: int) -> str:
         obj.data.materials.clear()
         for bm_mat, _em, _dst, _bsdf in bake_entries:
             obj.data.materials.append(bm_mat)
+        uv_atlas_ref = obj.data.uv_layers.get(uv_atlas_name)
+        if uv_atlas_ref is None:
+            raise RuntimeError(f"camada UV ausente apos smart_project: {uv_atlas_name}")
         for lyr in obj.data.uv_layers:
-            lyr.active_render = lyr.name == uv_atlas.name
-        obj.data.uv_layers.active = uv_atlas
+            lyr.active_render = lyr.name == uv_atlas_name
+        obj.data.uv_layers.active = uv_atlas_ref
         sc.render.engine, sc.cycles.samples, sc.cycles.device = "CYCLES", 1, "CPU"
         sc.render.bake.margin = max(2, min(4, tex_px // 256))
         bpy.ops.object.select_all(action="DESELECT")
@@ -326,9 +330,14 @@ def _unificar_atlas_multicamadas(obj, saida: str, tex_px: int) -> str:
 
     if not bake_ok:
         raise RuntimeError("falha ao assar atlas multicamadas")
-    if uv_orig_name in obj.data.uv_layers:
+    if uv_orig_name != uv_atlas_name and uv_orig_name in obj.data.uv_layers:
         obj.data.uv_layers.remove(obj.data.uv_layers[uv_orig_name])
-    uv_atlas.name, obj.data.uv_layers.active, uv_atlas.active_render = uv_orig_name, uv_atlas, True
+    uv_atlas_ref = obj.data.uv_layers.get(uv_atlas_name)
+    if uv_atlas_ref is None:
+        raise RuntimeError(f"camada UV ausente antes de renomear: {uv_atlas_name}")
+    uv_atlas_ref.name = uv_orig_name
+    obj.data.uv_layers.active = uv_atlas_ref
+    uv_atlas_ref.active_render = True
 
     mat_unif = _criar_material_pbr("skin", (0.78, 0.58, 0.46), roughness=0.62, specular=0.32, tex_path=None)
     img_atlas = bpy.data.images.load(caminho, check_existing=False)

@@ -39,7 +39,7 @@ lote:
     colisao: convex
     auto_rig: true
     esqueleto: godot-humanoid@1
-    clipes: [idle, walk, run, attack, cast, slash_combo, ride_idle]
+    clipes: [idle, walk, run, attack, cast, slash_combo, ride_idle, ride_fly]
     sockets: [Hand.R, Hand.L, Back]
     seed: 20261115
     lod: [100, 50]

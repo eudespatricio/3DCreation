@@ -209,13 +209,18 @@ def _raizes_categoria_mpfb(categoria: str) -> list[str]:
             os.path.join(cfg_dir, "extensions", ".user", "user_default", "mpfb", "data", cat),
             os.path.join(cfg_dir, "extensions", "user_default", "mpfb", "data", cat),
         ])
+    ver_bl = (
+        f"{bpy.app.version[0]}.{bpy.app.version[1]}"
+        if hasattr(bpy, "app") and hasattr(bpy.app, "version")
+        else "5.2"
+    )
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     if xdg:
         raizes.append(
             os.path.join(
                 os.path.expanduser(xdg),
                 "blender",
-                "4.2",
+                ver_bl,
                 "extensions",
                 ".user",
                 "user_default",
@@ -226,10 +231,10 @@ def _raizes_categoria_mpfb(categoria: str) -> list[str]:
         )
     home = os.path.expanduser("~")
     raizes.append(
-        os.path.join(home, ".config", "blender", "4.2", "extensions", ".user", "user_default", "mpfb", "data", cat)
+        os.path.join(home, ".config", "blender", ver_bl, "extensions", ".user", "user_default", "mpfb", "data", cat)
     )
     raizes.append(
-        os.path.join(home, ".config", "blender", "4.2", "extensions", "user_default", "mpfb", "data", cat)
+        os.path.join(home, ".config", "blender", ver_bl, "extensions", "user_default", "mpfb", "data", cat)
     )
     vistos: set[str] = set()
     saida: list[str] = []

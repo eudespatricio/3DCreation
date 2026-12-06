@@ -95,6 +95,86 @@ def _recortar_gaps_x(cc_pts: list[Vector], altura: float) -> tuple[list[Vector],
     return pts_cut, xs_cut
 
 
+def _largura_profundidade_cheia(
+    cc_pts: list[Vector], dy_core: float, altura: float, fallback: float
+) -> float:
+    """Retorna maior |x| com profundidade local Y >= 0.85 * dy_core (ignora bracos finos soldados)."""
+    if dy_core <= 1e-4 or len(cc_pts) < 4:
+        return fallback
+    win = max(0.022 * altura, 1e-3)
+    for xb in sorted({round(abs(p.x), 4) for p in cc_pts}, reverse=True):
+        wys = [p.y for p in cc_pts if xb - win <= abs(p.x) <= xb + 1e-4]
+        if len(wys) >= 2 and (max(wys) - min(wys)) >= 0.85 * dy_core:
+            return xb
+    return 0.0
+
+
+def _sem_salto_abrupto(serie: list[tuple[float, float]], altura: float) -> bool:
+    """Verifica ausencia de degrau abrupto (pauldron) para f >= 0.65."""
+    prev_w: float | None = None
+    for f, w in serie:
+        if f >= 0.65 and prev_w is not None:
+            if w > prev_w * 1.45 or (w - prev_w) > 0.065 * altura:
+                return False
+        if f >= 0.58:
+            prev_w = w
+    return True
+
+
+def _eh_peitoral_muscular_largo(
+    raw_slices: list[tuple[float, float, float, list[Vector], float]],
+    w_sub_armpit: float,
+    w_shoulder_cap_tight: float,
+    altura: float,
+) -> bool:
+    """Distingue peitoral musculoso amplo de profundidade cheia de ombreira/braco abrupto."""
+    slices_hi = [(f, w, cc_pts) for f, _z, w, cc_pts, _wr in raw_slices if f >= 0.65]
+    if not slices_hi:
+        return False
+    cap_wide = max(w_sub_armpit * 1.65, w_sub_armpit + 0.075 * altura)
+    tem_externo = False
+    for _f, w, cc_pts in slices_hi:
+        if w <= w_sub_armpit * 1.12:
+            continue
+        core_ys = [p.y for p in cc_pts if abs(p.x) <= w_sub_armpit * 0.90]
+        if len(core_ys) < 2:
+            core_ys = [p.y for p in cc_pts if abs(p.x) <= 0.08 * altura]
+        dy_core = (max(core_ys) - min(core_ys)) if len(core_ys) >= 2 else 0.0
+        if dy_core <= 1e-4:
+            continue
+        x_lim_out = min(w, cap_wide)
+        out_ys = [p.y for p in cc_pts if w_sub_armpit * 1.12 < abs(p.x) <= x_lim_out]
+        if len(out_ys) < 2:
+            out_ys = [p.y for p in cc_pts if abs(p.x) > w_sub_armpit * 1.12]
+        if len(out_ys) < 2:
+            continue
+        tem_externo = True
+        if (max(out_ys) - min(out_ys)) < 0.68 * dy_core:
+            return False
+    if not tem_externo:
+        return False
+
+    serie_raw = [(f, min(w, cap_wide) if f >= 0.65 else w) for f, _z, w, _cc, _wr in raw_slices]
+    if _sem_salto_abrupto(serie_raw, altura):
+        return True
+
+    serie_full: list[tuple[float, float]] = []
+    max_full_hi = 0.0
+    for f, _z, w, cc_pts, _wr in raw_slices:
+        core_ys = [p.y for p in cc_pts if abs(p.x) <= w_sub_armpit * 0.90]
+        if len(core_ys) < 2:
+            core_ys = [p.y for p in cc_pts if abs(p.x) <= 0.08 * altura]
+        dy_core = (max(core_ys) - min(core_ys)) if len(core_ys) >= 2 else 0.0
+        wf = _largura_profundidade_cheia(cc_pts, dy_core, altura, w)
+        if f >= 0.65:
+            wf = min(wf, cap_wide)
+            if wf > max_full_hi:
+                max_full_hi = wf
+        serie_full.append((f, wf))
+    min_broad = max(w_shoulder_cap_tight * 1.10, w_sub_armpit * 1.38)
+    return max_full_hi >= min_broad and _sem_salto_abrupto(serie_full, altura)
+
+
 def _perfil_tronco_fatias(
     coords: list[Vector],
     edges: list[tuple[int, int]] | None,
@@ -171,8 +251,23 @@ def _perfil_tronco_fatias(
 
     waist_ws = [w for f, _z, w, _cc, _wr in raw_slices if 0.48 <= f <= 0.59]
     w_waist: float | None = _mediana(waist_ws, waist_ws[0]) if waist_ws else None
+    sub_raw_ws = [w for f, _z, w, _cc, _wr in raw_slices if 0.58 <= f <= 0.66]
+    w_sub_raw = _mediana(sub_raw_ws, sub_raw_ws[0]) if sub_raw_ws else None
+    muscular_broad = bool(
+        w_sub_raw is not None
+        and _eh_peitoral_muscular_largo(
+            raw_slices,
+            w_sub_raw,
+            max(w_sub_raw * 1.25, w_sub_raw + 0.020 * altura),
+            altura,
+        )
+    )
     if w_waist is not None:
-        w_armpit_cap = max(w_waist * 1.30, w_waist + 0.045 * altura)
+        w_armpit_cap = (
+            max(w_waist * 1.65, w_waist + 0.075 * altura)
+            if muscular_broad
+            else max(w_waist * 1.30, w_waist + 0.045 * altura)
+        )
         raw_slices = [
             (f, z, min(w, w_armpit_cap) if f >= 0.60 else w, cc_pts, wr)
             for f, z, w, cc_pts, wr in raw_slices
@@ -183,7 +278,11 @@ def _perfil_tronco_fatias(
     sub_armpit_ws = [w for f, _z, w, _cc, _wr in raw_slices if 0.58 <= f <= 0.66]
     if sub_armpit_ws:
         w_sub_armpit = _mediana(sub_armpit_ws, sub_armpit_ws[0])
-        w_shoulder_cap = max(w_sub_armpit * 1.25, w_sub_armpit + 0.020 * altura)
+        w_shoulder_cap = (
+            max(w_sub_armpit * 1.65, w_sub_armpit + 0.075 * altura)
+            if muscular_broad
+            else max(w_sub_armpit * 1.25, w_sub_armpit + 0.020 * altura)
+        )
         raw_slices = [
             (f, z, min(w, w_shoulder_cap) if f >= 0.65 else w, cc_pts, wr)
             for f, z, w, cc_pts, wr in raw_slices

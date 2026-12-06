@@ -86,7 +86,10 @@ def aducao_base_marcha(nome_clipe: str) -> float:
     return 0.0
 
 
-def calcular_aducao_perna_ancoras(ancoras: Mapping[str, Sequence[float]] | None) -> float:
+def calcular_aducao_perna_ancoras(
+    ancoras: Mapping[str, Sequence[float]] | None,
+    aducao_base_graus: float = 4.5,
+) -> float:
     """Calcula aducao extra (graus) de UpperLeg.L/R proporcional a ``hip_dx / altura`` via ancoras Y-up."""
     if not isinstance(ancoras, Mapping) or not ancoras:
         return 0.0
@@ -118,17 +121,17 @@ def calcular_aducao_perna_ancoras(ancoras: Mapping[str, Sequence[float]] | None)
 
     hip_ratio = hip_dx / h_est
     foot_ratio = foot_dx / h_est
-    if hip_ratio <= 0.15 and foot_ratio <= 0.16:
+    if hip_ratio <= 0.115 and foot_ratio <= 0.120:
         return 0.0
 
-    alvo_ratio = max(0.090, min(0.145, 0.090 + 0.35 * max(0.0, hip_ratio - 0.20)))
+    alvo_ratio = max(0.068, min(0.095, 0.068 + 0.12 * max(0.0, hip_ratio - 0.18)))
     foot_dx_alvo = alvo_ratio * h_est
     if foot_dx <= foot_dx_alvo + 1e-4:
         return 0.0
 
     sin_tot = max(0.0, min(0.85, (foot_dx - foot_dx_alvo) / max(2.0 * leg_len, 1e-4)))
     theta_tot = math.degrees(math.asin(sin_tot))
-    return round(max(0.0, min(10.0, theta_tot - 4.5)), 4)
+    return round(max(0.0, min(18.0, theta_tot - float(aducao_base_graus))), 4)
 
 
 def escala_deslocamento_ancoras(

@@ -263,12 +263,13 @@ def test_sync_limpar_preserva_metadados_godot(tmp_path, monkeypatch):
 
     rel = sync.executar(origem, alvo, limpar=True)
     assert rel["ok"] is True
-    assert set(rel["removidos"]) == {"antigo/obsoleto.glb", "orfao.txt"}
+    assert set(rel["removidos"]) == {"antigo/obsoleto.glb", "orfao.txt", "sub/tex.png.import"}
     assert (alvo / ".godot" / "uid_cache.bin").is_file()
     assert (alvo / ".godot" / "imported" / "prop.sync.01.scn").is_file()
     assert (alvo / "prop.sync.01.glb.import").is_file()
     assert (alvo / "prop.sync.01.glb.uid").is_file()
-    assert (alvo / "sub" / "tex.png.import").is_file()
+    assert not (alvo / "sub" / "tex.png.import").exists()
+    assert not (alvo / "sub").exists()
     assert not (alvo / "orfao.txt").exists()
     assert not (alvo / "antigo").exists()
 

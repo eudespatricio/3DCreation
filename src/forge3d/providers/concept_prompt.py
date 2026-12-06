@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 LIMITE_TOKENS_CLIP = 77
@@ -52,6 +53,25 @@ DIRETIVAS_VISTA_FIGURA_UNICA: dict[str, str] = {
 DIRETRIZ_RIG_APOSE = (
     "open A-pose arms at 45 degrees clearly separated from hips and legs, "
     "visible neck and lower collar, legs apart"
+)
+
+DIRETRIZ_RIG_MAOS = (
+    "slender anatomically proportional hands and wrists with fingers gently together, "
+    "never oversized bulky mittens"
+)
+
+DIRETRIZ_PROP_ELEVACAO_FRONTAL = (
+    "strict centered 0-degree yaw facing straight forward, no 3/4 side rotation"
+)
+
+DIRETRIZ_CAPA_ABERTA = (
+    "single continuous uninterrupted solid rear cloak panel from left edge to right edge, "
+    "thick sculpted vertical cloth folds, no split front lapels, no side slits, "
+    "no armhole cutouts, no dark cut-through gaps, flat cape drape without closed front tube"
+)
+
+_TIPOS_PERSONAGEM = frozenset(
+    {"personagem_humanoide", "criatura", "criatura_quadrupede", "criatura_alada", "montaria"}
 )
 
 _DIRETIVAS_VISTA_SEM_POSE: dict[str, str] = {
@@ -127,18 +147,54 @@ def combinar_prompt(
     return atual
 
 
-def reforcar_prompt_rig(prompt: str, item: dict | None) -> str:
-    """Reforca A-pose aberta (~45°) quando ``auto_rig`` ativo em humanoide/criatura."""
+def _anexar_diretivas(base: str, diretivas: Sequence[str]) -> str:
+    atual = base
+    for diretiva in diretivas:
+        extra = sufixo_efetivo(atual, diretiva)
+        if extra:
+            atual = f"{atual}, {extra}" if atual else extra
+    return atual
+
+
+def reforcar_prompt_prop(prompt: str, item: dict | None) -> str:
+    """Enforca elevacao ortografica 0-deg em props e silhueta aberta para ``parte == 'capa'``."""
     base = (prompt or "").strip()
-    if not (
-        bool((item or {}).get("auto_rig"))
-        and (item or {}).get("tipo") in ("personagem_humanoide", "criatura")
-    ):
-        return base
-    extra = sufixo_efetivo(base, DIRETRIZ_RIG_APOSE)
-    if not extra:
-        return base
-    return f"{base}, {extra}" if base else extra
+    it = item or {}
+    tipo = str(it.get("tipo") or "").strip()
+    parte = str(it.get("parte") or "").strip().lower()
+    diretivas: list[str] = []
+    if tipo in ("prop_equipavel", "prop_estatico"):
+        diretivas.append(DIRETRIZ_PROP_ELEVACAO_FRONTAL)
+    if parte == "capa" and tipo not in _TIPOS_PERSONAGEM:
+        diretivas.append(DIRETRIZ_CAPA_ABERTA)
+    return _anexar_diretivas(base, diretivas)
+
+
+_TERMOS_MAOS_ABERTAS = (
+    "open palm",
+    "palms facing",
+    "fingers splayed",
+    "separated fingers",
+    "spread fingers",
+    "all five",
+)
+
+
+def reforcar_prompt_rig(prompt: str, item: dict | None) -> str:
+    """Reforca A-pose/maos proporcionais em personagens e elevacao ortografica/capa em props."""
+    it = item or {}
+    tipo = it.get("tipo")
+    atual = reforcar_prompt_prop(prompt, it)
+    diretivas: list[str] = []
+    if bool(it.get("auto_rig")) and tipo in ("personagem_humanoide", "criatura"):
+        diretivas.append(DIRETRIZ_RIG_APOSE)
+    if tipo == "personagem_humanoide":
+        low = atual.lower()
+        if any(termo in low for termo in _TERMOS_MAOS_ABERTAS):
+            diretivas.append("slender anatomically proportional hands and wrists, never oversized bulky mittens")
+        else:
+            diretivas.append(DIRETRIZ_RIG_MAOS)
+    return _anexar_diretivas(atual, diretivas)
 
 
 def prompt_para_vista(
@@ -153,7 +209,10 @@ def prompt_para_vista(
         raise ValueError(
             f"vista ortografica invalida: {vista!r} (use {', '.join(VISTAS_ORTOGRAFICAS)})"
         )
-    base = _limpar_frases_vista((prompt or "").strip())
+    limpo = (prompt or "").strip()
+    if vista != "front":
+        limpo = limpo.replace(DIRETRIZ_PROP_ELEVACAO_FRONTAL, "")
+    base = _limpar_frases_vista(limpo)
     suf_bruto = (
         sufixo if sufixo is not None else os.environ.get("FORGE3D_CONCEPT_SUFIXO", SUFIXO_PADRAO)
     ).strip()

@@ -7,6 +7,7 @@ com ``cv2`` + ``numpy`` + ``PIL``, e tambem funciona com fallback Pillow puro em
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import statistics
@@ -26,10 +27,12 @@ from cutout_clean import (  # noqa: E402
     avaliar_qualidade_fast_studio as _avaliar_qualidade_fast_studio,
     criar_sessao_rembg_otimizada,
     estimar_cor_fundo_borda,
+    limpar_bolsos_fundo_borda,
     limpar_halo_e_sangrar_rgb,
     modelo_rembg_padrao_cpu,
     preencher_micro_buracos_internos as _preencher_micro_buracos_internos,
     recortar_com_margem_segura,
+    recorte_rapido_estudio as _recorte_rapido_estudio,
 )
 
 try:  # noqa: SIM105 - opcional no nucleo .venv sem numpy/cv2
@@ -282,56 +285,165 @@ def detectar_pose_imagem(imagem_path: str | Path) -> dict[str, Any]:
     return _analisar_perfil_silhueta(linhas_xs, metodo)
 
 
-def _recorte_rapido_estudio(rgba: Image.Image, bg_rgb: tuple[float, float, float]) -> Image.Image | None:
-    """Flood-fill rapido pelas 4 bordas quando o fundo de estudio e uniforme (opt-in)."""
-    if rgba.mode != "RGBA":
-        rgba = rgba.convert("RGBA")
-    w, h = rgba.size
-    if w < 8 or h < 8:
-        return None
-    raw = bytearray(rgba.tobytes())
-    br, bg_g, bb = bg_rgb
-    bordas = [*(y * w + x for x in range(w) for y in (0, h - 1)), *(y * w + x for y in range(h) for x in (0, w - 1))]
-    dists_b = [((raw[i * 4] - br) ** 2 + (raw[i * 4 + 1] - bg_g) ** 2 + (raw[i * 4 + 2] - bb) ** 2) ** 0.5 for i in bordas]
-    p90 = _percentil(dists_b, 0.90)
-    if p90 >= 16.0:
-        return None
+def _bbox_fg_dim(img: Image.Image, lim_a: int = 160) -> tuple[int, int]:
+    """Retorna ``(largura, altura)`` da bbox de pixels foreground (fallback >= 24 se max < lim_a)."""
+    rgba = img.convert("RGBA")
+    a_ch = rgba.getchannel("A")
+    _, a_max = a_ch.getextrema()
+    lim = lim_a if a_max >= lim_a else 24
+    if a_max < lim:
+        return (0, 0)
+    bbox = a_ch.point(lambda v: 255 if v >= lim else 0).getbbox()
+    if not bbox:
+        return (0, 0)
+    return (bbox[2] - bbox[0], bbox[3] - bbox[1])
+
+
+def _retencao_bbox(w_out: int, h_out: int, w_ref: int, h_ref: int) -> tuple[float, float]:
+    """Score monotonic de retencao da bbox (area normalizada, menor eixo)."""
+    rw = min(1.0, w_out / float(max(w_ref, 1)))
+    rh = min(1.0, h_out / float(max(h_ref, 1)))
+    return (rw * rh, min(rw, rh))
+
+
+def _modelo_birefnet_recuperacao(modelo_tentado: str) -> str | None:
+    """Retorna modelo BiRefNet em cache local se disponivel e ainda nao tentado."""
+    u2net_home = Path(os.environ.get("U2NET_HOME", str(Path.home() / ".u2net"))).expanduser()
+    for cand in ("birefnet-general", "birefnet-general-lite"):
+        if cand != modelo_tentado and (u2net_home / f"{cand}.onnx").is_file():
+            return cand
+    return None
+
+
+def _mesclar_alfa_fast_cut_limpo(
+    recorte: Image.Image,
+    fast_cut: Image.Image,
+    rgba_orig: Image.Image,
+    bg_rgb: tuple[float, float, float],
+) -> Image.Image:
+    """Une pixels de ``recorte`` com pixels nao-fringe de ``fast_cut`` preservando laminas finas."""
+    if fast_cut.size != recorte.size or rgba_orig.size != recorte.size:
+        return recorte
+    rec = recorte.convert("RGBA")
+    fc = fast_cut.convert("RGBA")
+    orig = rgba_orig.convert("RGBA")
+    br, bg_g, bb = float(bg_rgb[0]), float(bg_rgb[1]), float(bg_rgb[2])
+    bg_is_bright = (0.299 * br + 0.587 * bg_g + 0.114 * bb) >= 180.0
+    lim_borda = 35.0 if bg_is_bright else 24.0
+
     if _TEM_CV2:
-        arr = np.array(rgba)
-        cand = (np.linalg.norm(arr[:, :, :3].astype(np.float32) - np.array(bg_rgb, dtype=np.float32), axis=2) < max(18.0, p90 + 8.0)).astype(np.uint8)
-        n_lab, labels = cv2.connectedComponents(cand, connectivity=4)
-        ids = np.unique(np.concatenate([labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]])) if n_lab > 1 else np.array([], dtype=np.int32)
-        ids = ids[ids > 0]
-        if len(ids) == 0:
-            return None
-        eh_bg = np.isin(labels, ids)
-        if not (0.03 <= 1.0 - float(np.count_nonzero(eh_bg)) / float(w * h) <= 0.90):
-            return None
-        arr[eh_bg] = 0
-        return Image.fromarray(arr, mode="RGBA")
-    lim2 = max(18.0, p90 + 8.0) ** 2
-    bg_m = bytearray(w * h)
-    fila: deque[int] = deque()
-    for idx in bordas:
-        o = idx * 4
-        if not bg_m[idx] and (raw[o] - br) ** 2 + (raw[o + 1] - bg_g) ** 2 + (raw[o + 2] - bb) ** 2 < lim2:
-            bg_m[idx] = 1
-            fila.append(idx)
-    while fila:
-        idx = fila.popleft()
-        cx, cy = idx % w, idx // w
-        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-            if 0 <= nx < w and 0 <= ny < h:
-                ni, no = ny * w + nx, (ny * w + nx) * 4
-                if not bg_m[ni] and (raw[no] - br) ** 2 + (raw[no + 1] - bg_g) ** 2 + (raw[no + 2] - bb) ** 2 < lim2:
-                    bg_m[ni] = 1
-                    fila.append(ni)
-    if not (0.03 <= 1.0 - sum(bg_m) / float(w * h) <= 0.90):
-        return None
-    for i, eh in enumerate(bg_m):
-        if eh:
-            raw[i * 4 : i * 4 + 4] = b"\x00\x00\x00\x00"
-    return Image.frombytes("RGBA", (w, h), bytes(raw))
+        arr_rec = np.array(rec)
+        arr_fc = np.array(fc)
+        arr_orig = np.array(orig)
+        fast_fg = arr_fc[:, :, 3] >= 160
+        if not np.any(fast_fg):
+            return rec
+        dist_bg = np.linalg.norm(
+            arr_fc[:, :, :3].astype(np.float32) - np.array([br, bg_g, bb], dtype=np.float32),
+            axis=2,
+        )
+        interior = cv2.erode(fast_fg.astype(np.uint8), np.ones((3, 3), dtype=np.uint8), iterations=1) > 0
+        borda_fc = fast_fg & ~interior
+        fast_limpo = fast_fg & (dist_bg >= 22.0) & ~(borda_fc & (dist_bg < lim_borda))
+        adicionar = (arr_rec[:, :, 3] < 160) & fast_limpo
+        if not np.any(adicionar):
+            return rec
+        arr_rec[adicionar, :3] = arr_orig[adicionar, :3]
+        arr_rec[adicionar, 3] = 255
+        return Image.fromarray(arr_rec, mode="RGBA")
+
+    w, h = rec.size
+    raw_rec = bytearray(rec.tobytes())
+    raw_fc = fc.tobytes()
+    raw_orig = orig.tobytes()
+    fast_fg = [raw_fc[i * 4 + 3] >= 160 for i in range(w * h)]
+    alterado = False
+    for y in range(h):
+        for x in range(w):
+            idx = y * w + x
+            if raw_rec[idx * 4 + 3] >= 160 or not fast_fg[idx]:
+                continue
+            o = idx * 4
+            dist = ((raw_fc[o] - br) ** 2 + (raw_fc[o + 1] - bg_g) ** 2 + (raw_fc[o + 2] - bb) ** 2) ** 0.5
+            eh_borda = x == 0 or x == w - 1 or y == 0 or y == h - 1 or not (
+                fast_fg[idx - 1] and fast_fg[idx + 1] and fast_fg[idx - w] and fast_fg[idx + w]
+            )
+            if dist < 22.0 or (eh_borda and dist < lim_borda):
+                continue
+            raw_rec[o : o + 3] = raw_orig[o : o + 3]
+            raw_rec[o + 3] = 255
+            alterado = True
+    return Image.frombytes("RGBA", (w, h), bytes(raw_rec)) if alterado else rec
+
+
+def _aplicar_guarda_bbox_rembg(
+    recorte: Image.Image,
+    metodo: str,
+    modelo_usado: str,
+    rgba: Image.Image,
+    bg_rgb: tuple[float, float, float],
+    rembg_mod: Any,
+    rembg_avisos: list[str],
+    *,
+    fast_cut: Image.Image | None,
+    fast_studio_fallback_rembg: bool,
+    fast_qual: dict[str, Any] | None,
+) -> tuple[Image.Image, str, bool]:
+    """Garante retencao >=70% da bbox de referencia contra amputacao (ex.: laminas metalicas)."""
+    if fast_studio_fallback_rembg and fast_qual is not None and fast_qual.get("bottom_shadow_detected"):
+        return recorte, metodo, False
+    ref_cut = fast_cut if fast_cut is not None else _recorte_rapido_estudio(rgba, bg_rgb)
+    if ref_cut is None:
+        return recorte, metodo, False
+    ref_qual = fast_qual if (fast_qual is not None and fast_cut is not None) else _avaliar_qualidade_fast_studio(ref_cut, bg_rgb)
+    if ref_qual.get("bottom_shadow_detected"):
+        return recorte, metodo, False
+    w_ref, h_ref = _bbox_fg_dim(ref_cut, 160)
+    if w_ref < 16 or h_ref < 16:
+        return recorte, metodo, False
+
+    w_out, h_out = _bbox_fg_dim(recorte, 160)
+    if h_out >= 0.70 * h_ref and w_out >= 0.70 * w_ref:
+        return recorte, metodo, False
+
+    msg_bg = f"bbox_guard ativado ({modelo_usado} {w_out}x{h_out} vs ref {w_ref}x{h_ref})"
+    rembg_avisos.append(msg_bg)
+    print(f"[pose_guard] aviso {msg_bg}", file=sys.stderr)
+
+    cand_bi = _modelo_birefnet_recuperacao(modelo_usado)
+    if cand_bi is not None:
+        gc.collect()
+        sessao_bi = None
+        try:
+            sessao_bi = criar_sessao_rembg_otimizada(rembg_mod, cand_bi, cpu_only=True, intra_threads=2)
+            rec_bi = rembg_mod.remove(rgba, session=sessao_bi).convert("RGBA")
+            w_bi, h_bi = _bbox_fg_dim(rec_bi, 160)
+            if w_bi > 0 and h_bi > 0 and _retencao_bbox(w_bi, h_bi, w_ref, h_ref) > _retencao_bbox(w_out, h_out, w_ref, h_ref):
+                recorte, metodo = rec_bi, f"rembg:{cand_bi}"
+                w_out, h_out = w_bi, h_bi
+        except (OSError, RuntimeError, LookupError, ValueError, AttributeError, MemoryError) as exc_bi:
+            msg_bi = f"bbox_guard retry '{cand_bi}' falhou ({type(exc_bi).__name__}: {exc_bi})"
+            rembg_avisos.append(msg_bi)
+            print(f"[pose_guard] aviso {msg_bi}", file=sys.stderr)
+        finally:
+            del sessao_bi
+            gc.collect()
+
+    if h_out < 0.70 * h_ref or w_out < 0.70 * w_ref:
+        qual_antes = _avaliar_qualidade_fast_studio(recorte, bg_rgb)
+        mesclada = _mesclar_alfa_fast_cut_limpo(recorte, ref_cut, rgba, bg_rgb)
+        qual_depois = _avaliar_qualidade_fast_studio(mesclada, bg_rgb)
+        if not qual_antes.get("bottom_shadow_detected") and qual_depois.get("bottom_shadow_detected"):
+            msg_rej = "bbox_guard rejeitou mescla com sombra de piso"
+            rembg_avisos.append(msg_rej)
+            print(f"[pose_guard] aviso {msg_rej}", file=sys.stderr)
+        else:
+            recorte = mesclada
+            msg_merge = "bbox_guard mesclou alfa fast_cut limpo"
+            rembg_avisos.append(msg_merge)
+            print(f"[pose_guard] aviso {msg_merge}", file=sys.stderr)
+
+    return recorte, metodo, True
 
 
 def _remover_ilhas_ruido(recorte: Image.Image) -> Image.Image:
@@ -370,7 +482,8 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
     era_opaca = rgba.getchannel("A").getextrema()[0] >= 250
     metodo, recorte, usou_rembg = "alpha", rgba, False
     rembg_avisos: list[str] = []
-    fast_studio_fallback_rembg, fast_qual = False, None
+    fast_studio_fallback_rembg, fast_qual, fast_cut = False, None, None
+    bbox_guard_ativado = False
 
     if era_opaca:
         usou_fast = False
@@ -390,6 +503,7 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
                 import rembg
 
                 rembg_modelo = "u2net" if fast_studio_fallback_rembg else modelo_rembg_padrao_cpu()
+                sessao = None
                 try:
                     sessao = criar_sessao_rembg_otimizada(rembg, rembg_modelo)
                     metodo = f"rembg:{rembg_modelo}"
@@ -401,8 +515,24 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
                     print(f"[pose_guard] aviso {msg_u2}", file=sys.stderr)
                     sessao = criar_sessao_rembg_otimizada(rembg, "u2net")
                     metodo = "rembg:u2net"
-                recorte = rembg.remove(rgba, session=sessao).convert("RGBA")
+                try:
+                    recorte = rembg.remove(rgba, session=sessao).convert("RGBA")
+                finally:
+                    del sessao
                 usou_rembg = True
+                modelo_usado = metodo.split(":", 1)[1] if ":" in metodo else rembg_modelo
+                recorte, metodo, bbox_guard_ativado = _aplicar_guarda_bbox_rembg(
+                    recorte,
+                    metodo,
+                    modelo_usado,
+                    rgba,
+                    bg_rgb,
+                    rembg,
+                    rembg_avisos,
+                    fast_cut=fast_cut,
+                    fast_studio_fallback_rembg=fast_studio_fallback_rembg,
+                    fast_qual=fast_qual,
+                )
             except (ImportError, OSError, RuntimeError, LookupError, ValueError, AttributeError) as exc:
                 usou_rembg = False
                 msg_local = f"rembg indisponivel ({type(exc).__name__}: {exc}); fallback recorte local"
@@ -426,6 +556,9 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
                     recorte, metodo = Image.frombytes("RGBA", (w, h), bytes(raw)), m_sub
 
     recorte = _remover_ilhas_ruido(recorte)
+    bolsos_removidos = 0
+    if era_opaca and usou_rembg:
+        recorte, bolsos_removidos = limpar_bolsos_fundo_borda(recorte, rgba, bg_rgb)
     recorte, buracos_1 = _preencher_micro_buracos_internos(recorte, rgba)
     recorte = limpar_halo_e_sangrar_rgb(recorte, bg_rgb, usou_rembg=usou_rembg, alpha_corte=160, bleed_px=6)
     recorte, buracos_2 = _preencher_micro_buracos_internos(recorte, rgba)
@@ -451,6 +584,8 @@ def decompor_silhueta_arma(imagem_path: str | Path, saida_png: str | Path) -> di
         "border_bright_frac": float(qual_final["border_bright_frac"]),
         "bottom_shadow_detected": bool(qual_final["bottom_shadow_detected"]),
         "fast_studio_fallback_rembg": fast_studio_fallback_rembg,
+        "bbox_guard_ativado": bbox_guard_ativado,
+        "bolsos_fundo_removidos": bolsos_removidos,
         "internal_holes_filled": buracos_1 + buracos_2,
         **({"avisos": rembg_avisos} if rembg_avisos else {}),
     }

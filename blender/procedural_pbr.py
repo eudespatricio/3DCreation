@@ -1,4 +1,4 @@
-"""Biblioteca de 10 materiais PBR procedurais 3D Object-Space/Triplanar no Cycles (Blender 4.2+).
+"""Biblioteca de 10 materiais PBR procedurais 3D Object-Space/Triplanar no Cycles (Blender 5.2+).
 
 Gera grafos de nodos 100% 3D (sem costuras de UV na origem) usando multi-oitavas de
 ``ShaderNodeTexNoise``, ``ShaderNodeTexVoronoi``, ``ShaderNodeNewGeometry`` (``Pointiness``/``Normal``),

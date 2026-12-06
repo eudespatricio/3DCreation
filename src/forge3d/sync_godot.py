@@ -110,11 +110,19 @@ def _extrair_entrada_gd(rec: dict, res_prefix: str, manifest_rel: str | None = N
             or nome_arq == "emissive.png"
             or nome_arq.endswith("_emissive.png")
         )
+        eh_sss = (
+            papel == "sss"
+            or nome_arq == "sss.png"
+            or nome_arq.endswith("_sss.png")
+        )
         if papel == "mesh" and not mesh_rel:
             mesh_rel = caminho
         elif eh_emissive:
             if "emissive" not in textures:
                 textures["emissive"] = _prefixar_caminho_gd(caminho, res_prefix)
+        elif eh_sss:
+            if "sss" not in textures:
+                textures["sss"] = _prefixar_caminho_gd(caminho, res_prefix)
         elif papel == "textura" and "baseColor" not in textures:
             textures["baseColor"] = _prefixar_caminho_gd(caminho, res_prefix)
         elif papel == "normal" and "normal" not in textures:

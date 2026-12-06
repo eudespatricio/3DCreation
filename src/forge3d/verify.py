@@ -271,6 +271,19 @@ def verificar(destino: Path, only: str | None = None) -> dict:
         )
         medido_g3 = (gates_antigos.get("G3") or {}).get("medido") or {}
         medido_g5 = (gates_antigos.get("G5") or {}).get("medido") or {}
+        eh_peca_anexo_skinned = (
+            isinstance(anexo_man, dict)
+            and bool(anexo_man.get("skinned"))
+            and anexo_man.get("parte") != "corpo"
+            and tipo_inferido
+            not in (
+                "personagem_humanoide",
+                "criatura",
+                "criatura_quadrupede",
+                "criatura_alada",
+                "montaria",
+            )
+        )
         item = {
             "id": man["asset_id"],
             "altura_metros": medido_g2.get("esperado_m"),
@@ -278,7 +291,7 @@ def verificar(destino: Path, only: str | None = None) -> dict:
             "animacoes_base": [a.get("nome") for a in man.get("animacoes") or []],
             "pivot": medido_g2.get("pivo_regra"),
             "limite_triangulos": medido_g9.get("limite"),
-            "auto_rig": bool(man.get("rig")),
+            "auto_rig": bool(man.get("rig")) and not eh_peca_anexo_skinned,
             "esqueleto": esq_man,
             "colisao": (man.get("colisao") or {}).get("tipo", "none"),
             "escala_preservada": bool(medido_g2.get("escala_preservada")),

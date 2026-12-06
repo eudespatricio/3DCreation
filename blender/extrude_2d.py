@@ -1,6 +1,6 @@
 """Extrusao 2D limpa de silhuetas PNG (armas e capas) em ``bpy``/``bmesh`` puro.
 
-Roda dentro do Python embutido do Blender 4.2+ usando apenas ``bpy``, ``bmesh``, ``mathutils``
+Roda dentro do Python embutido do Blender 5.2+ usando apenas ``bpy``, ``bmesh``, ``mathutils``
 e a biblioteca padrao (sem Pillow nem numpy, invariante I9).
 """
 
@@ -653,6 +653,55 @@ def _ciclos_borda_bmesh(bm: bmesh.types.BMesh) -> list[list[bmesh.types.BMVert]]
     return ciclos
 
 
+def _area_assinada_xz(a, b, c) -> float:
+    return 0.5 * ((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x))
+
+
+def _corrigir_tris_colineares_2d(bm_2d: bmesh.types.BMesh, area_min: float = 1e-9) -> None:
+    """Elimina triangulos colineares de area ~0 girando apenas sua maior aresta interna.
+
+    Girar apenas a maior aresta de um triangulo colinear (A-B-C -> A-B-D + B-C-D) particiona
+    o triangulo adjacente sem dobra/sobreposicao UV; rodar antes e depois de subdivide_edges
+    evita que ``dissolve_degenerate`` no Blender 5.2+ deixe buracos abertos sem UV.
+    """
+    for _ in range(32):
+        zeros = [
+            f
+            for f in bm_2d.faces
+            if f.is_valid and len(f.verts) == 3 and f.calc_area() < area_min
+        ]
+        if not zeros:
+            break
+        alterou = False
+        for f in zeros:
+            if not f.is_valid or len(f.verts) != 3 or f.calc_area() >= area_min:
+                continue
+            e_long = max(f.edges, key=lambda e: e.calc_length())
+            if len(e_long.link_faces) != 2:
+                continue
+            outro = e_long.link_faces[0] if e_long.link_faces[1] == f else e_long.link_faces[1]
+            if len(outro.verts) != 3 or outro.calc_area() < area_min:
+                continue
+            v_f = next((v for v in f.verts if v not in e_long.verts), None)
+            v_o = next((v for v in outro.verts if v not in e_long.verts), None)
+            if (
+                v_f is None
+                or v_o is None
+                or v_f == v_o
+                or bm_2d.edges.get((v_f, v_o)) is not None
+            ):
+                continue
+            e0, e1 = e_long.verts[0], e_long.verts[1]
+            a1 = _area_assinada_xz(e0.co, v_f.co, v_o.co)
+            a2 = _area_assinada_xz(v_f.co, e1.co, v_o.co)
+            if abs(a1) < area_min or abs(a2) < area_min or (a1 * a2) <= 0.0:
+                continue
+            bmesh.ops.rotate_edges(bm_2d, edges=[e_long], use_ccw=False)
+            alterou = True
+        if not alterou:
+            break
+
+
 def _construir_malha_solida(
     poly: list[tuple[float, float]],
     modo: str,
@@ -695,6 +744,8 @@ def _construir_malha_solida(
                 bm_2d, faces=[face_2d], quad_method="BEAUTY", ngon_method="CLIP"
             )
 
+        _corrigir_tris_colineares_2d(bm_2d)
+
         # Subdivide arestas internas (e de borda na capa) para espinha/curvatura suave
         if modo == "capa":
             arestas_sub = list(bm_2d.edges)
@@ -714,6 +765,8 @@ def _construir_malha_solida(
             bmesh.ops.triangulate(
                 bm_2d, faces=n_gons, quad_method="BEAUTY", ngon_method="BEAUTY"
             )
+        _corrigir_tris_colineares_2d(bm_2d)
+        bmesh.ops.recalc_face_normals(bm_2d, faces=list(bm_2d.faces))
 
         bm_2d.verts.ensure_lookup_table()
         bm_2d.faces.ensure_lookup_table()

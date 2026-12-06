@@ -1,4 +1,4 @@
-"""Soldagem organica por voxel (``REMESH VOXEL``) e ``CORRECTIVE_SMOOTH`` no Blender 4.2+.
+"""Soldagem organica por voxel (``REMESH VOXEL``) e ``CORRECTIVE_SMOOTH`` no Blender 5.2+.
 
 Funde primitivas/capsulas organicas disjuntas (ex.: corpo + cabeca + membros de criatura/montaria)
 em uma unica malha continua watertight antes do auto-rig e do bake PBR, preservando atributos de

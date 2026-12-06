@@ -26,9 +26,10 @@ _SUFIXOS_PNG_LINEAR = (
     "_metalness.png",
     "_metallic.png",
     "_ao.png",
+    "_sss.png",
 )
 _NOMES_PNG_LINEAR = frozenset(
-    {"orm.png", "roughness.png", "metalness.png", "metallic.png", "ao.png"}
+    {"orm.png", "roughness.png", "metalness.png", "metallic.png", "ao.png", "sss.png"}
 )
 
 _BONE_MAP_HUMANOID_V1: dict[str, str] = {

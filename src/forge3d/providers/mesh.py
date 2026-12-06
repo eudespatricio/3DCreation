@@ -16,14 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import locks, paths
-from . import concept_views_origem as _views_origem
-from . import mesh_armor_proc as _armor_proc
-from . import mesh_diag as _diag
-from . import mesh_i23d as _i23d
-from . import mesh_pose_concept as _pose_concept
-from . import mesh_subrotas as _sub
-from . import mesh_templates as _tmpl
-from . import mesh_trellis as _trellis
+from . import (
+    concept_views_origem as _views_origem, mesh_armor_proc as _armor_proc, mesh_diag as _diag,
+    mesh_i23d as _i23d, mesh_pose_concept as _pose_concept, mesh_subrotas as _sub,
+    mesh_templates as _tmpl, mesh_trellis as _trellis,
+)
 from .base import RawAsset
 
 VERSAO = _diag.VERSAO
@@ -143,10 +140,7 @@ class MeshProvider:
         if modelo not in LICENCAS:
             from ..errors import erro_licenca
 
-            raise erro_licenca(
-                f"FORGE3D_MODELO_MESH='{modelo}' fora da allowlist comercial. Permitidos: {', '.join(sorted(LICENCAS))}",
-                modelo=modelo,
-            )
+            raise erro_licenca(f"FORGE3D_MODELO_MESH='{modelo}' fora da allowlist comercial. Permitidos: {', '.join(sorted(LICENCAS))}", modelo=modelo)
         return dict(LICENCAS[modelo])
 
     @property
@@ -211,10 +205,7 @@ class MeshProvider:
                 return False, f"P3: VRAM livre {livre} MiB < {vram_min} MiB exigidos"
 
         if pesos_triposr() is None:
-            return False, (
-                f"P3: pesos do TripoSR ausentes em {_cache_hf() / 'models--stabilityai--TripoSR'} e em {dir_modelos()} "
-                "(GAP-040: o preflight respeita FORGE3D_MODELOS)"
-            )
+            return False, f"P3: pesos do TripoSR ausentes em {_cache_hf() / 'models--stabilityai--TripoSR'} e em {dir_modelos()} (GAP-040: o preflight respeita FORGE3D_MODELOS)"
         return True, f"pronto (TripoSR, torch {diagnostico.get('torch', '?')}, venv {dir_venv().name})"
 
     def preflight(self) -> tuple[bool, str]:
@@ -235,13 +226,26 @@ class MeshProvider:
             return False, f"P3: modelo '{modelo}' reconhecido na licença, mas sem provider implementado"
         return self.preflight_triposr()
 
-    def _eh_trellis_vistas4_single_view(self, item: dict) -> bool:
-        if modelo_escolhido() != "trellis" or isinstance(item.get("vistas"), bool) or item.get("vistas") not in (4, "4"):
-            return False
+    def _eh_rota_trellis_i23d(self, item: dict) -> bool:
         sub = _resolver_subrota(item, self._rota_explicita)
         if sub in ("template", "procedural", "extrude_2d"):
             return False
         return not (sub is None and (_usar_makehuman_cabelo(item) or _usar_modular_armor(item) or _usar_template_criatura(item) or _usar_template_humanoide(item) or _usar_extrude_2d(item)))
+
+    def _eh_trellis_vistas4_single_view(self, item: dict) -> bool:
+        return modelo_escolhido() == "trellis" and not isinstance(item.get("vistas"), bool) and item.get("vistas") in (4, "4") and self._eh_rota_trellis_i23d(item)
+
+    def _deve_anexar_back_humanoide_trellis(self, item: dict, env: dict[str, str]) -> bool:
+        if not (
+            modelo_escolhido() == "trellis" and str(item.get("tipo") or "").strip().lower() == "personagem_humanoide"
+            and item.get("vistas") is None and not _i23d._item_eh_3_4(item, None)
+            and self._eh_rota_trellis_i23d(item)
+        ):
+            return False
+        try:
+            return _trellis.multiview_back_trellis2(env) != "off"
+        except ValueError as exc:
+            raise _trellis.erro_provider_run(f"parametro invalido para TRELLIS.2 local: {exc}", id=item.get("id"), modelo="trellis") from exc
 
     def _preflight_modo(self, modo: str, item: dict) -> tuple[bool, str]:
         if modo in ("cabelo", "armor", "criatura", "humanoide", "extrude"):
@@ -344,6 +348,8 @@ class MeshProvider:
                 meta = _views_origem.gerar_vistas_de_origem(item, origem_png, destino, env)
                 front_png = destino / "concept_front.png"
                 return (front_png if front_png.is_file() else origem_png), meta
+            if self._deve_anexar_back_humanoide_trellis(item, env):
+                return origem_png, _views_origem.anexar_vista_back_trellis(item, origem_png, None, destino, env)
             return origem_png, None
         ctx_c = gpu_lock_factory() if (gpu_lock_factory is not None and _conceito_usa_gpu_local(item)) else contextlib.nullcontext()
         if eh_tr_v4:
@@ -351,7 +357,10 @@ class MeshProvider:
                 png_c, meta_c = self._gerar_concept_com_retry({**item, "vistas": 1}, destino, env)
             return png_c, _views_origem.anexar_vista_back_trellis(item, png_c, meta_c, destino, env)
         with ctx_c:
-            return self._gerar_concept_com_retry(item, destino, env)
+            png_c, meta_c = self._gerar_concept_com_retry(item, destino, env)
+        if self._deve_anexar_back_humanoide_trellis(item, env):
+            meta_c = _views_origem.anexar_vista_back_trellis(item, png_c, meta_c, destino, env)
+        return png_c, meta_c
 
     def _chamar_resolver_entrada(
         self, item: dict, destino: Path, env: dict[str, str], gpu_lock_factory: Callable[[], Any] | None = None,
@@ -371,11 +380,7 @@ class MeshProvider:
         else:
             dados = step_fn(item, destino, imagem, concept_meta, env, t0, self._executar_pose_guard, self._executar_delight)
         res = dados["resultado"]
-        modelo_lic, modelo_hf_meta = (
-            ("trellis", str(res.get("modelo") or _trellis.MODELO_TRELLIS_PADRAO))
-            if res.get("provedor") == "trellis2_local"
-            else (modelo_escolhido(), MODELO_HF)
-        )
+        modelo_lic, modelo_hf_meta = ("trellis", str(res.get("modelo") or _trellis.MODELO_TRELLIS_PADRAO)) if res.get("provedor") == "trellis2_local" else (modelo_escolhido(), MODELO_HF)
         return RawAsset(
             dir=destino, schema=str(dados["schema"]), determinism=self.determinism, arquivos=dados["arquivos"],
             meta={

@@ -1,4 +1,4 @@
-"""Geometria anatomica procedural de criatura/montaria alada para o Blender 4.2+ (camada L0)."""
+"""Geometria anatomica procedural de criatura/montaria alada para o Blender 5.2+ (camada L0)."""
 
 from __future__ import annotations
 

@@ -382,10 +382,16 @@ def _suavizar_costura_axila(
     anel1 = set(costura) | {
         vj for vi in costura for vj, _ in adj[vi] if vj in dom and dom[vj] in elegiveis
     }
-    anel = anel1 | {
+    anel2 = anel1 | {
         vj for vi in anel1 for vj, _ in adj[vi] if vj in dom and dom[vj] in elegiveis
     }
-    for _ in range(4):
+    # 3o anel + 6 passos apenas na axila Godot (UpperArm.L/R <-> Chest); R15 preserva 2 aneis/4 passos para nao vazar no lombar.
+    anel = (
+        anel2 | {vj for vi in anel2 for vj, _ in adj[vi] if vj in dom and dom[vj] in elegiveis}
+        if lados_axila
+        else anel2
+    )
+    for _ in range(6 if lados_axila else 4):
         novos: dict[int, list[tuple[str, float]]] = {}
         for vi in anel:
             ws_i = pesos_por_vertice.get(vi)

@@ -163,11 +163,23 @@ for nome, pai, h, t in (
         eb.parent = arm.edit_bones[pai]
 bpy.ops.object.mode_set(mode="OBJECT")
 
+def _iter_action_fcurves(acao):
+    if hasattr(acao, "fcurves"):
+        return list(acao.fcurves)
+    from bpy_extras import anim_utils
+    fcs = []
+    for slot in getattr(acao, "slots", ()):
+        cb = anim_utils.action_get_channelbag_for_slot(acao, slot)
+        if cb is not None:
+            fcs.extend(cb.fcurves)
+    return fcs
+
+
 geradas = autorig.aplicar_animacoes_multi(rig, clipes_json)
 linear_count = 0
 bezier_auto = 0
 for acao in bpy.data.actions:
-    for fc in acao.fcurves:
+    for fc in _iter_action_fcurves(acao):
         for kp in fc.keyframe_points:
             if kp.interpolation == "LINEAR":
                 linear_count += 1
@@ -177,6 +189,8 @@ for acao in bpy.data.actions:
 # Testa composicao multi-eixo em LeftUpperArm no frame 1
 acao_comp = bpy.data.actions["comp_test"]
 rig.animation_data.action = acao_comp
+if hasattr(rig.animation_data, "action_slot") and getattr(acao_comp, "slots", None):
+    rig.animation_data.action_slot = acao_comp.slots[0]
 bpy.context.scene.frame_set(1)
 q_obs = rig.pose.bones["LeftUpperArm"].rotation_quaternion.copy()
 q_exp = (Quaternion((0, 0, 1), math.radians(15.0)) @ Quaternion((1, 0, 0), math.radians(30.0))).normalized()

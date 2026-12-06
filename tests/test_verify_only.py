@@ -86,7 +86,7 @@ def test_doctor_expoe_blender_e_modelos_aptos():
     """I7/I9 leem essas duas chaves no topo do JSON."""
     resultado = doctor.checar()
     assert "blender" in resultado
-    assert resultado["blender"] is None or resultado["blender"].startswith("4.2")
+    assert resultado["blender"] is None or resultado["blender"].startswith("5.2")
     assert resultado["modelos_aptos"], "allowlist comercial vazia"
     assert any("TripoSR" in modelo for modelo in resultado["modelos_aptos"])
     assert all("hunyuan" not in modelo.lower() for modelo in resultado["modelos_aptos"])
@@ -493,3 +493,125 @@ def test_verify_parte_accessor_invalido_reprova_sem_crash(tmp_path: Path) -> Non
         assert rel["ok"] is False
         assert not any(e.get("erro") == "schema" for e in rel["erros"]), rel["erros"]
         assert any("Head.glb" in str(e) and "ilegivel" in str(e) for e in rel["erros"]), rel["erros"]
+
+
+def test_verify_aceita_anexo_skinned_com_subconjunto_ossos_e_rejeita_humanoide_incompleto(
+    tmp_path: Path,
+) -> None:
+    """Anexo skinned (ex.: capa) com subconjunto podado de ossos passa G6; humanoide com os mesmos 5 ossos falha."""
+    import struct
+    from PIL import Image
+    from forge3d import profiles, qc
+    from forge3d.canonical import sha256_arquivo
+    from tests.test_seguranca_e_qc import _editar_gltf_glb
+    from tests.test_spec_v6_g11 import _cubo_fechado_glb
+
+    ossos_capa = ("Root", "Hips", "Spine", "Chest", "Cape")
+
+    def _add_capa_skin(g: dict, b: bytearray) -> None:
+        n_v = g["accessors"][0]["count"]
+        while len(b) % 4:
+            b.append(0)
+        off_j = len(b)
+        b.extend(b"".join(struct.pack("<4H", vi % len(ossos_capa), 0, 0, 0) for vi in range(n_v)))
+        off_w = len(b)
+        b.extend(struct.pack("<4f", 1.0, 0.0, 0.0, 0.0) * n_v)
+        bv_j, bv_w = len(g["bufferViews"]), len(g["bufferViews"]) + 1
+        g["bufferViews"].append({"buffer": 0, "byteOffset": off_j, "byteLength": n_v * 8})
+        g["bufferViews"].append({"buffer": 0, "byteOffset": off_w, "byteLength": n_v * 16})
+        acc_j, acc_w = len(g["accessors"]), len(g["accessors"]) + 1
+        g["accessors"].append({"bufferView": bv_j, "componentType": 5123, "count": n_v, "type": "VEC4"})
+        g["accessors"].append({"bufferView": bv_w, "componentType": 5126, "count": n_v, "type": "VEC4"})
+        g["meshes"][0]["primitives"][0]["attributes"].update({"JOINTS_0": acc_j, "WEIGHTS_0": acc_w})
+        base_node = len(g["nodes"])
+        for n in ossos_capa:
+            g["nodes"].append({"name": n})
+        g["nodes"][0]["skin"] = 0
+        g["skins"] = [{"joints": list(range(base_node, base_node + len(ossos_capa)))}]
+        g["buffers"][0]["byteLength"] = len(b)
+
+    dest = tmp_path / "anexo_skinned"
+    dest.mkdir()
+    glb_path = dest / "capa.glb"
+    glb_path.write_bytes(_editar_gltf_glb(_cubo_fechado_glb(1.0), _add_capa_skin))
+    arqs = [
+        {
+            "caminho": "capa.glb",
+            "papel": "mesh",
+            "nivel": 0,
+            "triangulos": 12,
+            "sha256": sha256_arquivo(glb_path),
+            "bytes": glb_path.stat().st_size,
+        }
+    ]
+    for suf, papel, cor in (
+        ("baseColor", "textura", (80, 90, 100)),
+        ("normal", "normal", (128, 128, 255)),
+        ("orm", "orm", (255, 165, 0)),
+    ):
+        tp = dest / f"capa_{suf}.png"
+        Image.new("RGB", (64, 64), cor).save(tp, format="PNG")
+        arqs.append({"caminho": tp.name, "papel": papel, "sha256": sha256_arquivo(tp), "bytes": tp.stat().st_size})
+
+    perfil = profiles.carregar("godot4-aa")
+    anexo_cfg = {"parte": "capa", "osso": "Chest", "attachment_roblox": "BodyBackAttachment", "skinned": True}
+    item = {
+        "id": "prop.capa.01",
+        "tipo": "prop_estatico",
+        "rota": "blocky",
+        "altura_metros": 1.0,
+        "pivot": "base",
+        "limite_triangulos": 1000,
+        "auto_rig": False,
+        "colisao": "none",
+        "material": "opaque",
+        "tags": ["teste"],
+        "anexo": anexo_cfg,
+    }
+    res = {
+        "determinism": "D1",
+        "licenca": {"modelo": "MIT", "uso_comercial": True, "notice": "MIT"},
+        "medidas": {
+            "nao_manifold": 0,
+            "degeneradas": 0,
+            "partes_colisao": 0,
+            "ossos": 5,
+            "esqueleto": "godot-humanoid-aa@1",
+        },
+        "arquivos": arqs,
+        "orientacao_export": {"frente_gltf": "-Z", "cima_gltf": "+Y", "direita_gltf": "+X", "det_matriz": 1},
+    }
+    rel_qc = qc.verificar(item, perfil, dest, res, escala_saida=1.0)
+    assert rel_qc["aprovado"] is True, rel_qc["gates"]
+    man = publish.montar_manifesto(
+        item={**item, "parte": "capa", "skinned": True, "seed": 1},
+        spec_doc={"projeto": "demo", "perfil": "godot4-aa", "_arquivo": "lote.yaml"},
+        spec_hash="sha256:" + "a" * 64,
+        perfil_nome="godot4-aa",
+        perfil=perfil,
+        provider={"nome": "blocky", "versao": "0.1.0", "determinism": "D1"},
+        resultado=res,
+        relatorio_qc=rel_qc,
+        licenca=res["licenca"],
+        run_id="r-capa",
+    )
+    assert man["tipo"] == "prop_estatico"
+    assert man["rig"] == {"esqueleto": "godot-humanoid-aa@1", "ossos": 5}
+    man_path = dest / "prop.capa.01.manifest.json"
+    man_path.write_text(json.dumps(man), encoding="utf-8")
+
+    rel_ok = publish.verificar(dest)
+    assert rel_ok["ok"] is True, rel_ok["erros"]
+    assert rel_ok["itens"][0]["qc_reexecutado"] is True
+
+    # Mutacao negativa: mesmo GLB de 5 ossos declarado como personagem_humanoide (corpo) deve falhar G6
+    man_bad = json.loads(json.dumps(man))
+    man_bad["tipo"] = "personagem_humanoide"
+    man_bad["anexo"] = {"parte": "corpo", "osso": "Root", "attachment_roblox": "HumanoidRootPart", "skinned": True}
+    man_path.write_text(json.dumps(man_bad), encoding="utf-8")
+    rel_bad = publish.verificar(dest)
+    assert rel_bad["ok"] is False
+    g6_bad = next(e["gates"] for e in rel_bad["erros"] if "gates" in e)
+    g6_entry = next(g for g in g6_bad if g["id"] == "G6")
+    assert g6_entry["status"] == "falhou"
+    assert len(g6_entry["medido"]["faltando_no_mapa"]) > 0

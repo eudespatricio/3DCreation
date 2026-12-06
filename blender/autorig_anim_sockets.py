@@ -20,6 +20,7 @@ if __package__:
     )
     from .autorig_pose_natural import (
         _CLIPES_NO_CHAO,
+        aducao_base_marcha,
         altura_rig_e_chao,
         aplicar_ground_clamp_fk,
         calcular_aducao_perna_rig,
@@ -40,6 +41,7 @@ else:
     )
     from autorig_pose_natural import (
         _CLIPES_NO_CHAO,
+        aducao_base_marcha,
         altura_rig_e_chao,
         aplicar_ground_clamp_fk,
         calcular_aducao_perna_rig,
@@ -58,6 +60,53 @@ def extrair_ancoras(rig_obj) -> dict[str, list[float]]:
         p = mw @ bone.head_local
         ancoras[bone.name] = [round(float(p.x), 5), round(float(p.z), 5), round(float(-p.y), 5)]
     return ancoras
+
+
+def _delta_ombro_humanoide(
+    nome_socket: str, osso, mesh_obj, verts_mesh: list[Vector], s_rig: float
+) -> Vector:
+    """Ancora socket Shoulder.L/R sobre a curva do deltoide."""
+    delta_bl = (osso.tail_local - osso.head_local) * 0.68 + Vector((0.0, 0.0, 0.030 * s_rig))
+    anchor_bl = osso.head_local + delta_bl
+    if anchor_bl.z < osso.head_local.z + 0.02 * s_rig:
+        delta_bl.z += (osso.head_local.z + 0.02 * s_rig) - anchor_bl.z
+        anchor_bl = osso.head_local + delta_bl
+    if not verts_mesh:
+        return delta_bl
+
+    lado = "L" if nome_socket == "Shoulder.L" else "R"
+    deltoid_verts: list[Vector] = []
+    if mesh_obj is not None and getattr(mesh_obj, "vertex_groups", None):
+        vg_ids = {
+            vg.index
+            for vg in mesh_obj.vertex_groups
+            if vg.name in (nome_socket, f"UpperArm.{lado}", osso.name)
+        }
+        if vg_ids:
+            for v in mesh_obj.data.vertices:
+                if (
+                    abs(v.co.x - anchor_bl.x) <= 0.10 * s_rig
+                    and abs(v.co.y - anchor_bl.y) <= 0.12 * s_rig
+                    and osso.tail_local.z - 0.10 * s_rig <= v.co.z <= osso.tail_local.z + 0.16 * s_rig
+                    and any(g.group in vg_ids and g.weight > 0.15 for g in v.groups)
+                ):
+                    deltoid_verts.append(v.co)
+    if not deltoid_verts:
+        deltoid_verts = [
+            v
+            for v in verts_mesh
+            if abs(v.x - anchor_bl.x) <= 0.08 * s_rig
+            and abs(v.y - anchor_bl.y) <= 0.10 * s_rig
+            and osso.tail_local.z - 0.08 * s_rig <= v.z <= osso.tail_local.z + 0.14 * s_rig
+        ]
+    if deltoid_verts:
+        max_z_sh = max(v.z for v in deltoid_verts)
+        target_z = min(
+            osso.tail_local.z + 0.12 * s_rig,
+            max(osso.tail_local.z + 0.035 * s_rig, max_z_sh - 0.032 * s_rig),
+        )
+        delta_bl.z += target_z - anchor_bl.z
+    return delta_bl
 
 
 def extrair_sockets(
@@ -82,8 +131,13 @@ def extrair_sockets(
             chave = _SOCKETS_ALIASES_PARTE.get(str(s), str(s))
             if chave in _SOCKETS_MAPA and chave not in ordem:
                 ordem.append(chave)
+        if "Back" in ordem and not e_criatura and "Cape" in ossos and "Cape" not in ordem:
+            ordem.insert(ordem.index("Back") + 1, "Cape")
     else:
-        ordem = ["Hand.R", "Hand.L", "Back", "Head", "Shoulder.L", "Shoulder.R"]
+        ordem = ["Hand.R", "Hand.L", "Back"]
+        if not e_criatura and "Cape" in ossos:
+            ordem.append("Cape")
+        ordem.extend(["Head", "Shoulder.L", "Shoulder.R"])
         if e_criatura or "MountSeat" in ossos:
             ordem.append("MountSeat")
 
@@ -119,7 +173,7 @@ def extrair_sockets(
                     0.20 * vetor_mao.length,
                     -0.014 * escala_mao,
                 ]
-            elif nome_socket == "Back":
+            elif nome_socket in ("Back", "Cape"):
                 pos_out = [0.0, 0.0, 0.02 * s_rig]
             else:
                 pos_out = [0.0, 0.0, 0.0]
@@ -180,6 +234,35 @@ def extrair_sockets(
                     delta_bl = (osso.tail_local - osso.head_local) * 0.5 + Vector((0.0, dorsal_y, 0.0))
             else:
                 delta_bl = (osso.tail_local - osso.head_local) * 0.5 + Vector((0.0, dorsal_y, 0.0))
+        elif nome_socket == "Cape" and not e_criatura:
+            base_delta = (
+                Vector((0.0, 0.0, 0.0))
+                if osso.name == "Cape"
+                else (osso.tail_local - osso.head_local) * 0.85
+            )
+            collar_pt = osso.head_local + base_delta
+            head_y = float(collar_pt.y)
+            collar_z = float(collar_pt.z)
+            dorsal_y = -0.025 * s_rig if osso.name == "Cape" else -0.14 * s_rig
+            if verts_mesh:
+                faixa_collar = [
+                    v
+                    for v in verts_mesh
+                    if abs(v.z - collar_z) <= 0.08 * s_rig and abs(v.x) <= 0.16 * s_rig
+                ]
+                if faixa_collar:
+                    min_y_collar = min(v.y for v in faixa_collar)
+                    dorsal_y = min(-0.025 * s_rig, min_y_collar - head_y - 0.015 * s_rig)
+            delta_bl = base_delta + Vector((0.0, dorsal_y, 0.0))
+        elif nome_socket == "Head" and not e_criatura:
+            delta_bl = (osso.tail_local - osso.head_local) * 0.65
+        elif nome_socket in ("Shoulder.L", "Shoulder.R") and not e_criatura:
+            delta_bl = _delta_ombro_humanoide(nome_socket, osso, mesh_obj, verts_mesh, s_rig)
+            ang_y = math.radians(90.0 if nome_socket == "Shoulder.L" else -90.0)
+            r_socket = (r_socket @ Matrix.Rotation(ang_y, 3, "Y")).normalized()
+            quat = r_socket.to_quaternion().normalized()
+            if quat.w < 0.0:
+                quat = -quat
 
         pos_local_bl = m_bone_3x3.inverted() @ delta_bl
         saida.append(
@@ -281,6 +364,24 @@ def _aplicar_caimento_bracos_chave(
     return tratados
 
 
+def _iter_action_fcurves(acao, anim_data=None) -> list:
+    """Retorna lista de F-Curves compativel com Blender 4.2 (fcurves) e 5.x (Slotted Actions)."""
+    if hasattr(acao, "fcurves"):
+        return list(acao.fcurves)
+    from bpy_extras import anim_utils
+
+    fcurves: list = []
+    for slot in getattr(acao, "slots", ()) or ():
+        cb = anim_utils.action_get_channelbag_for_slot(acao, slot)
+        if cb is not None:
+            fcurves.extend(cb.fcurves)
+    if not fcurves and anim_data is not None:
+        cb = anim_utils.animdata_get_channelbag_for_assigned_slot(anim_data)
+        if cb is not None:
+            fcurves.extend(cb.fcurves)
+    return fcurves
+
+
 def aplicar_animacoes_multi(
     rig_obj,
     clipes: list[dict],
@@ -304,11 +405,7 @@ def aplicar_animacoes_multi(
         if (aplicar_caimento_natural and not e_criatura)
         else {"aplicavel": False, "ombro_graus": 0.0, "braco_graus": 0.0, "tem_ombro": False}
     )
-    info_aducao_perna = (
-        calcular_aducao_perna_rig(rig_obj)
-        if not e_criatura
-        else {"aplicavel": False, "extra_graus": 0.0}
-    )
+    aducao_cache: dict[float, dict] = {}
     eh_humanoide, rig_height, z_chao = (
         altura_rig_e_chao(rig_obj) if not e_criatura else (False, 1.75, 0.0)
     )
@@ -322,6 +419,7 @@ def aplicar_animacoes_multi(
         ("LeftUpperLeg", "LeftFoot", -1.0),
         ("RightUpperLeg", "RightFoot", 1.0),
     )
+    ossos_perna_aducao = {leg_n for leg_n, _foot_n, _sgn in pares_perna}
 
     geradas: list[dict] = []
     max_frame_end = 1
@@ -330,12 +428,20 @@ def aplicar_animacoes_multi(
             nome = str(clipe["nome"])
             nome_low = nome.strip().lower()
             eh_idle = nome_low == "idle"
-            eh_marcha = eh_humanoide and nome_low in ("walk", "run")
-            extra_leg = (
-                float(info_aducao_perna.get("extra_graus", 0.0))
-                if (eh_marcha and info_aducao_perna.get("aplicavel"))
-                else 0.0
-            )
+            base_leg = aducao_base_marcha(nome_low)
+            eh_marcha = eh_humanoide and base_leg > 0.0
+            if eh_marcha:
+                info_aducao_perna = aducao_cache.setdefault(
+                    base_leg,
+                    calcular_aducao_perna_rig(rig_obj, aducao_base_graus=base_leg),
+                )
+                extra_leg = (
+                    float(info_aducao_perna.get("extra_graus", 0.0))
+                    if info_aducao_perna.get("aplicavel")
+                    else 0.0
+                )
+            else:
+                extra_leg = 0.0
             fps = int(clipe.get("fps") or 24)
             cena.render.fps = fps
             duracao_s = float(clipe.get("duracao_s") or 0.0)
@@ -414,7 +520,13 @@ def aplicar_animacoes_multi(
                     if osso in tratados_arm:
                         continue
                     pb = rig_obj.pose.bones[osso]
-                    for pose in poses_osso:
+                    # Em marcha, compoe aducao Z no espaco do quadril antes da oscilacao sagital X (Q_Z @ Q_X).
+                    poses_seq = (
+                        sorted(poses_osso, key=lambda p: 0 if str(p.get("eixo") or "X").upper() == "Z" else 1)
+                        if (eh_marcha and osso in ossos_perna_aducao)
+                        else poses_osso
+                    )
+                    for pose in poses_seq:
                         pb.rotation_quaternion = (pb.rotation_quaternion @ _quat_delta_local(pose)).normalized()
                     if osso not in tocados_rot:
                         tocados_rot.append(osso)
@@ -444,7 +556,7 @@ def aplicar_animacoes_multi(
                     aplicar_ground_clamp_fk(rig_obj, nome, z_chao, frame=frame, evitar_flutuacao=eh_idle)
 
             frames = int(round(duracao_s * fps))
-            for fc in acao.fcurves:
+            for fc in _iter_action_fcurves(acao, rig_obj.animation_data):
                 for kp in fc.keyframe_points:
                     kp.interpolation = "BEZIER"
                     kp.handle_left_type = "AUTO_CLAMPED"
@@ -458,7 +570,7 @@ def aplicar_animacoes_multi(
                     if abs(aplicar_ground_clamp_fk(rig_obj, nome, z_chao, frame=fr, tol=1e-3, evitar_flutuacao=eh_idle)) > 0.0:
                         inseriu_clamp = True
                 if inseriu_clamp:
-                    for fc in acao.fcurves:
+                    for fc in _iter_action_fcurves(acao, rig_obj.animation_data):
                         for kp in fc.keyframe_points:
                             kp.interpolation = "BEZIER"
                             kp.handle_left_type = "AUTO_CLAMPED"
@@ -467,8 +579,10 @@ def aplicar_animacoes_multi(
 
             track = rig_obj.animation_data.nla_tracks.new()
             track.name = nome
-            inicio = int(acao.frame_range[0]) if acao.fcurves else 1
+            inicio = int(acao.frame_range[0]) if _iter_action_fcurves(acao, rig_obj.animation_data) else 1
             strip = track.strips.new(nome, inicio, acao)
+            if hasattr(strip, "action_slot") and strip.action_slot is None and getattr(acao, "slots", None):
+                strip.action_slot = acao.slots[0]
             strip.name = nome
             track.mute = True
 

@@ -32,7 +32,7 @@ from .sync_rojo import gerar_assets_lua
 __all__ = ["executar", "gerar_assets_gd", "gerar_assets_lua"]
 
 # Re-exports internos mantidos para testes de contrato e M3.
-_COMPAT_INTERNOS = (_atualizar_import_sidecar_glb, _validar_alvo)
+_COMPAT_INTERNOS = (_atualizar_import_sidecar_glb, _eh_metadado_godot, _validar_alvo)
 
 
 def executar(
@@ -158,9 +158,13 @@ def executar(
             if not item_res.is_relative_to(alvo_res) or item_res == alvo_res:
                 continue
             rel_item = item.relative_to(alvo)
-            if _eh_metadado_godot(rel_item):
+            if ".godot" in rel_item.parts or rel_item.suffix.lower() == ".uid":
                 continue
             if item.is_file() or item.is_symlink():
+                if rel_item.suffix.lower() == ".import":
+                    companion_res = item_res.with_suffix("")
+                    if item_res in esperados_res or companion_res in esperados_res:
+                        continue
                 if item_res not in esperados_res:
                     item.unlink()
                     removidos.append(rel_item.as_posix())

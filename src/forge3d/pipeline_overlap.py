@@ -12,6 +12,7 @@ das tarefas, ``politica.falha == "abortar"`` corta o lote no primeiro item que f
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -25,8 +26,10 @@ from .pipeline_report import _estado_por_codigo
 __all__ = ["CYCLES_DEVICE_OVERLAP", "executar_lote_overlap", "overlap_ativo"]
 
 CYCLES_DEVICE_OVERLAP = "CPU"
-_LIGADO = ("1", "true", "sim", "on")
-_DESLIGADO = ("0", "false", "nao", "off")
+_LIGADO = ("1", "true", "sim", "on", "yes")
+_DESLIGADO = ("0", "false", "nao", "off", "no")
+_MIN_RAM_TOTAL_OVERLAP_MB = 18000
+_MIN_RAM_DISP_OVERLAP_MB = 10000
 
 _Resultado = tuple[dict[str, Any], int, bool]  # (item do relatorio, exit code, aborta o lote)
 
@@ -44,8 +47,51 @@ def _usa_gpu(rota: str) -> bool:
     return bool(getattr(provider, "usa_gpu", False))
 
 
+def _ler_ram_sysconf_mb(chave: str, pg: int, *, permitir_zero: bool = False) -> int | None:
+    try:
+        paginas = int(os.sysconf(chave))
+    except (OSError, ValueError, AttributeError) as exc:
+        sys.stderr.write(f"[pipeline_overlap] aviso sysconf {chave}: {exc}\n")
+        return None
+    if paginas < 0 or (paginas == 0 and not permitir_zero):
+        return None
+    return (paginas * pg) // (1024 * 1024)
+
+
+def _ler_ram_host_mb() -> tuple[int | None, int | None]:
+    """Le ``(MemTotal_MiB, MemAvailable_MiB)`` de ``/proc/meminfo`` com fallback ``os.sysconf``."""
+    mem_total_mb: int | None = None
+    mem_disp_mb: int | None = None
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        try:
+            for linha in meminfo.read_text(encoding="utf-8").splitlines():
+                if linha.startswith("MemTotal:"):
+                    partes = linha.split()
+                    if len(partes) >= 2:
+                        mem_total_mb = int(partes[1]) // 1024
+                elif linha.startswith("MemAvailable:"):
+                    partes = linha.split()
+                    if len(partes) >= 2:
+                        mem_disp_mb = int(partes[1]) // 1024
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"[pipeline_overlap] aviso leitura /proc/meminfo: {exc}\n")
+    if (mem_total_mb is None or mem_disp_mb is None) and hasattr(os, "sysconf"):
+        try:
+            pg = int(os.sysconf("SC_PAGE_SIZE"))
+        except (OSError, ValueError, AttributeError) as exc:
+            sys.stderr.write(f"[pipeline_overlap] aviso sysconf SC_PAGE_SIZE: {exc}\n")
+            pg = 0
+        if pg > 0:
+            if mem_total_mb is None:
+                mem_total_mb = _ler_ram_sysconf_mb("SC_PHYS_PAGES", pg)
+            if mem_disp_mb is None:
+                mem_disp_mb = _ler_ram_sysconf_mb("SC_AVPHYS_PAGES", pg, permitir_zero=True)
+    return mem_total_mb, mem_disp_mb
+
+
 def overlap_ativo(tarefas: list[dict], *, overlap: bool | None = None) -> bool:
-    """Decide o overlap: flag explicita > ``FORGE3D_OVERLAP`` > auto (>= 2 itens de GPU a gerar)."""
+    """Decide o overlap: flag explicita > ``FORGE3D_OVERLAP`` > guarda RAM + >= 2 itens GPU."""
     if overlap is True:
         return len(tarefas) >= 2
     if overlap is False:
@@ -56,7 +102,14 @@ def overlap_ativo(tarefas: list[dict], *, overlap: bool | None = None) -> bool:
     if env in _DESLIGADO:
         return False
     gpu = sum(1 for t in tarefas if _executa_trabalho(t) and _usa_gpu(str(t["rota"])))
-    return gpu >= 2
+    if gpu < 2:
+        return False
+    mem_total_mb, mem_disp_mb = _ler_ram_host_mb()
+    if mem_total_mb is not None and mem_total_mb < _MIN_RAM_TOTAL_OVERLAP_MB:
+        return False
+    if mem_disp_mb is not None and mem_disp_mb < _MIN_RAM_DISP_OVERLAP_MB:
+        return False
+    return True
 
 
 def _item_bloqueado(tarefa: dict) -> tuple[dict[str, Any], int]:

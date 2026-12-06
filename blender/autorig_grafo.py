@@ -126,7 +126,7 @@ def _osso_permitido(
             return vz <= b["hips_z_max"]
         # Em A-pose abduzida, fecha a brecha abaixo de arm_z_cut_lo para impedir vazamento de tronco no cotovelo/antebraco.
         z_cut_tronco = (b["spine_z_min"] if nome == "Spine" else b["upper_torso_z_min"]) if arms_abducted else b["arm_z_cut_lo"]
-        tronco_hard_x = (b["tronco_max_x"] + 0.03 * h) if (nome == "UpperTorso" and vz >= b["arm_z_cut_lo"]) else b["tronco_max_x"]
+        tronco_hard_x = (b["tronco_max_x"] + 0.03 * h) if (nome in ("Chest", "UpperTorso") and vz >= b["arm_z_cut_lo"]) else b["tronco_max_x"]
         if abs_x > tronco_hard_x and vz >= z_cut_tronco:
             return False
         if nome in ("Chest", "UpperTorso"):
@@ -423,6 +423,7 @@ def _suavizar_aneis_juntas(
             if not ws_i:
                 continue
             d_i = ws_i[0][0]
+            self_names = {n for n, _ in ws_i}
             viz_list = adj[vi]
             if not viz_list:
                 continue
@@ -430,7 +431,8 @@ def _suavizar_aneis_juntas(
             fator = alpha / float(len(viz_list))
             for vj, _c in viz_list:
                 for n, w in pesos_por_vertice.get(vj, ()):
-                    if not _junta_valida(d_i, n):
+                    # Preserva ossos ja coerentes em ws_i (ex.: Chest <-> UpperArm via Shoulder) sem violar pares_bloqueados.
+                    if not (_junta_valida(d_i, n) or (n in self_names and frozenset((d_i, n)) not in bloqueados)):
                         continue
                     if permitido_fn is not None and not permitido_fn(n, vi):
                         continue

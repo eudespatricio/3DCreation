@@ -29,7 +29,7 @@ from . import (
     spec,
 )
 from .canonical import canon, sha256_bytes
-from .errors import EXIT_AMBIENTE, EXIT_OK, EXIT_PROVIDER, EXIT_QC, EXIT_RECURSO, ForgeError, erro_ambiente
+from .errors import EXIT_AMBIENTE, EXIT_OK, EXIT_PARCIAL, EXIT_PROVIDER, EXIT_QC, EXIT_RECURSO, ForgeError, erro_ambiente
 from .pipeline_item import _clipes_pedidos, _esqueleto_divergente, _pos_processar, executar_item
 from .pipeline_report import (
     _agregar,
@@ -400,10 +400,16 @@ def _executar(
     relatorio["exit"] = codigo_saida
     relatorio["resumo"] = _resumo(relatorio["itens"], resumo_plano)
 
-    if publicar_arquivos and deve_limpar and codigo_saida == EXIT_OK and manifestos_publicados:
-        expurgados = publish.expurgar_orfaos_destino(destino, manifestos_publicados, run_id)
-        if expurgados:
-            relatorio["expurgados"] = expurgados
+    if publicar_arquivos and deve_limpar:
+        if codigo_saida == EXIT_OK and manifestos_publicados:
+            expurgados = publish.expurgar_orfaos_destino(destino, manifestos_publicados, run_id)
+            if expurgados:
+                relatorio["expurgados"] = expurgados
+        elif codigo_saida != EXIT_OK:
+            # I3: nao expurgar orfaos quando o lote falhou total ou parcialmente.
+            relatorio["clean_dest_ignorado_motivo"] = (
+                "exit_parcial" if codigo_saida == EXIT_PARCIAL else f"exit_{codigo_saida}"
+            )
 
     _escrever_json(caminho_run / "relatorio.json", relatorio)
     publish.registrar_ledger(

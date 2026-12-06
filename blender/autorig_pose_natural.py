@@ -1,4 +1,4 @@
-"""Ajuste natural de pose (caimento gravitacional, bake de rest pose e ground clamp FK) para Blender 4.2."""
+"""Ajuste natural de pose (caimento gravitacional, bake de rest pose e ground clamp FK) para Blender 5.2."""
 
 from __future__ import annotations
 
@@ -162,7 +162,17 @@ def calcular_caimento_braco_rig(rig_obj) -> dict:
     }
 
 
-def calcular_aducao_perna_rig(rig_obj) -> dict:
+def aducao_base_marcha(nome_clipe: str) -> float:
+    """Retorna aducao base (graus) das coxas em marcha humana (walk/run)."""
+    nome = str(nome_clipe or "").strip().lower()
+    if nome == "walk":
+        return 4.5
+    if nome == "run":
+        return 6.0
+    return 0.0
+
+
+def calcular_aducao_perna_rig(rig_obj, aducao_base_graus: float = 4.5) -> dict:
     """Calcula aducao extra (graus) de UpperLeg.L/R proporcional a ``hip_dx / altura`` no rig Blender."""
     vazio = {
         "aplicavel": False,
@@ -202,17 +212,17 @@ def calcular_aducao_perna_rig(rig_obj) -> dict:
 
     hip_ratio = hip_dx / h_est
     foot_ratio = foot_dx / h_est
-    if hip_ratio <= 0.15 and foot_ratio <= 0.16:
+    if hip_ratio <= 0.115 and foot_ratio <= 0.120:
         extra_graus = 0.0
     else:
-        alvo_ratio = max(0.090, min(0.145, 0.090 + 0.35 * max(0.0, hip_ratio - 0.20)))
+        alvo_ratio = max(0.068, min(0.095, 0.068 + 0.12 * max(0.0, hip_ratio - 0.18)))
         foot_dx_alvo = alvo_ratio * h_est
         if foot_dx <= foot_dx_alvo + 1e-4:
             extra_graus = 0.0
         else:
             sin_tot = max(0.0, min(0.85, (foot_dx - foot_dx_alvo) / max(2.0 * leg_len, 1e-4)))
             theta_tot = math.degrees(math.asin(sin_tot))
-            extra_graus = round(max(0.0, min(10.0, theta_tot - 4.5)), 4)
+            extra_graus = round(max(0.0, min(18.0, theta_tot - float(aducao_base_graus))), 4)
 
     return {
         "aplicavel": extra_graus > 1e-4,

@@ -225,7 +225,12 @@ def _processar_vistas_i23d(
         if not v_atual.is_file():
             continue
         if not alfa_fn(v_atual)[0]:
-            if pg_script.is_file():
+            pre_back = (destino / "input_back_rgba.png") if v == "back" else None
+            if pre_back is not None and pre_back.is_file() and alfa_fn(pre_back)[0]:
+                v_atual = pre_back
+                if pre_back not in arquivos:
+                    arquivos.append(pre_back)
+            elif pg_script.is_file():
                 rgba_v = destino / f"concept_{v}_rgba.png"
                 cut_json = destino / f"cutout_{v}_resultado.json"
                 try:
@@ -302,6 +307,31 @@ def _item_eh_3_4(item: dict[str, Any], concept_meta: dict[str, Any] | None) -> b
     )
 
 
+def _resolver_back_trellis(
+    vo_item: Any, concept_meta: dict[str, Any] | None, preservar_back: bool, env: dict[str, str], item_id: Any,
+) -> Path | None:
+    from ..errors import erro_provider_run
+
+    if not preservar_back:
+        return None
+    try:
+        if _trellis.multiview_back_trellis2(env) == "off":
+            return None
+    except ValueError as exc:
+        raise erro_provider_run(f"parametro invalido para TRELLIS.2 local: {exc}", id=item_id, modelo="trellis") from exc
+    cands: list[Any] = []
+    if isinstance(vo_item, dict):
+        cands.append(vo_item.get("back"))
+    if isinstance(concept_meta, dict) and isinstance(concept_meta.get("vistas"), dict):
+        cands.append(concept_meta["vistas"].get("back"))
+    for raw in cands:
+        if raw:
+            p = Path(str(raw)).expanduser()
+            if p.is_file():
+                return p
+    return None
+
+
 def executar_i23d_step(
     item: dict, destino: Path, imagem: Path, concept_meta: dict | None,
     env: dict[str, str], t0: float,
@@ -318,14 +348,36 @@ def executar_i23d_step(
 
     resultado_path = destino / "i23d_resultado.json"
     modelo_ativo = _diag.facade_attr("modelo_escolhido", _diag.modelo_escolhido)()
+    vistas_raw = item.get("vistas")
+    pediu_v4 = (not isinstance(vistas_raw, bool)) and vistas_raw in (4, "4")
+    pediu_v1 = (not isinstance(vistas_raw, bool)) and vistas_raw in (1, "1")
+    vo_item = item.get("vistas_ortograficas")
+    tem_back_exp = isinstance(vo_item, dict) and bool(str(vo_item.get("back") or "").strip())
+    tem_back_cmeta = (
+        isinstance(concept_meta, dict)
+        and isinstance(concept_meta.get("vistas"), dict)
+        and bool(str(concept_meta["vistas"].get("back") or "").strip())
+    )
+    eh_humanoide = str(item.get("tipo") or "").strip().lower() == "personagem_humanoide"
+    preservar_back_trellis = (
+        modelo_ativo == "trellis"
+        and not _item_eh_3_4(item, concept_meta)
+        and not pediu_v1
+        and ((eh_humanoide and (pediu_v4 or tem_back_cmeta)) or tem_back_exp)
+    )
     if modelo_ativo == "trellis":
         remover_fundo, motivo_rembg = decidir_rembg(imagem, concept_meta)
         pose_guard_report: dict[str, Any] = {"modo": "trellis2_local", "ignorado": True}
+        back_src_path = _resolver_back_trellis(vo_item, concept_meta, preservar_back_trellis, env, item.get("id"))
         fn_tr = _trellis.executar_i23d_trellis2_local
-        if "gpu_lock_factory" in inspect.signature(fn_tr).parameters:
-            resultado = fn_tr(item, destino, imagem, env, gpu_lock_factory=gpu_lock_factory)
-        else:
-            resultado = fn_tr(item, destino, imagem, env)
+        params_tr = inspect.signature(fn_tr).parameters
+        aceita_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params_tr.values())
+        kwargs_tr: dict[str, Any] = {}
+        if "gpu_lock_factory" in params_tr:
+            kwargs_tr["gpu_lock_factory"] = gpu_lock_factory
+        if back_src_path is not None and ("imagem_back" in params_tr or aceita_kw):
+            kwargs_tr["imagem_back"] = back_src_path
+        resultado = fn_tr(item, destino, imagem, env, **kwargs_tr)
         preflight_2d = resultado.get("preflight_2d")
     else:
         dir_venv_fn = _diag.facade_attr("dir_venv", _diag.dir_venv)
@@ -438,17 +490,6 @@ def executar_i23d_step(
 
     arq_modelo = destino / "modelo.json"
     arquivos = [arq_modelo, glb, resultado_path, input_png, *arquivos_extras]
-    vistas_raw = item.get("vistas")
-    pediu_v4 = (not isinstance(vistas_raw, bool)) and vistas_raw in (4, "4")
-    pediu_v1 = (not isinstance(vistas_raw, bool)) and vistas_raw in (1, "1")
-    vo_item = item.get("vistas_ortograficas")
-    tem_back_exp = isinstance(vo_item, dict) and bool(str(vo_item.get("back") or "").strip())
-    preservar_back_trellis = (
-        modelo_ativo == "trellis"
-        and not _item_eh_3_4(item, concept_meta)
-        and not pediu_v1
-        and ((pediu_v4 and str(item.get("tipo") or "").strip().lower() == "personagem_humanoide") or tem_back_exp)
-    )
     vistas_4_pedidas = (
         pediu_v4
         or bool((concept_meta or {}).get("vistas_extras_ignoradas_single_view"))
@@ -473,12 +514,24 @@ def executar_i23d_step(
         )
     elif modelo_ativo == "trellis" and not preservar_back_trellis:
         modelo["vistas_ortograficas"] = {}
+    if resultado.get("multiview_back") is True:
+        modelo["multiview_back"] = True
     arq_modelo.write_text(
         json.dumps(modelo, sort_keys=True, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
-    if modelo_ativo == "trellis" and vistas_4_pedidas:
-        resultado["vistas_extras_ignoradas_single_view"] = True
+    if modelo_ativo == "trellis":
+        if resultado.get("multiview_back") is True:
+            resultado.pop("vistas_extras_ignoradas_single_view", None)
+            vistas_laterais_pedidas = (
+                pediu_v4
+                or any(k in ((concept_meta or {}).get("vistas") or {}) for k in ("left", "right"))
+                or any(k in (vo_item or {}) for k in ("left", "right"))
+            )
+            if vistas_laterais_pedidas:
+                resultado["vistas_laterais_ignoradas_multiview_back"] = True
+        elif vistas_4_pedidas:
+            resultado["vistas_extras_ignoradas_single_view"] = True
     resultado["rembg"] = remover_fundo
     resultado["rembg_motivo"] = motivo_rembg
     resultado["pose_guard"] = pose_guard_report

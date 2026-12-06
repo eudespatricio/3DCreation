@@ -59,8 +59,13 @@ def _sequencia_xml(
     prioridade = int(clipe.get("priority", _PRIORIDADE_CLIPE.get(nome_clipe, 2)))
     usar_ancoras = ancoras is not None
     drop_base = animacao_pose.calcular_aducao_braco_ancoras(ancoras) if usar_ancoras else 0.0
-    eh_marcha = nome_clipe.strip().lower() in ("walk", "run")
-    extra_leg = animacao_pose.calcular_aducao_perna_ancoras(ancoras) if (usar_ancoras and eh_marcha) else 0.0
+    base_leg = animacao_pose.aducao_base_marcha(nome_clipe)
+    eh_marcha = base_leg > 0.0
+    extra_leg = (
+        animacao_pose.calcular_aducao_perna_ancoras(ancoras, aducao_base_graus=base_leg)
+        if (usar_ancoras and eh_marcha)
+        else 0.0
+    )
     fator_altura, min_y_quadril_studs = (
         animacao_pose.escala_deslocamento_ancoras(ancoras, mps=mps_eff)
         if usar_ancoras

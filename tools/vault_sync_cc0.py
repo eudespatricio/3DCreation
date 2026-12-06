@@ -368,7 +368,7 @@ def embedding_deterministico_offline(texto: str, dimensao: int = 64) -> list[flo
 
 
 def gerar_pecas_kitbash_Via_blender_json(pasta_destino: Path) -> list[str]:
-    """Opcional: valida/regenera GLBs no Blender 4.2 via JSON job em disco (I9)."""
+    """Opcional: valida/regenera GLBs no Blender 5.2 via JSON job em disco (I9)."""
     bl_bin = shutil.which("blender")
     if not bl_bin:
         return []

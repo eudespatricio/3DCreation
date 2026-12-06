@@ -516,7 +516,7 @@ def test_c3_autorig_blender_ombreiras_cinto_e_coerencia(tmp_path: Path) -> None:
     except Exception:
         blender = None
     if not blender:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
 
     clipes = animacao.clipes(profiles.carregar("godot4-aa"), "godot-humanoid-aa@1", ["walk", "attack"])
     cfg_path, out_json, script = tmp_path / "cfg.json", tmp_path / "res.json", tmp_path / "run_c3.py"

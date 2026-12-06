@@ -319,7 +319,7 @@ def _g2_orientacao(
                     cruz = _vec3_cross(_vec3_norm((ms[1], ms[5], ms[9])), _vec3_norm((mi[1], mi[5], mi[9])))
                     if math.sqrt(_vec3_dot(cruz, cruz)) > 0.08:
                         n_ref = _vec3_norm(cruz)
-                        if abs(n_ref[0]) >= 0.82 and abs(n_ref[2]) <= 0.30:
+                        if abs(n_ref[0]) >= 0.80 and abs(n_ref[2]) <= 0.30:
                             n_ref = (-n_ref[0], -n_ref[1], -n_ref[2]) if n_ref[0] < 0.0 else n_ref
                             planos_lado[sup_n] = alvos_braco[sup_n] = alvos_braco[inf_n] = n_ref
             for sup_n, inf_n, op_sup in (("UpperArm.L", "LowerArm.L", "UpperArm.R"), ("UpperArm.R", "LowerArm.R", "UpperArm.L")):

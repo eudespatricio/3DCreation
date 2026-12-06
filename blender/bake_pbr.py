@@ -1,6 +1,6 @@
 """High->Low PBR bake no Cycles (BaseColor, Normal, ORM) para o pipeline Forge3D.
 
-Roda dentro do Python embutido do Blender 4.2+ usando apenas ``bpy``, ``bmesh``, ``mathutils``
+Roda dentro do Python embutido do Blender 5.2+ usando apenas ``bpy``, ``bmesh``, ``mathutils``
 e a biblioteca padrao (sem Pillow nem numpy).
 """
 
@@ -97,7 +97,7 @@ def preparar_high_mesh_detalhe_alto(high_obj, cfg: dict | None) -> dict:
 
 
 def _criar_material_pbr_gltf(nome_mat: str, img_bc, img_nm, img_orm, img_emissive=None):
-    """Cria o material PBR final compativel com o exportador glTF 2.0 do Blender 4.2."""
+    """Cria o material PBR final compativel com o exportador glTF 2.0 do Blender 5.2."""
     _sync_bpy()
     mat = bpy.data.materials.new(nome_mat)
     mat.use_nodes = True
@@ -177,6 +177,7 @@ def executar_bake_high_low(
     qualidade: str | None = None,
     vistas_ortograficas: dict[str, str] | None = None,
     tipo_item: str | None = None,
+    multiview_back_nativo: bool = False,
 ) -> dict:
     """Executa bake PBR High->Low (BaseColor, Normal, ORM) e atribui material glTF PBR em ``obj``."""
     _sync_bpy()
@@ -205,6 +206,7 @@ def executar_bake_high_low(
         qualidade=qualidade,
         vistas_ortograficas=vistas_ortograficas,
         tipo_item=tipo_item,
+        multiview_back_nativo=multiview_back_nativo,
         criar_mat_pbr_fn=_criar_material_pbr_gltf,
     )
 

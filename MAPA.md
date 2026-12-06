@@ -43,7 +43,7 @@
 
 ## Armadilhas conhecidas
 
-1. **Blender 4.2 usa Python 3.11 embutido.** `pip install` nele contamina o DCC e quebra na próxima atualização; scripts `bpy` recebem dados por arquivo JSON, nunca por stdout (I9).
+1. **Blender 5.2 usa Python 3.13 embutido.** `pip install` nele contamina o DCC e quebra na próxima atualização; scripts `bpy` recebem dados por arquivo JSON, nunca por stdout (I9).
 2. **O repo mora em ext4 e a sessão Windows o vê por UNC — isso é o normal (I12), não um alerta de sessão.** Medido: criar/apagar/`mv` funcionam, mas **modificar existente falha** com `GetFileSecurityW EIO`; em lote o UNC é ~75× mais lento (200 arquivos: 906 ms vs 12 ms). Receita em `AGENTS.md` §Ambiente.
 3. **Python 3.14 é o do sistema e não serve** para o stack ML (`torch` não publica wheel); use 3.12 do `uv`.
 4. **6 GB de VRAM não comportam dois modelos residentes;** sem o lock (I6) o sintoma é `CUDA OOM` intermitente que parece bug.

@@ -1,4 +1,4 @@
-"""Testes reais em Blender 4.2 + Godot 4.3 para ``blender/autorig.py`` (Fase B)."""
+"""Testes reais em Blender 5.2 + Godot 4.3 para ``blender/autorig.py`` (Fase B)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _blender_bin() -> str:
             return post.binario()
     except Exception:
         pass
-    pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+    pytest.skip("Blender 5.2 nao disponivel neste ambiente")
 
 
 def _godot_bin() -> str:

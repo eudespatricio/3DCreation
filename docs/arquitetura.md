@@ -55,7 +55,7 @@ Duas exigências dominam o desenho:
         └─────────────────┬──────────────────┘  exit 5/6 por item
                           │  RawAsset (bruto + declaração de determinismo)
         ┌─────────────────▼──────────────────┐
-        │ 4. PÓS-PROCESSAR blender 4.2 -b    │  normaliza escala/pivô
+        │ 4. PÓS-PROCESSAR blender 5.2 -b    │  normaliza escala/pivô
         │                  subprocess        │  LOD, colisor, rig-transfer
         │                  canal = JSON      │  export por perfil
         └─────────────────┬──────────────────┘
@@ -270,6 +270,6 @@ Resumo; números e fontes em [`riscos-e-licencas.md`](riscos-e-licencas.md).
 
 1. **Licença de modelo** é restrição de arquitetura (allowlist em `providers/`), não nota de rodapé.
 2. **VRAM** é restrição de escalonamento (§7), não detalhe de performance.
-3. **Blender 4.2** é pinado: a API do `bpy` e o exportador glTF mudam entre versões (I9).
+3. **Blender 5.2 LTS** é pinado: a API do `bpy` e o exportador glTF mudam entre versões (I9).
 4. **WSL** é o ambiente: nada sobre `/mnt/c` (I12).
 5. **Diffusion não é determinística**: só D1 entra em CI (§6).

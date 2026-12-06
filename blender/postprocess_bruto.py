@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from array import array
 import inspect
 import math
 import os
@@ -13,8 +14,10 @@ from mathutils import Matrix, Vector
 
 if __package__:
     from . import autorig, bake_pbr, extrude_2d, organic_sculpt
+    from . import bake_pbr_config as _bake_cfg
     from . import postprocess_normals_uv as _nuv
     from . import postprocess_repair as _rp
+    from . import postprocess_uv_boost as _uvb
     from .postprocess_canon import _alinhar_frente_humanoide, canonicalizar
     from .postprocess_normals_uv import aplicar_weighted_normal, suavizar_por_angulo
     from .postprocess_repair import reparar_malha
@@ -29,10 +32,12 @@ else:
         sys.path.insert(0, _BLENDER_DIR)
     import autorig
     import bake_pbr
+    import bake_pbr_config as _bake_cfg
     import extrude_2d
     import organic_sculpt
     import postprocess_normals_uv as _nuv
     import postprocess_repair as _rp
+    import postprocess_uv_boost as _uvb
     from postprocess_canon import _alinhar_frente_humanoide, canonicalizar
     from postprocess_normals_uv import aplicar_weighted_normal, suavizar_por_angulo
     from postprocess_repair import reparar_malha
@@ -59,6 +64,119 @@ def _chamar_compat(fn, *args, **kwargs):
         and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
     }
     return fn(*args, **aceitos)
+
+
+def _uv_densidade_extrema(obj, limiar: float = 950.0) -> bool:
+    """Detecta razao extrema de densidade texel (G3) ou UV colapsada antes do export."""
+    if obj is None or getattr(obj, "type", None) != "MESH" or getattr(obj, "data", None) is None:
+        return False
+    me = obj.data
+    if not me.uv_layers or not me.loops:
+        return False
+    uv_act = me.uv_layers.active or me.uv_layers[0]
+    buf = array("f", [0.0] * (len(me.loops) * 2))
+    uv_act.data.foreach_get("uv", buf)
+    r_min, r_max, col = _uvb._metricas_densidade_uv_buf(me, buf, None)
+    return bool(col > 0 or (r_max > 0.0 and (r_min <= 0.0 or (r_max / r_min) > limiar)))
+
+
+def _resolver_marcar_sharp(cfg_suav: dict) -> bool:
+    if "marcar_sharp" in cfg_suav and cfg_suav["marcar_sharp"] is not None:
+        return bool(cfg_suav["marcar_sharp"])
+    return not (bool(cfg_suav.get("eh_organico", False)) and not bool(cfg_suav.get("weighted_normals", False)))
+
+
+def _sincronizar_flag_sem_sharp(obj, marcar_sharp: bool) -> None:
+    """Propaga opt-out de sharp edges no objeto e na malha para reparo/LOD pos-escala."""
+    for alvo in (obj, getattr(obj, "data", None)):
+        if alvo is None or not hasattr(alvo, "__setitem__"):
+            continue
+        if marcar_sharp:
+            if hasattr(alvo, "__contains__") and "_forge3d_sem_sharp" in alvo:
+                del alvo["_forge3d_sem_sharp"]
+        else:
+            alvo["_forge3d_sem_sharp"] = 1
+
+
+def _aplicar_corrective_smooth_organico(
+    obj, *, iteracoes: int = 2, fator: float = 0.30, proteger_rosto: bool = False
+) -> dict:
+    """Relaxa facetas pos-decimate via LENGTH_WEIGHTED sem encolher silhueta antes do bake."""
+    vg_cs_name: str | None = None
+    if obj is None or getattr(obj, "type", None) != "MESH" or getattr(obj, "data", None) is None or not obj.data.vertices:
+        return {"aplicado": False, "iteracoes": 0, "rosto_protegido": False}
+    if not hasattr(obj, "modifiers") or not hasattr(bpy, "ops"):
+        return {"aplicado": False, "iteracoes": 0, "rosto_protegido": False}
+    iters = max(1, min(int(iteracoes), 12))
+    fac = max(0.05, min(float(fator), 1.0))
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    if getattr(obj, "mode", "OBJECT") != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    backup = obj.data.copy()
+    try:
+        if proteger_rosto and hasattr(obj, "vertex_groups"):
+            coords = [obj.matrix_world @ v.co for v in obj.data.vertices]
+            z_min = min(c.z for c in coords)
+            h = max(c.z for c in coords) - z_min
+            if h > 1e-6:
+                vg_temp = obj.vertex_groups.new(name="forge3d_csmooth_peso")
+                vg_cs_name = vg_temp.name
+                baixo, alto = [], []
+                for v, co in zip(obj.data.vertices, coords):
+                    tz = (co.z - z_min) / h
+                    if tz <= 0.78:
+                        baixo.append(v.index)
+                    elif tz >= 0.84:
+                        alto.append(v.index)
+                    else:
+                        vg_temp.add([v.index], 1.0 - 0.75 * ((tz - 0.78) / 0.06), "REPLACE")
+                if baixo:
+                    vg_temp.add(baixo, 1.0, "REPLACE")
+                if alto:
+                    vg_temp.add(alto, 0.25, "REPLACE")
+        mod = obj.modifiers.new(name="Forge3DCorrectiveSmoothLow", type="CORRECTIVE_SMOOTH")
+        if hasattr(mod, "smooth_type"):
+            mod.smooth_type = "LENGTH_WEIGHTED"
+        mod.factor = fac
+        mod.iterations = iters
+        if hasattr(mod, "use_only_smooth"):
+            mod.use_only_smooth = True
+        if hasattr(mod, "use_pin_boundary"):
+            mod.use_pin_boundary = True
+        if vg_cs_name is not None and hasattr(mod, "vertex_group"):
+            mod.vertex_group = vg_cs_name
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        if len(obj.data.vertices) < 4 or len(obj.data.polygons) < 4:
+            raise RuntimeError("corrective_smooth_low zerou malha")
+        obj.data.update()
+        bpy.data.meshes.remove(backup)
+        return {
+            "aplicado": True,
+            "modo": "corrective_smooth_length_weighted",
+            "iteracoes": iters,
+            "fator": fac,
+            "rosto_protegido": bool(vg_cs_name is not None),
+        }
+    except (RuntimeError, ValueError, TypeError, AttributeError) as exc:
+        print(f"[postprocess] aviso corrective_smooth low em {obj.name}: {exc}", file=sys.stderr)
+        antiga = obj.data
+        obj.data = backup
+        if antiga is not None and antiga.users == 0:
+            bpy.data.meshes.remove(antiga)
+        return {
+            "aplicado": False,
+            "modo": "corrective_smooth_falhou",
+            "iteracoes": 0,
+            "erro": str(exc),
+            "rosto_protegido": bool(vg_cs_name is not None),
+        }
+    finally:
+        if vg_cs_name is not None and hasattr(obj, "vertex_groups"):
+            vg_ref = obj.vertex_groups.get(vg_cs_name)
+            if vg_ref is not None:
+                obj.vertex_groups.remove(vg_ref)
 
 
 def _inspecionar_ou_podar_ilhas_organicas(obj) -> tuple[bool, int]:
@@ -137,7 +255,11 @@ def _processar_bruto_extrude(
         )
         info_gerada["reparo_pos_decimate"] = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
     angulo_smooth = float(cfg_suav["angulo_graus"])
-    info_gerada["smooth"] = suavizar_por_angulo(obj, angulo_graus=angulo_smooth)
+    marcar_sharp = _resolver_marcar_sharp(cfg_suav)
+    _sincronizar_flag_sem_sharp(obj, marcar_sharp)
+    info_gerada["smooth"] = _chamar_compat(
+        suavizar_por_angulo, obj, angulo_graus=angulo_smooth, marcar_sharp=marcar_sharp
+    )
     weighted = False
     if cfg_suav["weighted_normals"]:
         info_gerada["weighted_normal"] = aplicar_weighted_normal(obj)
@@ -181,16 +303,25 @@ def _preparar_bruto_arquivo(
         _aplicar_transformes(rig_obj)
         grupos = {vg.name: vg for vg in obj.vertex_groups}
     if bruto.get("canonicalizar"):
+        origem_ref = _resolver_opcional_bruto(bruto_dir, bruto.get("origem_textura"))
         info_gerada["canonicalizacao"] = canonicalizar(
-            obj, item.get("tipo"), frente_origem=bruto.get("frente_origem")
+            obj, item.get("tipo"), frente_origem=bruto.get("frente_origem"), concept_path=origem_ref
         )
+    eh_template_ou_armadura = bruto.get("arquivo") == "template_body.glb" or bool(bruto.get("armadura_modular"))
+    if (
+        str(item.get("parte") or "").strip().lower() == "capa"
+        and getattr(obj, "type", None) == "MESH"
+        and rig_obj is None
+        and not eh_template_ou_armadura
+        and callable(fn_abrir_capa := getattr(_rp, "abrir_capa_tubo_fechado", None))
+    ):
+        info_gerada["abrir_capa_tubo"] = fn_abrir_capa(obj)
 
     mat_proc = str(job.get("material_procedural") or item.get("material_procedural") or bruto.get("material_procedural") or "").strip()
     if bruto.get("arquivo") == "template_body.glb" and mat_proc == "pele_humana":
         mat_proc = ""
     retopologia_pedida = str(item.get("retopologia") or bruto.get("retopologia") or "padrao").strip().lower()
     quadriflow_faces = int(item.get("quadriflow_faces") or bruto.get("quadriflow_faces") or 0)
-    eh_template_ou_armadura = bruto.get("arquivo") == "template_body.glb" or bool(bruto.get("armadura_modular"))
     item_bake_check = dict(item)
     if mat_proc:
         item_bake_check["material_procedural"] = mat_proc
@@ -250,6 +381,17 @@ def _preparar_bruto_arquivo(
                 obj, permitir_bordas_abertas=alpha_cards_ativo
             )
 
+    tipo_item = str(job.get("tipo") or item.get("tipo") or "").strip()
+    if (
+        tipo_item == "personagem_humanoide"
+        and getattr(obj, "type", None) == "MESH"
+        and rig_obj is None
+        and not eh_template_ou_armadura
+        and callable(fn_afinar := getattr(_rp, "afinar_maos_protuberantes_humanoide", None))
+    ):
+        info_gerada["afinar_maos"] = fn_afinar(obj)
+    _sincronizar_flag_sem_sharp(obj, _resolver_marcar_sharp(cfg_suav))
+
     proteger = bool(bruto.get("proteger_decimate", False)) or cfg_suav["eh_organico"]
     angulo_smooth = float(cfg_suav["angulo_graus"])
     limite_tris = int(item["limite_triangulos"])
@@ -271,10 +413,12 @@ def _preparar_bruto_arquivo(
         "px": px,
         "px_sub": px_sub,
         "qualidade_item": str(qualidade_item or "").strip().lower(),
-        "tipo_item": str(item.get("tipo") or "").strip(),
+        "tipo_item": tipo_item,
         "item_bake_check": item_bake_check,
         "usar_bake_high_low": usar_bake_high_low,
         "alpha_cards_ativo": bool(alpha_cards_ativo),
+        "tem_pbr_nativo": bool(tem_pbr_nativo),
+        "tem_zonas": bool(pbr_zonas_cfg),
     }
 
 
@@ -303,16 +447,10 @@ def _reduzir_low(
             eh_organico=eh_org, angulo_sharp_graus=ang_sharp,
             permitir_bordas_abertas=bool(ctx.get("alpha_cards_ativo", False)),
         )
-    if cfg_suav["corrective_smooth"] and malha_triangulada(alvo_o) >= 120:
-        if ctx.get("usar_bake_high_low"):
-            if str(ctx.get("qualidade_item") or "").strip().lower() not in ("hero", "ultra"):
-                info_gerada["corrective_smooth"] = organic_sculpt.aplicar_corrective_smooth(
-                    alvo_o, iteracoes=1, fator=0.10
-                )
-        else:
-            info_gerada["corrective_smooth"] = organic_sculpt.aplicar_corrective_smooth(
-                alvo_o, iteracoes=2, fator=0.35
-            )
+    if not ctx.get("usar_bake_high_low") and cfg_suav["corrective_smooth"] and malha_triangulada(alvo_o) >= 120:
+        info_gerada["corrective_smooth"] = organic_sculpt.aplicar_corrective_smooth(
+            alvo_o, iteracoes=2, fator=0.35
+        )
     return malha_triangulada(alvo_o), qf_aplicado
 
 
@@ -347,17 +485,21 @@ def _reduzir_e_suavizar_sem_bake(
             permitir_bordas_abertas=alpha_cards_ativo,
         )
         info_gerada["reparo_pos_decimate"] = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
-        if not obj.data.uv_layers or (callable(fn_uv_ov) and fn_uv_ov(obj)):
-            info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
         if cfg_suav["corrective_smooth"] and malha_triangulada(obj) >= 120:
             info_gerada["corrective_smooth"] = organic_sculpt.aplicar_corrective_smooth(
                 obj, iteracoes=2, fator=0.35
             )
+        if not obj.data.uv_layers or (callable(fn_uv_ov) and fn_uv_ov(obj)) or _uv_densidade_extrema(obj):
+            info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
     elif bruto.get("armadura_modular"):
         info_gerada["reparo_pos_decimate"] = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
     if not obj.data.uv_layers:
         info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
-    info_gerada["smooth"] = suavizar_por_angulo(obj, angulo_graus=angulo_smooth)
+    marcar_sharp = _resolver_marcar_sharp(cfg_suav)
+    _sincronizar_flag_sem_sharp(obj, marcar_sharp)
+    info_gerada["smooth"] = _chamar_compat(
+        suavizar_por_angulo, obj, angulo_graus=angulo_smooth, marcar_sharp=marcar_sharp
+    )
     weighted = False
     if rig_obj is None and cfg_suav["weighted_normals"] and not bruto.get("armadura_modular"):
         info_gerada["weighted_normal"] = aplicar_weighted_normal(obj)
@@ -413,6 +555,16 @@ def _preparar_low_antes_escala(
     rig_obj, cfg_suav: dict, retopo_fn, decimar_fn, uv_fn,
 ) -> tuple[bool, bool, bool]:
     info_gerada["triangulos_antes_decimate"] = malha_triangulada(obj)
+    if (
+        ctx.get("tem_pbr_nativo")
+        and not ctx.get("tem_zonas")
+        and os.environ.get("FORGE3D_POST_RETRY", "").strip() != "1"
+        and os.environ.get("FORGE3D_SKIP_ESPUMA_INTERNA", "").strip() != "1"
+    ):
+        info_espuma_low = _bake_cfg.remover_espuma_interna_malha(obj)
+        info_gerada["casca_interna_low_removida"] = info_espuma_low
+        if info_espuma_low.get("aplicado"):
+            info_gerada["triangulos_antes_decimate"] = malha_triangulada(obj)
     lim_t = int(ctx["limite_tris"])
     eh_org = bool(cfg_suav.get("eh_organico", ctx["proteger"]))
     ang_sharp = float(ctx.get("angulo_smooth", 38.0))
@@ -427,7 +579,15 @@ def _preparar_low_antes_escala(
         info_reparo = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
     info_gerada["reparo_pos_decimate"] = info_reparo
     info_gerada["triangulos_pos_decimate"] = malha_triangulada(obj)
-    info_gerada["smooth"] = suavizar_por_angulo(obj, angulo_graus=ctx["angulo_smooth"])
+    if ctx.get("usar_bake_high_low") and cfg_suav["corrective_smooth"] and malha_triangulada(obj) >= 120:
+        info_gerada["corrective_smooth"] = _aplicar_corrective_smooth_organico(
+            obj, iteracoes=2, fator=0.30, proteger_rosto=(ctx.get("tipo_item") == "personagem_humanoide")
+        )
+    marcar_sharp = _resolver_marcar_sharp(cfg_suav)
+    _sincronizar_flag_sem_sharp(obj, marcar_sharp)
+    info_gerada["smooth"] = _chamar_compat(
+        suavizar_por_angulo, obj, angulo_graus=ctx["angulo_smooth"], marcar_sharp=marcar_sharp
+    )
     info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
     weighted = False
     if cfg_suav["weighted_normals"] and rig_obj is None and not bruto.get("armadura_modular"):

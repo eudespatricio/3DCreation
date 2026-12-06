@@ -190,18 +190,23 @@ def _encontrar_mhclo(item_ou_caminho: str, subpasta: str = "clothes") -> str:
                 os.path.join(cfg_dir, "extensions", "user_default", "mpfb", "data", p),
             ])
 
+    ver_bl = (
+        f"{bpy.app.version[0]}.{bpy.app.version[1]}"
+        if hasattr(bpy, "app") and hasattr(bpy.app, "version")
+        else "5.2"
+    )
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     if xdg:
         for p in (subpasta, "clothes", "hair"):
             raizes.append(
-                os.path.join(xdg, "blender", "4.2", "extensions", ".user", "user_default", "mpfb", "data", p)
+                os.path.join(xdg, "blender", ver_bl, "extensions", ".user", "user_default", "mpfb", "data", p)
             )
 
     home = os.path.expanduser("~")
     for p in (subpasta, "clothes", "hair"):
         raizes.extend([
-            os.path.join(home, ".config", "blender", "4.2", "extensions", ".user", "user_default", "mpfb", "data", p),
-            os.path.join(home, ".config", "blender", "4.2", "extensions", "user_default", "mpfb", "data", p),
+            os.path.join(home, ".config", "blender", ver_bl, "extensions", ".user", "user_default", "mpfb", "data", p),
+            os.path.join(home, ".config", "blender", ver_bl, "extensions", "user_default", "mpfb", "data", p),
         ])
 
     vistos: set[str] = set()

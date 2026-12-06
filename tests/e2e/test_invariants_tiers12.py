@@ -220,12 +220,12 @@ def test_i9_blender_scripts_no_pip_install_and_post_ipc(repo_root) -> None:
 @pytest.mark.blender
 @pytest.mark.rapido
 def test_i9_doctor_reports_blender_42(e2e_sandbox) -> None:
-    """I9: `doctor --json` confirms pinned Blender 4.2.x."""
+    """I9: `doctor --json` confirms pinned Blender 5.2.x."""
     rc, _, err, doc = e2e_sandbox.run_cli(["doctor"])
     assert rc == 0, err
     assert isinstance(doc, dict)
     assert doc["ok"] is True
-    assert isinstance(doc["blender"], str) and doc["blender"].startswith("4.2.")
+    assert isinstance(doc["blender"], str) and doc["blender"].startswith("5.2.")
 
 
 def test_i10_verify_only_manifesto_provenance(e2e_sandbox, publish_synthetic_asset) -> None:

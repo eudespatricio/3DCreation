@@ -1,5 +1,5 @@
 """Onda 7 (testes independentes, @pytest.mark.blender): bake de rest-pose natural, idle sem flutuar, walk/run aduzidos,
-ancoras Y-up, GAP-064/065/067 em Blender 4.2 headless. Asserts derivados so do contrato congelado da Onda 7.
+ancoras Y-up, GAP-064/065/067 em Blender 5.2 headless. Asserts derivados so do contrato congelado da Onda 7.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def _exigir_blender() -> str:
     except Exception:
         blender = None
     if not blender:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
     return blender
 
 

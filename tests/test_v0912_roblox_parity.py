@@ -47,7 +47,7 @@ def _isolar_forge3d(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def _exigir_blender() -> str:
     ok, _ = post.preflight()
     if not ok:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
     return post.binario()
 
 

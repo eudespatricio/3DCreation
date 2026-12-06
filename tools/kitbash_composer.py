@@ -4,7 +4,7 @@
 Fluxo:
 1. Consulta ``VaultCC0.buscar_semantico`` para recuperar pecas CC0 e texturas PBR.
 2. Gera plano de montagem via ``cloud_ai.planejar_kitbash_gemini`` (ou ``--plan-json``).
-3. Executa o Blender 4.2.x headless via arquivo JSON em disco (I9), aplicando encaixe
+3. Executa o Blender 5.2.x headless via arquivo JSON em disco (I9), aplicando encaixe
    de superficie ``BVHTree`` com folga de ``1.5 mm`` (``0.0015 m``) e calculo de pegada
    cilindrica (``smart_fit`` ou fallback ``BVHTree`` embutido).
 4. Exporta ``.glb`` 100% manifold (``nao_manifold == 0``).
@@ -30,7 +30,7 @@ if str(RAIZ_REPO / "tools") not in sys.path:
 
 
 def _executar_worker_blender(job_in_path: Path, job_out_path: Path) -> int:
-    """Roda dentro do Python 3.11 embutido do Blender 4.2.x (I9: JSON in -> JSON out)."""
+    """Roda dentro do Python 3.13 embutido do Blender 5.2.x (I9: JSON in -> JSON out)."""
     import bmesh  # type: ignore[import-not-found]
     import bpy  # type: ignore[import-not-found]
     from mathutils import Vector  # type: ignore[import-not-found]

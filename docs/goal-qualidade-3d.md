@@ -43,7 +43,7 @@
 
 ## 4. Portões finais (antes de fechar e commitar)
 
-1. `pytest` completo (unitários + Blender 4.2 headless) sem regressões;
+1. `pytest` completo (unitários + Blender 5.2 LTS headless) sem regressões;
 2. `bash tools/ci.sh`, `bash tools/ci_verify.sh`, `bash tools/ci_dist.sh`, `bash tools/check-contexto.sh` e `python tools/conformidade.py` todos exit `0`;
 3. `uv run --with ruff ruff check --select F,I src blender tools tests` + `uv run --with mypy mypy` limpos;
 4. Benchmark A/B cronometrado na RTX 3060 (`ollama` parado antes de rodar GPU) com preview visual comparativo antes vs depois.

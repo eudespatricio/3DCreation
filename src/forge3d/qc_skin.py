@@ -152,7 +152,7 @@ def _prim_deforma_por_rotacao(
     return False
 
 
-def _skin_status(gltf: dict, binario: bytes) -> dict:
+def _skin_status(gltf: dict, binario: bytes, *, verificar_membros_core: bool = True) -> dict:
     """Valida atributos JOINTS_0/WEIGHTS_0, pesos nao-raiz e deformacao LBS em pose."""
     raw_skins = gltf.get("skins", [])
     skins = raw_skins if isinstance(raw_skins, list) else []
@@ -304,16 +304,17 @@ def _skin_status(gltf: dict, binario: bytes) -> dict:
                     sem_deformacao += 1
 
     ossos_vazios_set: set[str] = set()
-    for slot_names, total_v_box, dom_counts in skin_dom_stats.values():
-        n_v_skin = total_v_box[0]
-        if n_v_skin < 100:
-            continue
-        for bname in slot_names.values():
-            if bname not in _OSSOS_MEMBRO_CORE:
+    if verificar_membros_core:
+        for slot_names, total_v_box, dom_counts in skin_dom_stats.values():
+            n_v_skin = total_v_box[0]
+            if n_v_skin < 100:
                 continue
-            cnt = dom_counts.get(bname, 0)
-            if cnt == 0 or (n_v_skin >= 500 and cnt < 0.005 * n_v_skin):
-                ossos_vazios_set.add(bname)
+            for bname in slot_names.values():
+                if bname not in _OSSOS_MEMBRO_CORE:
+                    continue
+                cnt = dom_counts.get(bname, 0)
+                if cnt == 0 or (n_v_skin >= 500 and cnt < 0.005 * n_v_skin):
+                    ossos_vazios_set.add(bname)
     ossos_membro_vazios = sorted(ossos_vazios_set)
 
     ok = (

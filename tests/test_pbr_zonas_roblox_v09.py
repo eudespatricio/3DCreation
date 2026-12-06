@@ -82,19 +82,19 @@ def _construir_glb_com_textura_embutida() -> bytes:
 
 
 def test_post_versao_093_preflight_i9_e_forward_v6(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert post.PIPELINE_VERSION == "0.9.15"
-    assert post.VERSAO_MIN == (4, 2)
-    assert post.VERSAO_MAX == (4, 3)
+    assert post.PIPELINE_VERSION == "0.9.16"
+    assert post.VERSAO_MIN == (5, 2)
+    assert post.VERSAO_MAX == (5, 3)
 
-    monkeypatch.setattr(post, "versao", lambda: (4, 2, 3))
+    monkeypatch.setattr(post, "versao", lambda: (5, 2, 5))
     ok, msg = post.preflight()
-    assert ok is True and "4.2.3" in msg
+    assert ok is True and "5.2.5" in msg
 
-    for v_invalida in ((4, 1, 0), (4, 3, 0), (4, 5, 0)):
+    for v_invalida in ((4, 2, 0), (5, 1, 0), (5, 3, 0)):
         monkeypatch.setattr(post, "versao", lambda v=v_invalida: v)
         ok_inv, msg_inv = post.preflight()
         assert ok_inv is False
-        assert "pinado em 4.2.x" in msg_inv
+        assert "pinado em 5.2.x" in msg_inv
 
     job_in = {
         "saida_dir": "/tmp/out",

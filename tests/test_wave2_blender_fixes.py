@@ -1,4 +1,4 @@
-"""Testes comportamentais independentes (@pytest.mark.blender, Wave 2 Red-phase) no Blender 4.2."""
+"""Testes comportamentais independentes (@pytest.mark.blender, Wave 2 Red-phase) no Blender 5.2."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def _exigir_blender() -> str:
     ok, _ = post.preflight()
     blender = post.binario() if ok else None
     if not blender:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
     return blender
 
 

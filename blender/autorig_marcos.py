@@ -107,6 +107,72 @@ def _componentes_braco(
     return comps_g
 
 
+def _encaixar_cadeia_braco(
+    coords: list[Vector],
+    comps: list[list[int]],
+    best: list[int],
+    shoulder_z: float,
+    w_chest: float,
+    shoulder_x_abs: float,
+    sinal: float,
+    altura: float,
+) -> list[int]:
+    """Une segmentos desconexos adjacentes do mesmo braco (ombro/antebraco/mao) em cadeia."""
+    if len(comps) <= 1:
+        return list(best)
+    gap = max(0.055 * altura, 1e-4)
+    gap2 = gap * gap
+    min_x_medio = max(w_chest * 0.90, shoulder_x_abs * 0.75)
+    z_teto = shoulder_z + 0.10 * altura
+    best_id = id(best)
+    elegiveis = [
+        c for c in comps
+        if id(c) != best_id and c
+        and max(coords[i].z for i in c) <= z_teto
+        and (sum(coords[i].x * sinal for i in c) / len(c)) >= min_x_medio
+    ]
+    if not elegiveis:
+        return list(best)
+
+    cadeia = list(best)
+    celulas: dict[tuple[int, int, int], list[Vector]] = {}
+
+    def _indexar(indices: list[int]) -> None:
+        for idx in indices:
+            v = coords[idx]
+            celulas.setdefault(
+                (math.floor(v.x / gap), math.floor(v.y / gap), math.floor(v.z / gap)), []
+            ).append(v)
+
+    def _adjacente(comp: list[int]) -> bool:
+        for idx in comp:
+            v = coords[idx]
+            kx, ky, kz = math.floor(v.x / gap), math.floor(v.y / gap), math.floor(v.z / gap)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        for u in celulas.get((kx + dx, ky + dy, kz + dz), ()):
+                            dx_v, dy_v, dz_v = v.x - u.x, v.y - u.y, v.z - u.z
+                            if dx_v * dx_v + dy_v * dy_v + dz_v * dz_v <= gap2:
+                                return True
+        return False
+
+    _indexar(best)
+    mudou = True
+    while mudou and elegiveis:
+        mudou = False
+        restantes: list[list[int]] = []
+        for comp in elegiveis:
+            if _adjacente(comp):
+                cadeia.extend(comp)
+                _indexar(comp)
+                mudou = True
+            else:
+                restantes.append(comp)
+        elegiveis = restantes
+    return cadeia
+
+
 def _estimar_lado_braco(
     coords: list[Vector],
     z0: float,
@@ -173,7 +239,10 @@ def _estimar_lado_braco(
     if not valid_comps:
         return _fallback()
     best = max(valid_comps, key=lambda c: (max(coords[i].x * sinal for i in c), len(c)))
-    braco_verts = [coords[i] for i in best]
+    cadeia = _encaixar_cadeia_braco(
+        coords, comps, best, shoulder_z, w_chest, abs(shoulder_x_default), sinal, altura
+    )
+    braco_verts = [coords[i] for i in cadeia]
     if len(braco_verts) < 6:
         return _fallback()
 
@@ -205,6 +274,12 @@ def _estimar_lado_braco(
     elbow_padrao, wrist_padrao = shoulder_pos + arm_vec * 0.40, shoulder_pos + arm_vec * 0.80
     elbow = _centroide(faixa_cotovelo, elbow_padrao)
     wrist = _centroide(faixa_pulso, wrist_padrao)
+    if (
+        len(cadeia) > len(best)
+        and abs(elbow.y - elbow_padrao.y) <= 0.03 * altura
+        and elbow.x * sinal > elbow_padrao.x * sinal + 0.025 * altura
+    ):
+        elbow = elbow_padrao.copy()
     if elbow.x * sinal < w_chest * 0.85 or (tip.x * sinal > abs(shoulder_pos.x) and elbow.x * sinal < abs(shoulder_pos.x)):
         elbow.x = elbow_padrao.x
     if wrist.x * sinal < w_chest * 0.85 or (tip.x * sinal > abs(shoulder_pos.x) and wrist.x * sinal < abs(shoulder_pos.x)):
@@ -302,11 +377,13 @@ def estimar_marcos(obj) -> dict:
     leg_x_fb = max(0.065 * altura, 0.55 * torso_hw)
     xs_foot_L = [-v.x for v in coords if v.z <= z_min + 0.12 * altura and -foot_x_cap <= v.x < -0.01 * altura]
     xs_foot_R = [v.x for v in coords if v.z <= z_min + 0.12 * altura and 0.01 * altura < v.x <= foot_x_cap]
-    foot_x_L = _mediana(xs_foot_L, leg_x_fb)
-    foot_x_R = _mediana(xs_foot_R, leg_x_fb)
-    corridor_L = min(0.26 * altura, max(0.14 * altura, torso_hw * 1.10, foot_x_L + 0.08 * altura))
-    corridor_R = min(0.26 * altura, max(0.14 * altura, torso_hw * 1.10, foot_x_R + 0.08 * altura))
-    leg_x_max = min(0.24 * altura, max(0.13 * altura, torso_hw * 1.05))
+    xs_pe_L = [-v.x for v in coords if v.z <= z_min + 0.075 * altura and -foot_x_cap <= v.x < -0.01 * altura]
+    xs_pe_R = [v.x for v in coords if v.z <= z_min + 0.075 * altura and 0.01 * altura < v.x <= foot_x_cap]
+    foot_abs_L = _mediana(xs_foot_L, leg_x_fb)
+    foot_abs_R = _mediana(xs_foot_R, leg_x_fb)
+    corridor_L = min(0.26 * altura, max(0.14 * altura, torso_hw * 1.10, foot_abs_L + 0.08 * altura))
+    corridor_R = min(0.26 * altura, max(0.14 * altura, torso_hw * 1.10, foot_abs_R + 0.08 * altura))
+    leg_x_max = min(0.20 * altura, max(0.13 * altura, torso_hw * 1.05))
     xs_leg_L = (
         [v.x for v in coords if z_min + 0.10 * altura <= v.z <= leg_top_z - 0.03 * altura and -corridor_L <= v.x < -0.01 * altura]
         or [v.x for v in coords if z_min <= v.z <= leg_top_z - 0.01 * altura and -corridor_L <= v.x < -0.01 * altura]
@@ -317,6 +394,17 @@ def estimar_marcos(obj) -> dict:
     )
     leg_x_L = _clamped(_mediana(xs_leg_L, -leg_x_fb), -leg_x_max, -0.045 * altura)
     leg_x_R = _clamped(_mediana(xs_leg_R, leg_x_fb), 0.045 * altura, leg_x_max)
+    foot_x_max = min(0.24 * altura, leg_x_max + 0.075 * altura)
+    foot_x_L = _clamped(
+        -_mediana(xs_pe_L or xs_foot_L, abs(leg_x_L)),
+        max(-foot_x_max, leg_x_L - 0.075 * altura),
+        min(-0.045 * altura, leg_x_L + 0.075 * altura),
+    )
+    foot_x_R = _clamped(
+        _mediana(xs_pe_R or xs_foot_R, abs(leg_x_R)),
+        max(0.045 * altura, leg_x_R - 0.075 * altura),
+        min(foot_x_max, leg_x_R + 0.075 * altura),
+    )
 
     pes_y = sorted(v.y for v in coords if v.z <= ankle_z + 0.01 * altura and v.y > 0.0)
     foot_y = _clamped((pes_y[int(0.9 * (len(pes_y) - 1))] if pes_y else 0.12 * altura) * 0.85, 0.08 * altura, 0.15 * altura)
@@ -337,7 +425,8 @@ def estimar_marcos(obj) -> dict:
         "torso_back_y": torso_back_y, "torso_front_y": torso_front_y,
         "leg_top_z": leg_top_z, "hip_z": hip_z, "spine_z": spine_z, "spine1_z": spine1_z, "chest_z": chest_z,
         "chest_top_z": chest_top_z, "neck_z": neck_z, "head_top_z": head_top_z, "knee_z": knee_z, "ankle_z": ankle_z,
-        "leg_x_L": leg_x_L, "leg_x_R": leg_x_R, "foot_y": foot_y, "toe_y": toe_y,
+        "leg_x_L": leg_x_L, "leg_x_R": leg_x_R, "foot_x_L": foot_x_L, "foot_x_R": foot_x_R,
+        "foot_y": foot_y, "toe_y": toe_y,
         "braco_L": braco_L, "braco_R": braco_R,
         "shoulder_z": 0.5 * (braco_L["shoulder"].z + braco_R["shoulder"].z),
         "shoulder_x_L": braco_L["shoulder"].x, "shoulder_x_R": braco_R["shoulder"].x,

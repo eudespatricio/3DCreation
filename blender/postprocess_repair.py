@@ -135,6 +135,24 @@ def _colapsar_faces_degeneradas(bm, area_min: float = 1e-12) -> int:
     return colapsadas
 
 
+def _podar_micro_ilhas_residuais_bm(bm, *, permitir_bordas_abertas: bool = False) -> int:
+    """Remove micro-ilhas (< 0,5% das faces) quando ha casca principal >= 95%."""
+    if permitir_bordas_abertas or len(bm.faces) < 200:
+        return 0
+    comps = _componentes_faces_bm(bm)
+    if len(comps) <= 1:
+        return 0
+    total_f = float(len(bm.faces))
+    if max(len(c) for c in comps) < 0.95 * total_f:
+        return 0
+    ruido = [c for c in comps if len(c) < 0.005 * total_f]
+    if not ruido:
+        return 0
+    bmesh.ops.delete(bm, geom=[f for c in ruido for f in c], context="FACES")
+    _limpar_soltos_bm(bm)
+    return len(ruido)
+
+
 def reparar_malha(obj, permitir_bordas_abertas: bool = False) -> dict:
     """Solda, remove ilha solta e fecha buraco antes do export."""
     antes = (len(obj.data.vertices), len(obj.data.polygons))
@@ -148,6 +166,7 @@ def reparar_malha(obj, permitir_bordas_abertas: bool = False) -> dict:
         bmesh.ops.delete(bm, geom=slivers, context="FACES")
     _limpar_soltos_bm(bm)
     ilhas = _remover_ilhas_de_uma_face(bm, permitir_bordas_abertas=permitir_bordas_abertas)
+    ilhas += _podar_micro_ilhas_residuais_bm(bm, permitir_bordas_abertas=permitir_bordas_abertas)
     bordas_iniciais = _preencher_bordas_e_triangular(bm, permitir_bordas_abertas=permitir_bordas_abertas)
     relaxou = False
     for it in range(5):
@@ -172,6 +191,7 @@ def reparar_malha(obj, permitir_bordas_abertas: bool = False) -> dict:
             if excedentes_nm:
                 bmesh.ops.delete(bm, geom=list(excedentes_nm), context="FACES")
         _remover_ilhas_de_uma_face(bm, permitir_bordas_abertas=permitir_bordas_abertas)
+        ilhas += _podar_micro_ilhas_residuais_bm(bm, permitir_bordas_abertas=permitir_bordas_abertas)
         bordas_pos = _preencher_bordas_e_triangular(bm, permitir_bordas_abertas=permitir_bordas_abertas)
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
         nm_rest = sum(1 for e in bm.edges if (not e.is_manifold) and (not permitir_bordas_abertas or len(e.link_faces) != 1))
@@ -201,6 +221,8 @@ def _garantir_orientacao_externa_bm(bm) -> None:
     """Inverte cascas fechadas com winding consistente cujo volume assinado ficou negativo."""
     if not bm.faces:
         return
+    bm.verts.index_update()
+    bm.faces.index_update()
     visitadas: set = set()
     cascas_fechadas: list[tuple[float, list, list[float], list[float]]] = []
     for f0 in bm.faces:
@@ -386,9 +408,55 @@ def aplicar_voxel_solidify_retry(
     return reparar_malha(obj, permitir_bordas_abertas=False)
 
 
+def _eh_casca_fina_oca(obj, voxel_size: float) -> bool:
+    """Detecta casca dupla oca fina (ex.: elmo/armadura) cuja parede colapsaria no Voxel+Shrinkwrap."""
+    if obj is None or getattr(obj, "data", None) is None or not obj.data.polygons or voxel_size <= 0.0:
+        return False
+    exts = _extensoes_mesh(obj.data)
+    max_ext = max(exts) if exts else 0.0
+    diag = math.sqrt(sum(e * e for e in exts))
+    if max_ext <= 1e-6 or diag <= 1e-6:
+        return False
+
+    from mathutils.bvhtree import BVHTree
+
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1.8e-5)
+        bm.normal_update()
+        bm.faces.ensure_lookup_table()
+        if len(bm.faces) < 32:
+            return False
+        bvh = BVHTree.FromBMesh(bm)
+        step = max(1, len(bm.faces) // 360)
+        amostras = list(bm.faces)[::step]
+        eps = max(1e-5, diag * 5e-5)
+        max_dist = min(0.15 * diag, max(voxel_size * 4.0, 0.015 * max_ext))
+        opp_dists: list[float] = []
+        for f in amostras:
+            if f.normal.length <= 1e-6:
+                continue
+            n = f.normal.normalized()
+            c = f.calc_center_median()
+            loc, norm, _idx, dist = bvh.ray_cast(c - n * eps, -n, max_dist)
+            if loc is not None and norm is not None and norm.dot(n) < -0.35:
+                opp_dists.append(float(dist) + eps)
+    finally:
+        bm.free()
+
+    if len(opp_dists) < max(8, int(0.25 * len(amostras))):
+        return False
+    opp_dists.sort()
+    p50 = opp_dists[len(opp_dists) // 2]
+    return bool(p50 < max(voxel_size * 2.5, 0.004 * max_ext))
+
+
 def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float) -> None:
     exts = _extensoes_mesh(obj.data)
-    eh_folha_fina = max(exts) > 1e-6 and (min(exts) / max(exts)) < 0.08
+    max_ext = max(exts) if exts else 0.0
+    eh_folha_fina = max_ext > 1e-6 and (min(exts) / max_ext) < 0.08
+    eh_casca_fina = (not eh_folha_fina) and max_ext > 1e-6 and _eh_casca_fina_oca(obj, voxel_size)
     forcar_retry = os.environ.get("FORGE3D_RETRY_VOXEL_SOLIDIFY", "").strip() == "1"
     bo_inicial = 0
     bm = bmesh.new()
@@ -396,7 +464,7 @@ def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float) -> None:
         bm.from_mesh(obj.data)
         bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1.8e-5)
         bordas = [e for e in bm.edges if len(e.link_faces) == 1]
-        if (not eh_folha_fina) and 0 < len(bordas) <= 16:
+        if (not eh_folha_fina) and (not eh_casca_fina) and 0 < len(bordas) <= 64:
             bmesh.ops.holes_fill(bm, edges=bordas, sides=0)
             bordas = [e for e in bm.edges if len(e.link_faces) == 1]
         bo_inicial = len(bordas)
@@ -407,10 +475,17 @@ def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float) -> None:
 
     # Nunca usar holes_fill(sides=0) antes do voxel em malhas com bordas abertas grandes:
     # isso estica "lonas/teias" entre antenas, colunas e telhados. Solidify fino preserva 100% da silhueta.
-    usou_solidify = eh_folha_fina or bo_inicial > 0 or forcar_retry
+    usou_solidify = eh_folha_fina or eh_casca_fina or bo_inicial > 0 or forcar_retry
     if usou_solidify:
         mod_sol = obj.modifiers.new("forge3d_voxel_solidify", "SOLIDIFY")
-        mod_sol.thickness = voxel_size * (1.8 if eh_folha_fina else 2.2)
+        if eh_casca_fina:
+            # Parede minima (~0.010 * max_ext e >= 3.5 voxels) evita pinçamento no voxel e colapso de genero em cascas finas de armadura.
+            mod_sol.thickness = max(voxel_size * 3.5, max_ext * 0.010)
+        elif eh_folha_fina:
+            # Folha plana/manto fino precisa de espessura minima fisica (~0.008 * max_ext e >= 2.5 voxels) para fechar estanque sem pinçar.
+            mod_sol.thickness = max(voxel_size * 2.5, max_ext * 0.008)
+        else:
+            mod_sol.thickness = voxel_size * 1.0
         mod_sol.offset = 0.0
         _aplicar_mod(obj, mod_sol)
 
@@ -420,9 +495,9 @@ def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float) -> None:
         mod.use_smooth_shade = True
     _aplicar_mod(obj, mod)
 
-    if (not usou_solidify) or forcar_retry:
+    if (not eh_casca_fina) and ((not eh_folha_fina) or forcar_retry):
         mod_sw = obj.modifiers.new("forge3d_voxel_shrinkwrap", "SHRINKWRAP")
-        mod_sw.target, mod_sw.wrap_method, mod_sw.offset = sw_ref, "NEAREST_SURFACEPOINT", min(0.001, voxel_size * 0.2)
+        mod_sw.target, mod_sw.wrap_method, mod_sw.offset = sw_ref, "NEAREST_SURFACEPOINT", 0.0
         _aplicar_mod(obj, mod_sw)
 
     bm_p = bmesh.new()
@@ -454,24 +529,30 @@ def _remesh_voxel_preservando_partes(
     """Limpa nao-manifold via Voxel+Shrinkwrap (Solidify so em folha aberta/borda irrecuperavel), guardando oco."""
     if not eh_organico or not (obj and getattr(obj, "type", None) == "MESH" and obj.data and obj.data.vertices and obj.data.polygons):
         return False
-    orig_fill, _orig_comps = _aabb_fill_e_comps_bm(obj)
+    orig_topo = _contar_topo_bm(obj, weld_dist=1.8e-5)
+    orig_fechada_ok = orig_topo[0] == 0 and orig_topo[2] == 0 and not _tem_conflito_winding_bm(obj)
+    orig_fill, _orig_comps = _aabb_fill_e_comps_bm(obj) if orig_fechada_ok else (0.0, 0)
     backup_mesh = obj.data.copy()
     orig_exts = _extensoes_mesh(backup_mesh)
     max_ext = max(orig_exts) if orig_exts else 1.0
-    voxel_base = max(0.0035, min(0.006, max_ext / 210.0))
+    vs_probe = max(0.001, min(0.004, max_ext / 320.0))
+    eh_folha_ini = max_ext > 1e-6 and (min(orig_exts) / max_ext) < 0.08
+    eh_casca_ini = (not eh_folha_ini) and max_ext > 1e-6 and _eh_casca_fina_oca(obj, vs_probe)
+    voxel_base = vs_probe if eh_casca_ini else max(0.001, min(0.006, max_ext / 210.0))
     sw_ref = bpy.data.objects.new("forge3d_voxel_sw_ref", backup_mesh)
     sw_ref.matrix_world = obj.matrix_world.copy()
     bpy.context.collection.objects.link(sw_ref)
     sucesso = False
     try:
-        for idx, vs in enumerate((voxel_base, voxel_base * 0.6)):
+        for idx, vs in enumerate((voxel_base, max(0.001, voxel_base * 0.7))):
             if idx > 0:
                 _trocar_mesh_seguro(obj, backup_mesh.copy())
             _rodar_tentativa_voxel(obj, sw_ref, vs)
             cur_exts = _extensoes_mesh(obj.data)
             encolheu = (not obj.data.polygons) or any(cur < (1.0 - max_encolhimento_h) * orig for cur, orig in zip(cur_exts, orig_exts) if orig > 1e-4)
             cur_fill, _cur_comps = _aabb_fill_e_comps_bm(obj)
-            if not encolheu and not ((orig_fill > 0.05) and (cur_fill < 0.60 * orig_fill)):
+            hollow_colapsou = orig_fechada_ok and (orig_fill > 0.05) and (cur_fill < 0.60 * orig_fill)
+            if not encolheu and not hollow_colapsou and (orig_fechada_ok or cur_fill > 0.005):
                 sucesso = True
                 break
         if not sucesso:
@@ -501,8 +582,10 @@ def _criar_vg_protecao(obj) -> str | None:
     cx = 0.5 * (min(c.x for c in coords) + max(c.x for c in coords))
     vg_name = "forge3d_decimate_peso"
     vg_temp = obj.vertex_groups.new(name=vg_name)
-    cabeca, pes, maos, resto = [], [], [], []
-    z_cabeca, z_pes, z_mao_min, z_mao_max, x_mao = z_min + 0.76 * h, z_min + 0.14 * h, z_min + 0.30 * h, z_min + 0.70 * h, 0.25 * h
+    cabeca, pes, maos, pernas, resto = [], [], [], [], []
+    # DECIMATE Collapse (invert_vertex_group=False) preserva mais os pesos MENORES.
+    z_cabeca, z_pes, z_pernas = z_min + 0.78 * h, z_min + 0.14 * h, z_min + 0.50 * h
+    z_mao_min, z_mao_max, x_mao = z_min + 0.30 * h, z_min + 0.70 * h, 0.20 * h
     for v, co in zip(obj.data.vertices, coords):
         if co.z >= z_cabeca:
             cabeca.append(v.index)
@@ -510,12 +593,200 @@ def _criar_vg_protecao(obj) -> str | None:
             pes.append(v.index)
         elif z_mao_min <= co.z <= z_mao_max and abs(co.x - cx) >= x_mao:
             maos.append(v.index)
+        elif co.z <= z_pernas:
+            pernas.append(v.index)
         else:
             resto.append(v.index)
-    for grupo, peso in ((cabeca, 0.45), (pes, 0.55), (maos, 0.60), (resto, 1.0)):
+    for grupo, peso in ((cabeca, 0.35), (pes, 0.75), (maos, 0.45), (pernas, 0.85), (resto, 1.0)):
         if grupo:
             vg_temp.add(grupo, peso, "REPLACE")
     return vg_name
+
+
+def _smoothstep(t: float) -> float:
+    x = max(0.0, min(1.0, float(t)))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def _medir_bins_y_externo(
+    world_cos: list[Vector],
+    cx: float,
+    z_lo: float,
+    z_hi: float,
+    x_pl: float,
+    n_bins: int,
+) -> dict[int, list[tuple[float, float, list[float]]]]:
+    """Agrupa profundidade Y por fatia Z em cada lado externo (|x - cx| >= x_pl)."""
+    dz = (z_hi - z_lo) / float(n_bins)
+    por_lado: dict[int, dict[int, list[float]]] = {-1: {}, 1: {}}
+    for co in world_cos:
+        ax = abs(co.x - cx)
+        if ax < x_pl or co.z < z_lo or co.z > z_hi:
+            continue
+        lado = -1 if co.x < cx else 1
+        b = min(n_bins - 1, max(0, int((co.z - z_lo) / dz)))
+        por_lado[lado].setdefault(b, []).append(float(co.y))
+    bins_lado: dict[int, list[tuple[float, float, list[float]]]] = {-1: [], 1: []}
+    for lado in (-1, 1):
+        for b in sorted(por_lado[lado]):
+            ys = por_lado[lado][b]
+            if len(ys) >= 2:
+                bins_lado[lado].append((z_lo + (b + 0.5) * dz, sum(ys) / float(len(ys)), ys))
+    return bins_lado
+
+
+def _interpolar_perfil_z(perfil: list[tuple[float, float, float]], z: float) -> tuple[float, float]:
+    """Interpola (y_centroide, scale_y) ao longo das fatias Z populadas."""
+    if len(perfil) == 1 or z <= perfil[0][0]:
+        return perfil[0][1], perfil[0][2]
+    if z >= perfil[-1][0]:
+        return perfil[-1][1], perfil[-1][2]
+    for i in range(len(perfil) - 1):
+        z0, yc0, sc0 = perfil[i]
+        z1, yc1, sc1 = perfil[i + 1]
+        if z0 <= z <= z1:
+            t = (z - z0) / max(z1 - z0, 1e-8)
+            return yc0 + (yc1 - yc0) * t, sc0 + (sc1 - sc0) * t
+    return perfil[-1][1], perfil[-1][2]
+
+
+def afinar_maos_protuberantes_humanoide(
+    obj,
+    altura_min_z: float = 0.36,
+    altura_max_z: float = 0.64,
+    x_inicio: float = 0.20,
+    x_pleno: float = 0.23,
+    ratio_prof_y_max: float = 0.045,
+) -> dict:
+    """Afina maos/luvas protuberantes em Y no espaco mundo mantendo X/Z e silhueta frontal intactos."""
+    vazio = {"aplicado": False, "prof_y_antes_m": 0.0, "prof_y_depois_m": 0.0, "verts_ajustados": 0}
+    if obj is None or getattr(obj, "type", None) != "MESH" or getattr(obj, "data", None) is None:
+        return vazio
+    if not obj.data.vertices:
+        return vazio
+    if getattr(obj, "mode", "OBJECT") != "OBJECT" and hasattr(bpy.ops.object, "mode_set"):
+        _selecionar(obj)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    mw = obj.matrix_world.copy()
+    if abs(mw.determinant()) < 1e-12:
+        return vazio
+    mw_inv = mw.inverted()
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        if not bm.verts:
+            return vazio
+        world_cos = [mw @ v.co for v in bm.verts]
+        xs = [c.x for c in world_cos]
+        zs = [c.z for c in world_cos]
+        z_min, z_max = min(zs), max(zs)
+        h = z_max - z_min
+        if h <= 1e-6:
+            return vazio
+        cx = 0.5 * (min(xs) + max(xs))
+        z_lo = z_min + float(altura_min_z) * h
+        z_hi = z_min + float(altura_max_z) * h
+        if z_hi <= z_lo + 1e-6:
+            return vazio
+        x_in = float(x_inicio) * h
+        x_pl = float(x_pleno) * h
+        limiar_gatilho = 0.048 * h
+        prof_alvo = float(ratio_prof_y_max) * h
+        n_bins = 8
+        dz = (z_hi - z_lo) / float(n_bins)
+        z_fade = 0.03 * h
+
+        bins_brutos = _medir_bins_y_externo(world_cos, cx, z_lo, z_hi, x_pl, n_bins)
+        prof_antes = max(
+            (max(ys) - min(ys) for lado in (-1, 1) for _zc, _yc, ys in bins_brutos[lado]),
+            default=0.0,
+        )
+        if prof_antes <= limiar_gatilho:
+            return {
+                "aplicado": False,
+                "prof_y_antes_m": round(prof_antes, 5),
+                "prof_y_depois_m": round(prof_antes, 5),
+                "verts_ajustados": 0,
+            }
+
+        perfis_lado: dict[int, list[tuple[float, float, float]]] = {}
+        bins_espessos: dict[int, dict[int, tuple[float, float]]] = {-1: {}, 1: {}}
+        for lado in (-1, 1):
+            perfil: list[tuple[float, float, float]] = []
+            for zc, yc, ys in bins_brutos[lado]:
+                depth = max(ys) - min(ys)
+                sc = (prof_alvo / depth) if depth > limiar_gatilho else 1.0
+                perfil.append((zc, yc, sc))
+                if sc < 1.0:
+                    b_idx = min(n_bins - 1, max(0, int((zc - z_lo) / dz)))
+                    bins_espessos[lado][b_idx] = (yc, sc)
+            if any(sc < 1.0 for _zc, _yc, sc in perfil):
+                perfis_lado[lado] = perfil
+
+        if not perfis_lado:
+            return {
+                "aplicado": False,
+                "prof_y_antes_m": round(prof_antes, 5),
+                "prof_y_depois_m": round(prof_antes, 5),
+                "verts_ajustados": 0,
+            }
+
+        verts_ajustados = 0
+        for v, co in zip(bm.verts, world_cos):
+            lado = -1 if co.x < cx else 1
+            perfil = perfis_lado.get(lado)
+            if not perfil:
+                continue
+            ax = abs(co.x - cx)
+            if ax <= x_in or co.z < (z_lo - z_fade) or co.z > (z_hi + z_fade):
+                continue
+            wx = 1.0 if ax >= x_pl else _smoothstep((ax - x_in) / max(x_pl - x_in, 1e-8))
+            if co.z < z_lo:
+                wz = _smoothstep((co.z - (z_lo - z_fade)) / max(z_fade, 1e-8))
+            elif co.z > z_hi:
+                wz = _smoothstep(((z_hi + z_fade) - co.z) / max(z_fade, 1e-8))
+            else:
+                wz = 1.0
+            yc_loc, sc_loc = _interpolar_perfil_z(perfil, float(co.z))
+            if z_lo <= co.z <= z_hi:
+                b_v = min(n_bins - 1, max(0, int((co.z - z_lo) / dz)))
+                if b_v in bins_espessos[lado]:
+                    yc_bin, sc_bin = bins_espessos[lado][b_v]
+                    if sc_bin < sc_loc:
+                        sc_loc = sc_bin
+                        yc_loc = yc_bin
+            sc_eff = 1.0 + (wx * wz) * (sc_loc - 1.0)
+            new_y = yc_loc + (float(co.y) - yc_loc) * sc_eff
+            if abs(new_y - float(co.y)) > 1e-7:
+                v.co = mw_inv @ Vector((float(co.x), new_y, float(co.z)))
+                verts_ajustados += 1
+
+        if verts_ajustados == 0:
+            return {
+                "aplicado": False,
+                "prof_y_antes_m": round(prof_antes, 5),
+                "prof_y_depois_m": round(prof_antes, 5),
+                "verts_ajustados": 0,
+            }
+
+        world_pos = [mw @ v.co for v in bm.verts]
+        bins_pos = _medir_bins_y_externo(world_pos, cx, z_lo, z_hi, x_pl, n_bins)
+        prof_depois = max(
+            (max(ys) - min(ys) for lado in (-1, 1) for _zc, _yc, ys in bins_pos[lado]),
+            default=0.0,
+        )
+        bm.normal_update()
+        bm.to_mesh(obj.data)
+        obj.data.update()
+        return {
+            "aplicado": True,
+            "prof_y_antes_m": round(prof_antes, 5),
+            "prof_y_depois_m": round(prof_depois, 5),
+            "verts_ajustados": verts_ajustados,
+        }
+    finally:
+        bm.free()
 
 
 def _marcar_arestas_sharp(obj, angulo_graus: float) -> None:
@@ -529,7 +800,7 @@ def _marcar_arestas_sharp(obj, angulo_graus: float) -> None:
         obj.data.update()
 
 
-def _aplicar_decimate_passo(obj, ratio: float, vg_name: str | None = None, vg_factor: float = 0.30, *, preservar_arestas: bool = False) -> None:
+def _aplicar_decimate_passo(obj, ratio: float, vg_name: str | None = None, vg_factor: float = 0.65, *, preservar_arestas: bool = False) -> None:
     mod = obj.modifiers.new("forge3d_decimate", "DECIMATE")
     mod.ratio = max(0.01, min(1.0, float(ratio)))
     if preservar_arestas and hasattr(mod, "delimit"):
@@ -541,6 +812,16 @@ def _aplicar_decimate_passo(obj, ratio: float, vg_name: str | None = None, vg_fa
     _aplicar_mod(obj, mod)
 
 
+def _area_media_face_mundo(obj) -> float:
+    polys = getattr(getattr(obj, "data", None), "polygons", None)
+    if not polys:
+        return 1e-4
+    det = abs(obj.matrix_world.determinant())
+    escala_area = det ** (2.0 / 3.0) if det > 1e-12 else 1.0
+    area_tot = sum(float(p.area) for p in polys) * escala_area
+    return max(1e-8, area_tot / float(len(polys)))
+
+
 def _decimar_progressivo(obj, alvo_tris: int, proteger_cabeca_maos: bool, *, preservar_arestas: bool = False) -> int:
     for _passo in range(10):
         if (cur := malha_triangulada(obj)) <= alvo_tris or cur <= 4:
@@ -548,9 +829,18 @@ def _decimar_progressivo(obj, alvo_tris: int, proteger_cabeca_maos: bool, *, pre
         frac = (alvo_tris * 0.985) / float(cur)
         baixo_ratio = (alvo_tris / float(cur)) < 0.35
         ratio = max(0.45, frac) if baixo_ratio else frac
-        vg_name = None if baixo_ratio else (_criar_vg_protecao(obj) if (proteger_cabeca_maos and cur <= alvo_tris * 2.5) else None)
+        if proteger_cabeca_maos and cur <= alvo_tris * 6.0:
+            vg_name = _criar_vg_protecao(obj)
+            # No Blender 5.2 DECIMATE Collapse, vertex_group_factor soma offset ao erro quadrico (~area media da face).
+            # Escalar pela area media mundial mantem invariancia exata a escala (s^2) e adapta-se a densidade da malha.
+            a_med = _area_media_face_mundo(obj)
+            escala_vg = 8.0 if baixo_ratio else 13.5
+            vg_fator = max(1e-5, min(1.0, escala_vg * a_med))
+        else:
+            vg_name = None
+            vg_fator = 0.0
         try:
-            _aplicar_decimate_passo(obj, ratio, vg_name=vg_name, vg_factor=0.30, preservar_arestas=preservar_arestas)
+            _aplicar_decimate_passo(obj, ratio, vg_name=vg_name, vg_factor=vg_fator, preservar_arestas=preservar_arestas)
         finally:
             if vg_name is not None and (vg_ref := obj.vertex_groups.get(vg_name)) is not None:
                 obj.vertex_groups.remove(vg_ref)
@@ -564,6 +854,14 @@ def _decimar_progressivo(obj, alvo_tris: int, proteger_cabeca_maos: bool, *, pre
         if (novo_tris := malha_triangulada(obj)) >= tris_pos:
             break
         tris_pos = novo_tris
+    if preservar_arestas:
+        for _passo_relax in range(2):
+            if tris_pos <= alvo_tris or tris_pos <= 4:
+                break
+            _aplicar_decimate_passo(obj, (alvo_tris * 0.985) / float(tris_pos), preservar_arestas=False)
+            if (novo_tris := malha_triangulada(obj)) >= tris_pos:
+                break
+            tris_pos = novo_tris
     return tris_pos
 
 
@@ -576,6 +874,8 @@ def _tem_conflito_winding_bm(obj, weld_dist: float = 1.8e-5) -> bool:
         bm.from_mesh(obj.data)
         if weld_dist > 0.0 and bm.verts:
             bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=weld_dist)
+        bm.verts.index_update()
+        bm.faces.index_update()
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
         dir_edges: set[tuple[int, int]] = set()
         for f in bm.faces:
@@ -591,8 +891,129 @@ def _tem_conflito_winding_bm(obj, weld_dist: float = 1.8e-5) -> bool:
         bm.free()
 
 
+def _garantir_orientacao_mesh(obj) -> None:
+    if obj is None or getattr(obj, "type", None) != "MESH" or not obj.data.polygons:
+        return
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        _garantir_orientacao_externa_bm(bm)
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    finally:
+        bm.free()
+
+
+def abrir_capa_tubo_fechado(obj) -> dict:
+    """Se a capa foi reconstruida como tubo fechado, remove a metade frontal preservando o manto dorsal."""
+    if obj is None or getattr(obj, "type", None) != "MESH" or getattr(obj, "data", None) is None or len(obj.data.vertices) < 16:
+        return {"aplicado": False, "motivo": "malha_vazia"}
+    vs = [v.co for v in obj.data.vertices]
+    xs, zs = [v.x for v in vs], [v.z for v in vs]
+    w, h, cx, zmin = max(xs) - min(xs), max(zs) - min(zs), 0.5 * (min(xs) + max(xs)), min(zs)
+    if w < 1e-4 or h < 1e-4:
+        return {"aplicado": False, "motivo": "bbox_degenerada"}
+    cuts: list[float] = []
+    for frac in (0.20, 0.35, 0.50, 0.65, 0.80):
+        zt = zmin + frac * h
+        ys = sorted(v.y for v in vs if abs(v.z - zt) <= 0.04 * h and abs(v.x - cx) <= 0.14 * w)
+        if len(ys) >= 10:
+            gap, glo, ghi = max(((b - a, a, b) for a, b in zip(ys, ys[1:])), default=(0.0, 0.0, 0.0))
+            if gap >= 0.06 * h:
+                cuts.append(glo + 0.55 * (ghi - glo))
+    if len(cuts) < 3:
+        return {"aplicado": False, "motivo": "sem_tubo_fechado", "fatias_cavidade": len(cuts)}
+    y_cut = sorted(cuts)[len(cuts) // 2]
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
+        bmesh.ops.bisect_plane(
+            bm, geom=geom, plane_co=Vector((0.0, y_cut, 0.0)),
+            plane_no=Vector((0.0, 1.0, 0.0)), clear_outer=True, use_snap_center=False,
+        )
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    finally:
+        bm.free()
+    obj["forge3d_capa_tubo_aberto"] = 1
+    return {
+        "aplicado": True,
+        "fatias_cavidade": len(cuts),
+        "y_cut": round(float(y_cut), 5),
+        "faces_restantes": len(obj.data.polygons),
+    }
+
+
+def _solidificar_capa_aberta_low(obj) -> bool:
+    """Solidifica, remesha via Voxel e suaviza a capa aberta sem destruir a casca high de bake."""
+    if obj is None or getattr(obj, "type", None) != "MESH" or getattr(obj, "data", None) is None or not obj.data.polygons:
+        return False
+    obj["forge3d_capa_tubo_aberto"] = 0
+    backup = obj.data.copy()
+    try:
+        h = max(_extensoes_mesh(obj.data)[2], 1e-4)
+        mod_sol = obj.modifiers.new("forge3d_capa_sol", "SOLIDIFY")
+        mod_sol.thickness, mod_sol.offset = 0.015 * h, 0.0
+        _aplicar_mod(obj, mod_sol)
+        mod_vx = obj.modifiers.new("forge3d_capa_vx", "REMESH")
+        mod_vx.mode, mod_vx.voxel_size = "VOXEL", max(0.005, 0.0055 * h)
+        if hasattr(mod_vx, "use_smooth_shade"):
+            mod_vx.use_smooth_shade = True
+        _aplicar_mod(obj, mod_vx)
+        mod_cs = obj.modifiers.new("forge3d_capa_cs", "CORRECTIVE_SMOOTH")
+        mod_cs.factor, mod_cs.iterations = 0.35, 3
+        if hasattr(mod_cs, "smooth_type"):
+            mod_cs.smooth_type = "LENGTH_WEIGHTED"
+        _aplicar_mod(obj, mod_cs)
+        bm = bmesh.new()
+        try:
+            bm.from_mesh(obj.data)
+            bm.faces.ensure_lookup_table()
+            total_f = len(bm.faces)
+            if total_f > 0:
+                lixo = [f for c in _componentes_faces_bm(bm) if len(c) < 0.05 * float(total_f) for f in c]
+                if lixo and len(lixo) < total_f:
+                    bmesh.ops.delete(bm, geom=lixo, context="FACES")
+                    _limpar_soltos_bm(bm)
+                _garantir_orientacao_externa_bm(bm)
+                bm.to_mesh(obj.data)
+                obj.data.update()
+        finally:
+            bm.free()
+        if len(obj.data.polygons) < 4:
+            raise RuntimeError("solidificar_capa zerou malha")
+        if backup.users == 0:
+            bpy.data.meshes.remove(backup)
+        return True
+    except (RuntimeError, ValueError, TypeError, AttributeError) as exc:
+        print(f"[postprocess] aviso solidificar capa em {obj.name}: {exc}", file=sys.stderr)
+        _trocar_mesh_seguro(obj, backup)
+        return False
+
+
+def _tentar_voxel_pre_dec(obj, backup_pre_dec, *, aplicar_csmooth: bool) -> tuple[bool, None]:
+    """Restaura backup pre-decimate, tenta voxel remesh e cai para a malha decimada se falhar."""
+    dec_backup = obj.data.copy() if backup_pre_dec is not None else None
+    if backup_pre_dec is not None:
+        _trocar_mesh_seguro(obj, backup_pre_dec)
+    if _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=aplicar_csmooth):
+        if dec_backup is not None and dec_backup.users == 0:
+            bpy.data.meshes.remove(dec_backup)
+        return True, None
+    if dec_backup is not None:
+        _trocar_mesh_seguro(obj, dec_backup)
+    return False, None
+
+
 def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_fn=None, eh_organico: bool | None = None, angulo_sharp_graus: float = 38.0, permitir_bordas_abertas: bool = False) -> int:
     _ = taubin_fn
+    if (not permitir_bordas_abertas) and bool(obj.get("forge3d_capa_tubo_aberto")):
+        if _solidificar_capa_aberta_low(obj):
+            if alvo_tris > 0 and malha_triangulada(obj) > alvo_tris:
+                _decimar_progressivo(obj, alvo_tris, False)
+            _garantir_orientacao_mesh(obj)
+            return malha_triangulada(obj)
     ja_voxel_retry = _consumir_voxel_retry_feito(obj)
     forcar_voxel_retry = (
         not ja_voxel_retry
@@ -606,26 +1027,58 @@ def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_f
             if alvo_tris > 0 and malha_triangulada(obj) > alvo_tris:
                 _decimar_progressivo(obj, alvo_tris, proteger_cabeca_maos and eh_org_flag, preservar_arestas=not eh_org_flag)
         return malha_triangulada(obj)
+    casca_vai_voxel = False
+    if not permitir_bordas_abertas:
+        raw_nm, _rv, raw_open = _contar_topo_bm(obj, weld_dist=0.0)
+        w_nm, _wv, w_open = _contar_topo_bm(obj, weld_dist=1.8e-5)
+        exts_pre = _extensoes_mesh(obj.data)
+        vs_pre = max(0.001, min(0.004, (max(exts_pre) if exts_pre else 1.0) / 420.0))
+        # Casca dupla fina precisa ir intacta para Solidify+Voxel; reparar_malha antes costura/esmaga as duas paredes.
+        casca_vai_voxel = (w_open >= 20 or w_nm >= 20) and _eh_casca_fina_oca(obj, vs_pre)
+        if not casca_vai_voxel and ((raw_open - w_open) >= 16 or (raw_nm - w_nm) >= 16):
+            reparar_malha(obj, permitir_bordas_abertas=False)
+            tris = malha_triangulada(obj)
+            if tris <= alvo_tris:
+                return tris
     if not (bool(proteger_cabeca_maos) if eh_organico is None else bool(eh_organico)):
         exts_hs = _extensoes_mesh(obj.data)
-        voxel_hs = False
-        if (not permitir_bordas_abertas) and (
-            forcar_voxel_retry
-            or (max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.08 and _contar_topo_bm(obj, weld_dist=1.8e-5)[2] >= 20)
-        ):
-            voxel_hs = _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=False)
-        _marcar_arestas_sharp(obj, angulo_sharp_graus)
-        _decimar_progressivo(obj, alvo_tris, False, preservar_arestas=True)
-        if (not permitir_bordas_abertas) and (not voxel_hs) and max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.08 and _tem_conflito_winding_bm(obj):
-            if _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=False):
-                _marcar_arestas_sharp(obj, angulo_sharp_graus)
-                _decimar_progressivo(obj, alvo_tris, False, preservar_arestas=True)
+        espesso_hs = max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.035
+        tem_conflito_pre = (not permitir_bordas_abertas) and _tem_conflito_winding_bm(obj)
+        precisa_voxel_hs = forcar_voxel_retry or casca_vai_voxel or (espesso_hs and tem_conflito_pre) or (
+            max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.08 and _contar_topo_bm(obj, weld_dist=1.8e-5)[2] >= 20
+        )
+        voxel_hs = _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=False) if (not permitir_bordas_abertas and precisa_voxel_hs) else False
+        backup_hs = obj.data.copy() if (not permitir_bordas_abertas and not voxel_hs and obj.data is not None) else None
+        try:
+            _marcar_arestas_sharp(obj, angulo_sharp_graus)
+            _decimar_progressivo(obj, alvo_tris, False, preservar_arestas=True)
+            if (not permitir_bordas_abertas) and (not voxel_hs) and espesso_hs and (tem_conflito_pre or _tem_conflito_winding_bm(obj) or _contar_topo_bm(obj, weld_dist=1.8e-5)[2] > 0):
+                ok_fb, backup_hs = _tentar_voxel_pre_dec(obj, backup_hs, aplicar_csmooth=False)
+                if ok_fb:
+                    _marcar_arestas_sharp(obj, angulo_sharp_graus)
+                    _decimar_progressivo(obj, alvo_tris, False, preservar_arestas=True)
+        finally:
+            if backup_hs is not None and backup_hs.users == 0:
+                bpy.data.meshes.remove(backup_hs)
+        if not permitir_bordas_abertas:
+            _garantir_orientacao_mesh(obj)
         return malha_triangulada(obj)
-    if (voxel_tentado := (not permitir_bordas_abertas and (forcar_voxel_retry or (tris > max(alvo_tris * 2, 40_000) and _contar_nao_manifold(obj, weld_dist=1e-6)[0] >= 20)))):
+    tem_conflito_org = (not permitir_bordas_abertas) and _tem_conflito_winding_bm(obj)
+    if (voxel_tentado := (not permitir_bordas_abertas and (forcar_voxel_retry or casca_vai_voxel or tem_conflito_org or (tris > max(alvo_tris * 2, 40_000) and _contar_nao_manifold(obj, weld_dist=1e-6)[0] >= 20)))):
         _remesh_voxel_preservando_partes(obj)
-    tris_pos = _decimar_progressivo(obj, alvo_tris, proteger_cabeca_maos)
-    if proteger_cabeca_maos and not voxel_tentado and (tris_pos > alvo_tris or _contar_nao_manifold(obj)[0] >= 20) and _remesh_voxel_preservando_partes(obj):
-        _decimar_progressivo(obj, alvo_tris, proteger_cabeca_maos)
+    backup_pre_dec = obj.data.copy() if (not permitir_bordas_abertas and not voxel_tentado and obj.data is not None) else None
+    try:
+        tris_pos = _decimar_progressivo(obj, alvo_tris, proteger_cabeca_maos)
+        if (not permitir_bordas_abertas) and not voxel_tentado and (
+            (proteger_cabeca_maos and (tris_pos > alvo_tris or _contar_nao_manifold(obj)[0] >= 20))
+            or _tem_conflito_winding_bm(obj)
+        ):
+            ok_org, backup_pre_dec = _tentar_voxel_pre_dec(obj, backup_pre_dec, aplicar_csmooth=True)
+            if ok_org:
+                _decimar_progressivo(obj, alvo_tris, proteger_cabeca_maos)
+    finally:
+        if backup_pre_dec is not None and backup_pre_dec.users == 0:
+            bpy.data.meshes.remove(backup_pre_dec)
     if proteger_cabeca_maos and obj.data.vertices:
         bm_pos = bmesh.new()
         bm_pos.from_mesh(obj.data)
@@ -633,4 +1086,6 @@ def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_f
         bm_pos.to_mesh(obj.data)
         bm_pos.free()
         obj.data.update()
+    if not permitir_bordas_abertas:
+        _garantir_orientacao_mesh(obj)
     return malha_triangulada(obj)

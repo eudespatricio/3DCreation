@@ -312,7 +312,9 @@ def test_f03_ajustar_resolucao_orcamento_degrau_1024_e_piso_px(tmp_path: Path, m
         {"caminho": "boss_orm.png", "papel": "orm", "bytes": 1000},
     ]
     bpm.ajustar_resolucao_orcamento(object(), str(tmp_path), texs, str(glb_p), 2_000_000, lambda: None)
-    assert chamadas and all(px == 1024 for _, px in chamadas)
+    px_vistos = [px for _, px in chamadas]
+    assert px_vistos == [2048, 2048, 2048, 1024, 1024]
+    assert min(px_vistos) == 1024
 
     chamadas.clear()
     tamanho_simulado["bytes"] = 5_000_000

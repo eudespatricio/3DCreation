@@ -21,8 +21,8 @@ Leia nesta ordem, antes de qualquer ação:
 - **QC reprovado não publica.** Não existe flag para "publicar mesmo assim" (I5).
 - **O sistema tem que funcionar sem GPU.** Se a sua mudança torna a GPU obrigatória para o caminho
   `blocky`/`import`, está errada.
-- **Blender é 4.2.x, pinado, invocado por `subprocess`.** Nunca `pip install` no Python do Blender
-  (3.11 embutido). Dados entram e saem por arquivo JSON, nunca por stdout (I9).
+- **Blender é 5.2.x (5.2.5 LTS), pinado, invocado por `subprocess`.** Nunca `pip install` no Python do Blender
+  (3.13 embutido). Dados entram e saem por arquivo JSON, nunca por stdout (I9).
 - **Dados ficam em ext4.** Nenhum pipeline, spec ou destino aponta para `/mnt/c`; a sessão no
   Windows vê o repo por UNC e isso é o normal, não defeito (ver §Ambiente, I12).
 - **Não use nome de franquia em asset, tag, perfil ou arquivo.** `blocky_voxel`, nunca

@@ -82,7 +82,7 @@ não apenas redistribuir o mesh. Por isso a licença é gate de pipeline (D18, I
 |---|---|---|---|---|
 | R1 | `CUDA OOM` intermitente com dois modelos | alta | alto | lock de GPU + serialização + `doctor` medindo VRAM livre (I6) |
 | R2 | Diffusion não determinística ⇒ CI vermelho sem bug | alta | alto | D1/D2/D3 separados; CI só checa D1 (D7) |
-| R3 | API do `bpy`/exportador muda com versão do Blender | média | alto | Blender pinado 4.2.x + `doctor` (I9) |
+| R3 | API do `bpy`/exportador muda com versão do Blender | média | alto | Blender pinado 5.2.x + `doctor` (I9) |
 | R4 | Escala/rig do Roblox diferem do previsto | alta | médio | U1–U4 em `perfis-export.md`; QC só avisa até fechar |
 | R5 | Blender crash no pós-processo mata o lote | média | médio | retry 1× + checkpoint por item + isolamento por subprocesso |
 | R6 | I/O em `/mnt/c`/UNC degrada e quebra ferramenta | média | médio | recusa de caminho (I12) |

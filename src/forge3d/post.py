@@ -17,9 +17,9 @@ from .errors import ForgeError, erro_ambiente, erro_bpy
 
 __all__ = ["binario", "versao", "script", "executar", "preflight", "PIPELINE_VERSION"]
 
-PIPELINE_VERSION = "0.9.15"
-VERSAO_MIN = (4, 2)
-VERSAO_MAX = (4, 3)
+PIPELINE_VERSION = "0.9.16"
+VERSAO_MIN = (5, 2)
+VERSAO_MAX = (5, 3)
 
 
 def binario() -> str:
@@ -33,7 +33,7 @@ def binario() -> str:
     if candidato.is_file():
         return str(candidato)
     raise erro_ambiente(
-        "blender nao encontrado. Instale 4.2.x ou defina FORGE3D_BLENDER=/caminho/blender"
+        "blender nao encontrado. Instale 5.2.x ou defina FORGE3D_BLENDER=/caminho/blender"
     )
 
 
@@ -69,7 +69,7 @@ def preflight() -> tuple[bool, str]:
     except ForgeError as exc:
         return False, exc.mensagem
     if v[:2] < VERSAO_MIN or v[:2] >= VERSAO_MAX:
-        return False, f"blender {v[0]}.{v[1]} nao suportado (pinado em 4.2.x)"
+        return False, f"blender {v[0]}.{v[1]} nao suportado (pinado em 5.2.x)"
     return True, f"blender {v[0]}.{v[1]}.{v[2]}"
 
 

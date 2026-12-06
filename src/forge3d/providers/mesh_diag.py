@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .. import locks, paths
+from .. import locks, paths, post
 
 VERSAO = "0.1.12"
 MODELO_PADRAO = "triposr"
@@ -292,21 +292,22 @@ def mpfb2_cc0_disponivel() -> tuple[bool, str]:
     if not zip_path.is_file():
         return False, f"pacote CC0 ausente em {zip_path}"
 
+    ver_dir = f"{post.VERSAO_MIN[0]}.{post.VERSAO_MIN[1]}"
     mpfb_env = os.environ.get("FORGE3D_MPFB_DIR", "").strip()
     raizes_ext: list[Path] = []
     if mpfb_env:
         raizes_ext.append(Path(mpfb_env).expanduser())
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     if xdg:
-        raizes_ext.append(Path(xdg).expanduser() / "blender" / "4.2" / "extensions")
-    raizes_ext.append(Path.home() / ".config" / "blender" / "4.2" / "extensions")
+        raizes_ext.append(Path(xdg).expanduser() / "blender" / ver_dir / "extensions")
+    raizes_ext.append(Path.home() / ".config" / "blender" / ver_dir / "extensions")
 
     tem_addon = any(
         raiz.is_dir() and ((raiz / "__init__.py").is_file() or any(raiz.glob("**/mpfb/__init__.py")))
         for raiz in raizes_ext
     )
     if not tem_addon:
-        return False, "extensao Blender MPFB2 ausente em ~/.config/blender/4.2/extensions"
+        return False, f"extensao Blender MPFB2 ausente em ~/.config/blender/{ver_dir}/extensions"
     return True, f"pronto (MPFB2 + {zip_path.name})"
 
 

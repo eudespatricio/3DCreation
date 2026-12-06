@@ -40,7 +40,7 @@ Escopo mínimo que prova o desenho inteiro **sem GPU**:
 1. `spec/` com schema, normalização e regras B1–B10;
 2. `plan/` com chave de cache e estimativa;
 3. provider `blocky` (caixas + atlas Pillow) e provider `import`;
-4. `blender/postprocess.py` + `export.py` (4.2, JSON como canal);
+4. `blender/postprocess.py` + `export.py` (5.2 LTS, JSON como canal);
 5. `qc/` com G1–G9 exceto os que dependem de GPU;
 6. `publish/` atômico + manifesto + índice SQLite + ledger;
 7. CLI com os seis subcomandos e exit codes;
@@ -160,7 +160,7 @@ o `Animation` **116049702979137** (`Priority=Core`) toca no rig Motor6D no clien
 
 **Estado em 13/11/2026 — P6 + Ondas A–D (`v0.6.0`) fechadas:** `query` consulta o índice (filtros de
 projeto, perfil, tag e teto de tris); `forge3d migrate` sobe `spec@1`–`@3` → `spec@4` sem reescrever o
-documento nem inventar valor (D80/D89); o CI de PR roda `portoes`, `verificar` (Blender 4.2.0 pinado
+documento nem inventar valor (D80/D89); o CI de PR roda `portoes`, `verificar` (Blender 5.2.5 LTS pinado
 por sha256, pipeline real e `verify`) e `distribuicao` (wheel em venv limpo), D81; as Ondas A–D
 (`D89`–`D92`) entregaram `spec@4`/`manifest@4`, paridade Godot 4 + Roblox R15 (`Bone`/`SurfaceAppearance`/
 `Accessory` + `sync`), armadura modular manifold + bake PBR 360° + retarget 16 ossos/8 clipes, e QC V2 +

@@ -24,7 +24,7 @@ if __package__:
     )
     from .postprocess_repair import reparar_malha
     from .postprocess_scene import (
-        _escrever_concept_sidecar, animar, bbox_local, malha_triangulada,
+        _detectar_esqueleto_pelos_ossos, _escrever_concept_sidecar, animar, bbox_local, malha_triangulada,
         medir_geometria, recentrar_apos_pose_natural,
     )
 else:
@@ -38,7 +38,7 @@ else:
     from postprocess_normals_uv import _enquadrar_texturas_no_teto, aplicar_weighted_normal, suavizar_por_angulo
     from postprocess_repair import reparar_malha
     from postprocess_scene import (
-        _escrever_concept_sidecar, animar, bbox_local, malha_triangulada,
+        _detectar_esqueleto_pelos_ossos, _escrever_concept_sidecar, animar, bbox_local, malha_triangulada,
         medir_geometria, recentrar_apos_pose_natural,
     )
 
@@ -108,7 +108,8 @@ def _pos_escala_rig_e_animacao(
     pular_reparo_pos_escala: bool = False,
     perfil: dict | None = None,
     saida_dir: str | None = None,
-) -> tuple[list[dict], list[dict]]:
+    retornar_rig: bool = False,
+) -> tuple:
     ar = autorig_mod if autorig_mod is not None else autorig
     if not pular_reparo_pos_escala:
         _reparar_e_suavizar_pos_escala(
@@ -123,7 +124,19 @@ def _pos_escala_rig_e_animacao(
         )
 
     smart_fit_cfg = job.get("smart_fit") or item.get("smart_fit") or bruto.get("smart_fit")
-    if smart_fit_cfg:
+    sf_desativado = isinstance(smart_fit_cfg, dict) and smart_fit_cfg.get("ativo") is False
+    if not smart_fit_cfg and not sf_desativado:
+        if job.get("corpo_glb") or item.get("corpo_glb") or bruto.get("corpo_glb"):
+            smart_fit_cfg = {
+                "corpo_glb": job.get("corpo_glb") or item.get("corpo_glb") or bruto.get("corpo_glb"),
+            }
+        elif (
+            str(item.get("parte") or "").strip().lower() == "elmo"
+            and str(item.get("rota") or "").strip() in ("i23d", "mesh")
+            and not bruto.get("escala_preservada")
+        ):
+            smart_fit_cfg = {"auto_elmo_generico": True}
+    if smart_fit_cfg and not sf_desativado:
         try:
             if __package__:
                 from . import smart_fit
@@ -136,6 +149,10 @@ def _pos_escala_rig_e_animacao(
             if callable(fn_sf):
                 job_sf = dict(job)
                 job_sf.setdefault("smart_fit", smart_fit_cfg)
+                if perfil is not None and "perfil" not in job_sf:
+                    job_sf["perfil"] = perfil
+                if item and "item" not in job_sf:
+                    job_sf["item"] = item
                 corpo_obj = None
                 if isinstance(smart_fit_cfg, dict):
                     ref_corpo = (
@@ -148,15 +165,41 @@ def _pos_escala_rig_e_animacao(
                     fn_res = getattr(smart_fit, "_resolver_objeto_cena", None)
                     if ref_corpo is not None and callable(fn_res):
                         corpo_obj = fn_res(ref_corpo)
-                if corpo_obj is None:
+                if corpo_obj is None and not (
+                    isinstance(smart_fit_cfg, dict)
+                    and (smart_fit_cfg.get("corpo_glb") or smart_fit_cfg.get("auto_elmo_generico") or job.get("corpo_glb") or item.get("corpo_glb"))
+                ):
                     fn_det = getattr(smart_fit, "_detectar_corpo_cena", None)
                     if callable(fn_det):
                         corpo_obj = fn_det(peca_obj=obj, rig_obj=rig_obj)
                 if corpo_obj is obj:
                     corpo_obj = None
+                saida_eff = saida_dir if saida_dir is not None else (job.get("saida_dir") if isinstance(job, dict) else None)
+                if (
+                    saida_eff
+                    and (item.get("rota") in ("mesh", "i23d") or bruto.get("concept"))
+                    and isinstance(smart_fit_cfg, dict)
+                    and (smart_fit_cfg.get("corpo_glb") or job.get("corpo_glb") or item.get("corpo_glb"))
+                    and "g15_apose_ref" not in info_gerada
+                ):
+                    exportar(os.path.join(saida_eff, "_g15_apose_ref.glb"), [obj], False, com_animacao=False, export_tangents=False, export_image_format="NONE")
+                    info_gerada["g15_apose_ref"] = "_g15_apose_ref.glb"
                 info_sf = fn_sf(obj, job_sf, corpo_obj=corpo_obj, rig_obj=rig_obj)
                 if isinstance(info_sf, dict):
                     info_gerada["smart_fit"] = info_sf
+                if rig_obj is None and obj is not None:
+                    rig_vinc = (
+                        obj.parent
+                        if obj.parent is not None and getattr(obj.parent, "type", None) == "ARMATURE"
+                        else next(
+                            (m.object for m in obj.modifiers if m.type == "ARMATURE" and m.object is not None),
+                            None,
+                        )
+                    )
+                    if rig_vinc is not None:
+                        rig_obj = rig_vinc
+                        if not grupos:
+                            grupos.update({vg.name: vg for vg in obj.vertex_groups})
 
     if rig_obj is not None and grupos:
         if obj.parent is not rig_obj:
@@ -167,7 +210,12 @@ def _pos_escala_rig_e_animacao(
 
     perfil_eff = perfil if perfil is not None else (job.get("perfil") if isinstance(job, dict) else None)
     saida_eff = saida_dir if saida_dir is not None else (job.get("saida_dir") if isinstance(job, dict) else None)
-    if rig_obj is not None and bruto.get("schema") != "forge3d/bruto-blocky@1":
+    if (
+        rig_obj is not None
+        and bruto.get("schema") != "forge3d/bruto-blocky@1"
+        and str(item.get("tipo") or "") != "prop_equipavel"
+        and not bool(((info_gerada.get("smart_fit") or {}).get("transferir_pesos") or {}).get("aplicado"))
+    ):
         fn_res_post = getattr(ar, "resolver_postura_perfil", None)
         if callable(fn_res_post):
             cfg_post = fn_res_post(perfil_eff, item)
@@ -229,7 +277,27 @@ def _pos_escala_rig_e_animacao(
                 }
             ]
 
+    if retornar_rig:
+        return animacoes_geradas, sockets_extraidos, rig_obj
     return animacoes_geradas, sockets_extraidos
+
+
+def _sincronizar_pos_smart_fit(
+    obj,
+    rig_obj,
+    grupos: dict,
+    info_gerada: dict,
+    esqueleto_efetivo: str | None,
+    escala_preservada: bool,
+) -> tuple[dict, str | None, bool]:
+    sf = info_gerada.get("smart_fit") if isinstance(info_gerada.get("smart_fit"), dict) else {}
+    elmo_ok = bool((sf.get("posicionar_elmo") or {}).get("aplicado"))
+    if rig_obj is None:
+        return grupos, esqueleto_efetivo, bool(escala_preservada or elmo_ok)
+    grupos_out = grupos if grupos else {vg.name: vg for vg in obj.vertex_groups}
+    det = _detectar_esqueleto_pelos_ossos(rig_obj) or sf.get("esqueleto")
+    tp = sf.get("transferir_pesos") if isinstance(sf.get("transferir_pesos"), dict) else {}
+    return grupos_out, det or esqueleto_efetivo, bool(escala_preservada or tp.get("aplicado") or elmo_ok)
 
 
 def _montar_medidas_lod0(

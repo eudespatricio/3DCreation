@@ -17,7 +17,7 @@ do lado (`tools/ci_dist.sh` prova isso no CI). Alternativa dentro do venv do pr�
 
 ## 2. O que o host precisa
 
-| Comando | Blender 4.2.x | GPU |
+| Comando | Blender 5.2.x | GPU |
 |---|---|---|
 | `validate` · `plan` · `query` · `migrate` · `verify` | **não** | não |
 | `export-r15` · `export-anim` | **não** | não |
@@ -232,7 +232,7 @@ ele acusa em vez de confiar no manifesto antigo.
 
 1. Destino fora da allowlist → `2` no `plan` **e** no `run` (não só no `run`).
 2. `destino_exportacao` em `/mnt/<letra>` ou caminho UNC → `2` (`FORGE-E-PATH`); use ext4.
-3. Blender ausente ou fora de 4.2.x → `4` no `run` (só nele).
+3. Blender ausente ou fora de 5.2.x → `4` no `run` (só nele).
 4. `politica.falha: parar` não existe: o enum é `continuar` | `abortar`.
 5. Dois `run` de rota `mesh` ao mesmo tempo → o segundo sai `6`; é o lock, não bug: retry.
 6. `--only` recorta o **veredito**, não o I/O dos gates: `escala`/`pivo` ainda leem o glb

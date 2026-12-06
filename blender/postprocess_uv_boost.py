@@ -512,15 +512,16 @@ def aplicar_prioridade_uv_cabeca(
         return 0
 
     z_corte = z_min + float(z_frac_inicio) * h
-    uv_act_g = mesh.uv_layers.active or mesh.uv_layers[0]
-    uv_buf_all = array("f", [0.0] * (len(mesh.loops) * 2))
-    uv_act_g.data.foreach_get("uv", uv_buf_all)
-    r_min_g, r_max_g, _ = _metricas_densidade_uv_buf(mesh, uv_buf_all, None)
     escala = float(fator)
-    if r_min_g > 0.0 and r_max_g > 0.0:
-        escala = min(escala, math.sqrt(850.0 * r_min_g / r_max_g))
-    if escala < 1.05:
-        return 0
+    if escala > 1.0:
+        uv_act_g = mesh.uv_layers.active or mesh.uv_layers[0]
+        uv_buf_all = array("f", [0.0] * (len(mesh.loops) * 2))
+        uv_act_g.data.foreach_get("uv", uv_buf_all)
+        r_min_g, r_max_g, _ = _metricas_densidade_uv_buf(mesh, uv_buf_all, None)
+        if r_min_g > 0.0 and r_max_g > 0.0:
+            escala = min(escala, math.sqrt(850.0 * r_min_g / r_max_g))
+        if escala < 1.05:
+            return 0
     bm = bmesh.new()
     try:
         bm.from_mesh(mesh)

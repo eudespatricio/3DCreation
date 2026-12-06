@@ -131,7 +131,7 @@ class Forge3DStudioApp {
       if (checkObj?.detalhe) el.title = checkObj.detalhe;
     };
 
-    setPill('pill-blender', 'Blender 4.2', findCheck('blender'));
+    setPill('pill-blender', 'Blender 5.2', findCheck('blender'));
     setPill('pill-gpu', 'GPU', findCheck('gpu'), true);
     setPill('pill-estado', 'Estado ext4', findCheck('estado'));
 

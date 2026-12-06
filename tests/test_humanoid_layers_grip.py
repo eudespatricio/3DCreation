@@ -22,13 +22,13 @@ def _blender_bin() -> str:
     try:
         return post.binario()
     except ForgeError:
-        pytest.skip("Blender 4.2 ausente neste ambiente")
+        pytest.skip("Blender 5.2 ausente neste ambiente")
 
 
 def _tem_mpfb2() -> bool:
     xdg = os.environ.get("XDG_CONFIG_HOME")
     cfg_root = Path(xdg) if xdg else (Path.home() / ".config")
-    base = cfg_root / "blender" / "4.2" / "extensions"
+    base = cfg_root / "blender" / "5.2" / "extensions"
     return base.is_dir() and any(base.glob("**/mpfb/__init__.py"))
 
 

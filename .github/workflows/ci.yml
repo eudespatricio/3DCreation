@@ -48,13 +48,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1
-      - name: Blender 4.2.0 pinado e verificado (I9)
+      - name: Blender 5.2.5 LTS pinado e verificado (I9)
         run: |
           curl -fsSL -o /tmp/blender.tar.xz \
-            https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz
-          echo "4f4fd7646af01f6fee9d420408318381a6e52571268eb7cf9cd5033bd9e7a359  /tmp/blender.tar.xz" | sha256sum -c -
+            https://download.blender.org/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz
+          echo "6a93f1316ea794dec3027129fbc05f48b368184be25a8f993dd0301a6020a204  /tmp/blender.tar.xz" | sha256sum -c -
           tar -xf /tmp/blender.tar.xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/blender-4.2.0-linux-x64" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/blender-5.2.5-linux-x64" >> "$GITHUB_PATH"
       - name: Godot 4.3 headless pinado e verificado por sha256
         run: |
           curl -fsSL -o /tmp/godot.zip \

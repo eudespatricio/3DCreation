@@ -351,7 +351,7 @@ def test_kitbash_composer_dry_run(monkeypatch, tmp_path, capsys):
 def test_kitbash_composer_blender_headless_manifold_e_visual_qa(monkeypatch, tmp_path):
     ok_bl, razao = post.preflight()
     if not ok_bl:
-        pytest.skip(f"Blender 4.2.x indisponivel: {razao}")
+        pytest.skip(f"Blender 5.2.x indisponivel: {razao}")
 
     monkeypatch.delenv("FORGE3D_GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(cloud_ai, "_ler_arquivo_chave", lambda _nome: "")

@@ -45,7 +45,7 @@ def _rodar_blender_py(tmp_path: Path, codigo: str, *args: str) -> subprocess.Com
     except Exception:
         blender = shutil.which("blender") or ""
     if not blender or not Path(blender).is_file():
-        pytest.skip("Blender 4.2.x nao disponivel neste host")
+        pytest.skip("Blender 5.2.x nao disponivel neste host")
     script = tmp_path / "run_blender_probe.py"
     script.write_text(codigo, encoding="utf-8")
     proc = subprocess.run(

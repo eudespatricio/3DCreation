@@ -107,6 +107,33 @@ def _ossos_dedos_mao(
     return ossos
 
 
+def _ossos_pernas_lado(
+    nomes: tuple[str, ...],
+    pai_quadril: str,
+    leg_x: float,
+    foot_x: float,
+    cy: float,
+    hip_leg_z: float,
+    m: dict,
+    z0: float,
+    ml: float,
+) -> list[dict]:
+    """Constroi cadeia da perna (coxa, canela, pe e opcionalmente dedo) com joelho em ponto medio."""
+    knee_x = 0.5 * (leg_x + foot_x)
+    upper_n, lower_n, foot_n = nomes[0], nomes[1], nomes[2]
+    res = [
+        _osso(upper_n, pai_quadril, (leg_x, cy, hip_leg_z), (knee_x, cy, m["knee_z"]), ml),
+        _osso(lower_n, upper_n, (knee_x, cy, m["knee_z"]), (foot_x, cy, m["ankle_z"]), ml),
+        _osso(foot_n, lower_n, (foot_x, cy, m["ankle_z"]), (foot_x, cy + m["foot_y"], z0 + 0.02 * m["altura"]), ml),
+    ]
+    if len(nomes) > 3:
+        toe_n = nomes[3]
+        res.append(
+            _osso(toe_n, foot_n, (foot_x, cy + m["foot_y"], z0 + 0.02 * m["altura"]), (foot_x, cy + m["toe_y"], z0 + 0.012 * m["altura"]), ml)
+        )
+    return res
+
+
 def _construir_ossos(esqueleto: str, m: dict) -> list[dict]:
     z0 = m["z_min"]
     h = m["altura"]
@@ -114,9 +141,14 @@ def _construir_ossos(esqueleto: str, m: dict) -> list[dict]:
     ml = max(0.01 * h, 1e-3)
     bL = m["braco_L"]
     bR = m["braco_R"]
+    leg_x_l = float(m["leg_x_L"])
+    leg_x_r = float(m["leg_x_R"])
+    foot_x_l = float(m.get("foot_x_L", leg_x_l))
+    foot_x_r = float(m.get("foot_x_R", leg_x_r))
+    hip_leg_z = max(m["leg_top_z"] + 0.02 * h, m["hip_z"] - 0.015 * h)
 
     if esqueleto == "godot-humanoid@1":
-        return [
+        ossos_g = [
             _osso("Root", None, (0.0, 0.0, z0), (0.0, 0.0, z0 + 0.05 * h), ml),
             _osso("Hips", "Root", (0.0, cy, m["hip_z"]), (0.0, cy, m["spine_z"]), ml),
             _osso("Spine", "Hips", (0.0, cy, m["spine_z"]), (0.0, cy, m["spine1_z"]), ml),
@@ -132,15 +164,10 @@ def _construir_ossos(esqueleto: str, m: dict) -> list[dict]:
             _osso("UpperArm.R", "Shoulder.R", bR["shoulder"], bR["elbow"], ml),
             _osso("LowerArm.R", "UpperArm.R", bR["elbow"], bR["wrist"], ml),
             _osso("Hand.R", "LowerArm.R", bR["wrist"], bR["tip"], ml),
-            _osso("UpperLeg.L", "Hips", (m["leg_x_L"], cy, max(m["leg_top_z"] + 0.02 * h, m["hip_z"] - 0.015 * h)), (m["leg_x_L"], cy, m["knee_z"]), ml),
-            _osso("LowerLeg.L", "UpperLeg.L", (m["leg_x_L"], cy, m["knee_z"]), (m["leg_x_L"], cy, m["ankle_z"]), ml),
-            _osso("Foot.L", "LowerLeg.L", (m["leg_x_L"], cy, m["ankle_z"]), (m["leg_x_L"], cy + m["foot_y"], z0 + 0.02 * h), ml),
-            _osso("Toe.L", "Foot.L", (m["leg_x_L"], cy + m["foot_y"], z0 + 0.02 * h), (m["leg_x_L"], cy + m["toe_y"], z0 + 0.012 * h), ml),
-            _osso("UpperLeg.R", "Hips", (m["leg_x_R"], cy, max(m["leg_top_z"] + 0.02 * h, m["hip_z"] - 0.015 * h)), (m["leg_x_R"], cy, m["knee_z"]), ml),
-            _osso("LowerLeg.R", "UpperLeg.R", (m["leg_x_R"], cy, m["knee_z"]), (m["leg_x_R"], cy, m["ankle_z"]), ml),
-            _osso("Foot.R", "LowerLeg.R", (m["leg_x_R"], cy, m["ankle_z"]), (m["leg_x_R"], cy + m["foot_y"], z0 + 0.02 * h), ml),
-            _osso("Toe.R", "Foot.R", (m["leg_x_R"], cy + m["foot_y"], z0 + 0.02 * h), (m["leg_x_R"], cy + m["toe_y"], z0 + 0.012 * h), ml),
         ]
+        ossos_g.extend(_ossos_pernas_lado(("UpperLeg.L", "LowerLeg.L", "Foot.L", "Toe.L"), "Hips", leg_x_l, foot_x_l, cy, hip_leg_z, m, z0, ml))
+        ossos_g.extend(_ossos_pernas_lado(("UpperLeg.R", "LowerLeg.R", "Foot.R", "Toe.R"), "Hips", leg_x_r, foot_x_r, cy, hip_leg_z, m, z0, ml))
+        return ossos_g
     if esqueleto == "godot-humanoid-aa@1":
         head_h = max(m["head_top_z"] - m["neck_z"], 0.10 * h)
         torso_hw = float(m.get("torso_hw", 0.10 * h))
@@ -175,19 +202,10 @@ def _construir_ossos(esqueleto: str, m: dict) -> list[dict]:
         ]
         ossos_aa.extend(_ossos_dedos_mao("L", bL["wrist"], bL["tip"], h, ml))
         ossos_aa.extend(_ossos_dedos_mao("R", bR["wrist"], bR["tip"], h, ml))
-        ossos_aa.extend([
-            _osso("UpperLeg.L", "Hips", (m["leg_x_L"], cy, max(m["leg_top_z"] + 0.02 * h, m["hip_z"] - 0.015 * h)), (m["leg_x_L"], cy, m["knee_z"]), ml),
-            _osso("LowerLeg.L", "UpperLeg.L", (m["leg_x_L"], cy, m["knee_z"]), (m["leg_x_L"], cy, m["ankle_z"]), ml),
-            _osso("Foot.L", "LowerLeg.L", (m["leg_x_L"], cy, m["ankle_z"]), (m["leg_x_L"], cy + m["foot_y"], z0 + 0.02 * h), ml),
-            _osso("Toe.L", "Foot.L", (m["leg_x_L"], cy + m["foot_y"], z0 + 0.02 * h), (m["leg_x_L"], cy + m["toe_y"], z0 + 0.012 * h), ml),
-            _osso("UpperLeg.R", "Hips", (m["leg_x_R"], cy, max(m["leg_top_z"] + 0.02 * h, m["hip_z"] - 0.015 * h)), (m["leg_x_R"], cy, m["knee_z"]), ml),
-            _osso("LowerLeg.R", "UpperLeg.R", (m["leg_x_R"], cy, m["knee_z"]), (m["leg_x_R"], cy, m["ankle_z"]), ml),
-            _osso("Foot.R", "LowerLeg.R", (m["leg_x_R"], cy, m["ankle_z"]), (m["leg_x_R"], cy + m["foot_y"], z0 + 0.02 * h), ml),
-            _osso("Toe.R", "Foot.R", (m["leg_x_R"], cy + m["foot_y"], z0 + 0.02 * h), (m["leg_x_R"], cy + m["toe_y"], z0 + 0.012 * h), ml),
-        ])
+        ossos_aa.extend(_ossos_pernas_lado(("UpperLeg.L", "LowerLeg.L", "Foot.L", "Toe.L"), "Hips", leg_x_l, foot_x_l, cy, hip_leg_z, m, z0, ml))
+        ossos_aa.extend(_ossos_pernas_lado(("UpperLeg.R", "LowerLeg.R", "Foot.R", "Toe.R"), "Hips", leg_x_r, foot_x_r, cy, hip_leg_z, m, z0, ml))
         return ossos_aa
     if esqueleto == "r15@1":
-        hip_leg_z = max(m["leg_top_z"] + 0.02 * h, m["hip_z"] - 0.015 * h)
         # r15@1 nao possui osso Shoulder clavicular: ancora cabeca na junta do ombro para nao girar de dentro do torax.
         sh_l_x = math.copysign(
             max(abs(float(bL["clav_x"])), 0.92 * abs(float(bL["shoulder"].x))),
@@ -197,7 +215,7 @@ def _construir_ossos(esqueleto: str, m: dict) -> list[dict]:
             max(abs(float(bR["clav_x"])), 0.92 * abs(float(bR["shoulder"].x))),
             float(bR["clav_x"]) or float(bR["shoulder"].x) or 1.0,
         )
-        return [
+        ossos_r15 = [
             _osso("HumanoidRootPart", None, (0.0, 0.0, z0), (0.0, 0.0, z0 + 0.05 * h), ml),
             _osso("LowerTorso", "HumanoidRootPart", (0.0, cy, m["leg_top_z"]), (0.0, cy, m["spine_z"]), ml),
             _osso("UpperTorso", "LowerTorso", (0.0, cy, m["spine_z"]), (0.0, cy, m["chest_top_z"]), ml),
@@ -208,13 +226,10 @@ def _construir_ossos(esqueleto: str, m: dict) -> list[dict]:
             _osso("RightUpperArm", "UpperTorso", (sh_r_x, cy, bR["shoulder"].z), bR["elbow"], ml),
             _osso("RightLowerArm", "RightUpperArm", bR["elbow"], bR["wrist"], ml),
             _osso("RightHand", "RightLowerArm", bR["wrist"], bR["tip"], ml),
-            _osso("LeftUpperLeg", "LowerTorso", (m["leg_x_L"], cy, hip_leg_z), (m["leg_x_L"], cy, m["knee_z"]), ml),
-            _osso("LeftLowerLeg", "LeftUpperLeg", (m["leg_x_L"], cy, m["knee_z"]), (m["leg_x_L"], cy, m["ankle_z"]), ml),
-            _osso("LeftFoot", "LeftLowerLeg", (m["leg_x_L"], cy, m["ankle_z"]), (m["leg_x_L"], cy + m["foot_y"], z0 + 0.02 * h), ml),
-            _osso("RightUpperLeg", "LowerTorso", (m["leg_x_R"], cy, hip_leg_z), (m["leg_x_R"], cy, m["knee_z"]), ml),
-            _osso("RightLowerLeg", "RightUpperLeg", (m["leg_x_R"], cy, m["knee_z"]), (m["leg_x_R"], cy, m["ankle_z"]), ml),
-            _osso("RightFoot", "RightLowerLeg", (m["leg_x_R"], cy, m["ankle_z"]), (m["leg_x_R"], cy + m["foot_y"], z0 + 0.02 * h), ml),
         ]
+        ossos_r15.extend(_ossos_pernas_lado(("LeftUpperLeg", "LeftLowerLeg", "LeftFoot"), "LowerTorso", leg_x_l, foot_x_l, cy, hip_leg_z, m, z0, ml))
+        ossos_r15.extend(_ossos_pernas_lado(("RightUpperLeg", "RightLowerLeg", "RightFoot"), "LowerTorso", leg_x_r, foot_x_r, cy, hip_leg_z, m, z0, ml))
+        return ossos_r15
     raise ValueError(f"esqueleto nao suportado pelo auto-rig: {esqueleto}")
 
 
@@ -262,7 +277,7 @@ def _alinhar_roll_ossos(rig_obj) -> None:
                         alvo = n_canon.cross(eb_arm.y_axis)
                         if alvo.length > 1e-4:
                             alvos_braco[eb_arm.name] = alvo.normalized()
-                elif abs(n.x) >= 0.82 and abs(n.y) <= 0.30:
+                elif abs(n.x) >= 0.80 and abs(n.y) <= 0.30:
                     # Canoniza sinal lateral (+X) para simetria L/R e sem torcao de 180 deg
                     n_canon = n if n.x > 0.0 else -n
                     planos_lado[sup_n] = n_canon

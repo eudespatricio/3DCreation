@@ -32,7 +32,7 @@ Nada pendente: Q1 fechou em **D72** (`forge3d` fica) e Q7 em **D73** (LFS no rep
   `ucx` por peça com 2–4 hulls). `verify` 0 problemas nos 8 destinos. A parede cheia do lado fechado
   fechou em 11/11/2026 (GAP-047/D79): vão inteiro, sem boolean, G1 em 0.
 - **P6 — produto fechada** em 11/11/2026 (D80/D81): `forge3d migrate` (textual, sem inventar valor),
-  `verify` no CI de PR com Blender 4.2.0 conferido por sha256 e distribuição provada por
+  `verify` no CI de PR com Blender 5.2.5 LTS conferido por sha256 e distribuição provada por
   `tools/ci_dist.sh` (wheel → venv limpo → CLI fora do repo). `query` ganhou teste de índice e
   filtros no CI.
 - **Republicar `kit_mesh/arma.02`** quando a VRAM folgar: o lote ficou 1 bloqueado

@@ -11,7 +11,7 @@
 | GPU | RTX 3060 Laptop **6.144 MiB**, driver 617.42 | `/dev/dxg` presente, CUDA via WSL |
 | RAM | 15 GB | dois modelos grandes não coexistem |
 | Disco livre | 868 GB | orçamento de cache: 20 GB |
-| Blender | **4.2.0** em `/home/eudespatricio/.local/bin/blender` | Python **3.11** embutido |
+| Blender | **5.2.5 LTS** em `/home/eudespatricio/.local/bin/blender` | Python **3.13** embutido |
 | Python do sistema | 3.14.4 | **não usar** para o pacote |
 | Python via `uv` | 3.12.14 instalado | usar este |
 | Docker | disponível | opcional, não é caminho do v0 |
@@ -34,10 +34,10 @@ validação é `jsonschema`; `argparse` e `json` são stdlib. Instalar em segund
 
 | Item | Requisito | Verificação |
 |---|---|---|
-| Blender | `4.2.x` exato (major.minor) | `blender --version` no `doctor` |
+| Blender | `5.2.x` exato (major.minor) | `blender --version` no `doctor` |
 | Exportador glTF | habilitado (padrão) | `hasattr(bpy.ops.export_scene, 'gltf')` |
 | Draco | opcional | log do exportador |
-| Python do Blender | 3.11 — **não instalar pacote nele** | I9 |
+| Python do Blender | 3.13 — **não instalar pacote nele** | I9 |
 
 Scripts em `blender/` usam **somente** `bpy`, `bmesh`, `mathutils` e stdlib. Nenhum `pip install`
 dentro do Blender: isso contamina o DCC e quebra na próxima atualização.
@@ -139,7 +139,7 @@ FORGE3D_CONCEPT_E2E=1 .venv/bin/python -m pytest tests/test_concept_gpu.py -q  #
 ```
 
 `doctor` é a fonte de verdade do ambiente: ele falha com mensagem explícita, não com traceback. Ele
-verifica, no mínimo: Blender presente e `4.2.x`; exportador glTF disponível; VRAM livre agora;
+verifica, no mínimo: Blender presente e `5.2.x`; exportador glTF disponível; VRAM livre agora;
 `perfil` carregável; schema presente e válido; espaço em disco para cache; destino sob allowlist;
 modelos declarados na allowlist de licença.
 

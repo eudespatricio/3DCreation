@@ -94,14 +94,14 @@ Esperado: `{"escala":{"delta_pct":0.0},"pivo":{"delta_mm":0.0}}` dentro da toler
 
 ## I9 — Blender pinado e canal por arquivo `[P1]`
 
-Blender fora de `4.2.x` = falha de preflight. Scripts `bpy` leem e escrevem JSON em disco; nunca
+Blender fora de `5.2.x` = falha de preflight. Scripts `bpy` leem e escrevem JSON em disco; nunca
 dependem de stdout.
 
 ```bash
 forge3d doctor --json | python3 -c "import json,sys;d=json.load(sys.stdin);print(d['blender'])"
 grep -rn "pip install" blender/ || echo "OK: não instala no python do Blender"
 ```
-Esperado: `4.2.x` · `OK: não instala no python do Blender`.
+Esperado: `5.2.x` · `OK: não instala no python do Blender`.
 
 ## I10 — Proveniência completa `[P1]` `[P3]`
 
@@ -177,7 +177,7 @@ Esperado: `exit=0` e nenhuma linha `I15:`. `GameZero`/`jogo-roblox` podem aparec
 | I6 lock de GPU | **parcial** — `test_locks.py` cobre recusa e liberação; falta teste com dois *jobs* reais |
 | I7 licença | **parcial** — a allowlist comercial é asseverada em `test_concept.py`; falta exercitar a recusa |
 | I8 escala e pivô | **automatizado** — `test_i8_escala_e_pivo_conforme_perfil` |
-| I9 Blender pinado | **automatizado no CI** — `doctor` mede, `post.py` recusa ≠ 4.2.x e o job `verificar` baixa 4.2.0 conferindo sha256; `tools/ci_verify.sh` confere a versão no PATH |
+| I9 Blender pinado | **automatizado no CI** — `doctor` mede, `post.py` recusa ≠ 5.2.x e o job `verificar` baixa 5.2.5 LTS conferindo sha256 (`6a93f131...`); `tools/ci_verify.sh` confere a versão no PATH |
 | I10 proveniência | **automatizado** — schema + E2E `test_i10_verify_only_manifesto_provenance` |
 | I11 idempotência | **automatizado** — `test_i11_idempotencia_rerun_nao_trabalha` |
 | I12 caminhos proibidos | **automatizado** — `test_i12_recusa_mnt_e_unc` |

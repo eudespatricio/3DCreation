@@ -26,15 +26,7 @@ TIPOS_ORGANICOS = (
     "montaria",
 )
 PARTES_RIGIDAS = (
-    "elmo",
-    "ombreiras",
-    "peitoral",
-    "luvas",
-    "calcas",
-    "calças",
-    "botas",
-    "escudo",
-    "arma",
+    "elmo", "ombreiras", "peitoral", "luvas", "calcas", "calças", "botas", "escudo", "arma",
 )
 
 # Limiar compartilhado com src/forge3d/qc.py para decidir frente/costas humanoide sem ambiguidade.
@@ -220,7 +212,7 @@ def importar_fonte(arquivo: str) -> None:
     elif ext == ".obj":
         if bpy.app.version >= (4, 0, 0):
             bpy.ops.wm.obj_import(filepath=arquivo)
-        else:  # pragma: no cover - so 4.2 e suportado
+        else:  # pragma: no cover - so 5.2 e suportado
             bpy.ops.import_scene.obj(filepath=arquivo)
     elif ext == ".fbx":
         bpy.ops.import_scene.fbx(filepath=arquivo)
@@ -427,20 +419,25 @@ def _resolver_vistas_ortograficas(
     return resolvidas or None
 
 
+def _resolver_multiview_back_nativo(bruto_dir: str, bruto: dict) -> bool:
+    if bruto.get("multiview_back") is True:
+        return True
+    if bruto_dir:
+        i23d_res_p = os.path.join(bruto_dir, "i23d_resultado.json")
+        if os.path.isfile(i23d_res_p):
+            try:
+                return jload(i23d_res_p).get("multiview_back") is True
+            except (OSError, ValueError):
+                return False
+    return False
+
+
 def _escrever_concept_sidecar(saida_dir: str, nome_base: str, concept: dict) -> dict | None:
     """Grava sidecar de proveniencia do concept (D-06) e devolve o item de arquivo."""
     campos = (
-        "prompt_final",
-        "negativo",
-        "modelo",
-        "seed",
-        "revisao",
-        "versao",
-        "provider_conceito",
-        "largura_real",
-        "altura_real",
-        "referencia_estilo",
-        "referencia_estilo_sha256",
+        "prompt_final", "negativo", "modelo", "seed", "revisao", "versao",
+        "provider_conceito", "largura_real", "altura_real",
+        "referencia_estilo", "referencia_estilo_sha256",
     )
     dado = {c: concept[c] for c in campos if c in concept}
     if not dado:

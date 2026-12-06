@@ -6,6 +6,7 @@ import math
 import os
 import sys
 
+import bpy
 from mathutils import Matrix, Vector
 
 if __package__:
@@ -52,7 +53,72 @@ def _recentrar_na_origem(obj) -> None:
     _aplicar_transformes(obj)
 
 
-def canonicalizar(obj, tipo: str | None = None, frente_origem: str | None = None) -> dict:
+def _alinhar_yaw_prop_por_silhueta(obj, concept_path: str, tamanho: int = 64, margem: int = 4) -> dict:
+    """Desambigua giro de 180 graus em Z para prop_equipavel comparando silhueta frontal contra o concept."""
+    if not concept_path or not os.path.isfile(concept_path) or not getattr(obj, "data", None) or not obj.data.vertices:
+        return {}
+    img = bpy.data.images.load(concept_path, check_existing=False)
+    try:
+        w, h = int(img.size[0]), int(img.size[1])
+        if w <= 0 or h <= 0:
+            return {}
+        px, passo = list(img.pixels[:]), max(1, max(w, h) // 256)
+        usar_alpha = any(a < 0.99 for a in px[3::4][:: max(1, (len(px) // 4) // 256)])
+        r0, g0, b0 = px[0], px[1], px[2]
+        fg_pts = [
+            (x, y)
+            for y in range(0, h, passo)
+            for x in range(0, w, passo)
+            if (lambda i: (px[i + 3] > 0.5) if usar_alpha else (abs(px[i] - r0) + abs(px[i + 1] - g0) + abs(px[i + 2] - b0) > 0.20))(y * w * 4 + x * 4)
+        ]
+        if len(fg_pts) < 8:
+            return {}
+        x0, x1 = min(p[0] for p in fg_pts), max(p[0] for p in fg_pts)
+        y0, y1 = min(p[1] for p in fg_pts), max(p[1] for p in fg_pts)
+        cw, ch, inner = max(x1 - x0 + passo, 1), max(y1 - y0 + passo, 1), max(1, tamanho - 2 * margem)
+        sc_c = inner / float(max(cw, ch))
+        ox_c, oy_c = 0.5 * (tamanho - cw * sc_c), 0.5 * (tamanho - ch * sc_c)
+        mc = {(max(0, min(tamanho - 1, int(ox_c + (px_x - x0) * sc_c))), max(0, min(tamanho - 1, int(oy_c + (px_y - y0) * sc_c)))) for px_x, px_y in fg_pts}
+        xs = [float(v.co.x) for v in obj.data.vertices]
+        zs = [float(v.co.z) for v in obj.data.vertices]
+        min_x, max_x, min_z, max_z = min(xs), max(xs), min(zs), max(zs)
+        bw, bh = max(max_x - min_x, 1e-6), max(max_z - min_z, 1e-6)
+        sc_m = inner / float(max(bw, bh))
+        ox_m, oy_m = 0.5 * (tamanho - bw * sc_m), 0.5 * (tamanho - bh * sc_m)
+
+        def _grid(inv_x: bool) -> set[tuple[int, int]]:
+            u0 = min_x if inv_x else -max_x
+            grade: set[tuple[int, int]] = set()
+            for poly in obj.data.polygons:
+                if len(poly.vertices) < 3:
+                    continue
+                gxs = [max(0, min(tamanho - 1, int(ox_m + ((xs[vi] if inv_x else -xs[vi]) - u0) * sc_m))) for vi in poly.vertices]
+                gzs = [max(0, min(tamanho - 1, int(oy_m + (zs[vi] - min_z) * sc_m))) for vi in poly.vertices]
+                for ix in range(min(gxs), max(gxs) + 1):
+                    for iz in range(min(gzs), max(gzs) + 1):
+                        grade.add((ix, iz))
+            return grade
+
+        m0, m180 = _grid(False), _grid(True)
+        iou_0 = len(mc & m0) / float(len(mc | m0) or 1)
+        iou_180 = len(mc & m180) / float(len(mc | m180) or 1)
+        if iou_180 > iou_0 + 0.04:
+            obj.matrix_world = Matrix.Rotation(math.pi, 4, "Z") @ obj.matrix_world
+            _aplicar_transformes(obj)
+            _recentrar_na_origem(obj)
+            return {"girado_silhueta_180": True, "iou_0": round(iou_0, 4), "iou_180": round(iou_180, 4)}
+        return {"girado_silhueta_180": False, "iou_0": round(iou_0, 4), "iou_180": round(iou_180, 4)}
+    finally:
+        if img.name in bpy.data.images and img.users == 0:
+            bpy.data.images.remove(img)
+
+
+def canonicalizar(
+    obj,
+    tipo: str | None = None,
+    frente_origem: str | None = None,
+    concept_path: str | None = None,
+) -> dict:
     """Altura em Z, largura em X, profundidade em Y, base em Z=0 (tools/normalize_mesh.py)."""
     minimo, maximo = bbox_local()
     extensao = maximo - minimo
@@ -181,6 +247,8 @@ def canonicalizar(obj, tipo: str | None = None, frente_origem: str | None = None
                 info["score_frente"] = round(sf, 5)
     elif tipo in ("personagem_humanoide", "criatura"):
         info.update(_alinhar_frente_humanoide(obj))
+    if tipo == "prop_equipavel" and concept_path:
+        info.update(_alinhar_yaw_prop_por_silhueta(obj, concept_path))
     return info
 
 

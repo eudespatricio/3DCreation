@@ -25,7 +25,7 @@ def _exigir_blender() -> str:
     try:
         return post_mod.binario()
     except Exception:
-        pytest.skip("Blender 4.2 headless nao disponivel neste host")
+        pytest.skip("Blender 5.2 headless nao disponivel neste host")
 
 
 def _encontrar_godot() -> str | None:

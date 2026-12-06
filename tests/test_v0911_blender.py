@@ -30,7 +30,7 @@ def _exigir_blender() -> str:
     except Exception:
         blender = None
     if not blender:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
     return blender
 
 

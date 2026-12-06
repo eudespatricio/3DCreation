@@ -351,3 +351,38 @@ def convexidade(
         "degeneradas": degeneradas,
         "convexo": concavas == 0 and degeneradas == 0 and len(grupos) >= 1,
     }
+
+
+def avaliar_smart_fit_colisao(medidas: dict, resultado: dict | None = None) -> dict:
+    """Valida que operacoes Smart-Fit nao deixaram colisoes triangulares ou penetracoes."""
+    sf = next(
+        (
+            orig["smart_fit"]
+            for orig in (
+                medidas,
+                medidas.get("gerada") if isinstance(medidas, dict) else None,
+                resultado,
+            )
+            if isinstance(orig, dict) and isinstance(orig.get("smart_fit"), dict)
+        ),
+        None,
+    )
+    if sf is None:
+        return {"aplicavel": False, "aprovado": True, "colisoes_tri": 0, "penetracoes_verts": 0, "motivos": []}
+
+    blocos = [v for v in sf.values() if isinstance(v, dict) and ("colisoes_tri" in v or "penetracoes_verts" in v)]
+    if not blocos and ("colisoes_tri" in sf or "penetracoes_verts" in sf):
+        blocos = [sf]
+    if not blocos:
+        return {"aplicavel": False, "aprovado": True, "colisoes_tri": 0, "penetracoes_verts": 0, "motivos": []}
+
+    colisoes_tri = sum(int(b.get("colisoes_tri", 0)) for b in blocos)
+    penetracoes_verts = sum(int(b.get("penetracoes_verts", 0)) for b in blocos)
+    aprovado = colisoes_tri == 0 and penetracoes_verts == 0
+    return {
+        "aplicavel": True,
+        "aprovado": aprovado,
+        "colisoes_tri": colisoes_tri,
+        "penetracoes_verts": penetracoes_verts,
+        "motivos": [] if aprovado else ["smart_fit_colisao_corpo"],
+    }

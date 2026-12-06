@@ -1,4 +1,4 @@
-"""Testes comportamentais independentes (@pytest.mark.blender, Sem Oraculo Comprado) para Onda 6 no Blender 4.2 headless."""
+"""Testes comportamentais independentes (@pytest.mark.blender, Sem Oraculo Comprado) para Onda 6 no Blender 5.2 headless."""
 
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ RAIZ = Path(__file__).resolve().parents[1]
 _BLENDER_DIR = RAIZ / "blender"
 
 _STAGING_GLBS: tuple[tuple[str, Path], ...] = (
-    ("egg_dracorex_10", Path("/home/eudespatricio/.local/state/forge3d/staging/20261124T214422Z-0b7ade/egg.dracorex.10/bruto/modelo.glb")),
-    ("relic_placa_de_ambar_04", Path("/home/eudespatricio/.local/state/forge3d/staging/20261124T205613Z-f6ea7a/relic.placa_de_ambar.04/bruto/modelo.glb")),
-    ("relic_ovo_raro_de_gelo_05", Path("/home/eudespatricio/.local/state/forge3d/staging/20261124T210016Z-002329/relic.ovo_raro_de_gelo.05/bruto/modelo.glb")),
+    ("egg_dracorex_10", Path.home() / ".local/state/forge3d/staging/20261124T214422Z-0b7ade/egg.dracorex.10/bruto/modelo.glb"),
+    ("relic_placa_de_ambar_04", Path.home() / ".local/state/forge3d/staging/20261124T205613Z-f6ea7a/relic.placa_de_ambar.04/bruto/modelo.glb"),
+    ("relic_ovo_raro_de_gelo_05", Path.home() / ".local/state/forge3d/staging/20261124T210016Z-002329/relic.ovo_raro_de_gelo.05/bruto/modelo.glb"),
 )
 
 
@@ -36,7 +36,7 @@ def _exigir_blender() -> str:
     except Exception:
         blender = None
     if not blender:
-        pytest.skip("Blender 4.2 nao disponivel neste ambiente")
+        pytest.skip("Blender 5.2 nao disponivel neste ambiente")
     return blender
 
 

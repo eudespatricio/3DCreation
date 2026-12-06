@@ -24,7 +24,7 @@ def _req_godot() -> None:
 
 def _req_blender() -> None:
     if not has_blender():
-        pytest.skip("Blender 4.2 binary unavailable")
+        pytest.skip("Blender 5.2 binary unavailable")
 
 
 # ---------------------------------------------------------------------------

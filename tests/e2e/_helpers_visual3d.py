@@ -42,9 +42,9 @@ def run_tool(
 def run_blender_expr(
     code: str, *, env_overrides: Mapping[str, str] | None = None, timeout: int = 180
 ) -> subprocess.CompletedProcess[str]:
-    """Run an isolated Blender 4.2.x background expression subprocess."""
+    """Run an isolated Blender 5.2.x background expression subprocess."""
     blender_bin = find_blender()
-    assert blender_bin is not None, "Blender 4.2.x binary unavailable in environment"
+    assert blender_bin is not None, "Blender 5.2.x binary unavailable in environment"
     env = dict(os.environ)
     env["FORGE3D_CYCLES_DEVICE"] = "CPU"
     if env_overrides:
@@ -58,7 +58,7 @@ def run_blender_expr(
 def mpfb_sandbox_env(sandbox_dir: Path) -> dict[str, str]:
     """Expose host MPFB2 extension/assets read-only while sandboxing Blender user config/resources."""
     home = Path.home()
-    host_cfg = home / ".config" / "blender" / "4.2" / "config"
+    host_cfg = home / ".config" / "blender" / "5.2" / "config"
     blender_res = sandbox_dir / "blender_res"
     sandbox_cfg = blender_res / "config"
     sandbox_cfg.mkdir(parents=True, exist_ok=True)
@@ -67,8 +67,8 @@ def mpfb_sandbox_env(sandbox_dir: Path) -> dict[str, str]:
     return {
         "BLENDER_USER_RESOURCES": str(blender_res),
         "BLENDER_USER_CONFIG": str(sandbox_cfg),
-        "BLENDER_USER_EXTENSIONS": str(home / ".config" / "blender" / "4.2" / "extensions"),
-        "FORGE3D_MPFB_DIR": str(home / ".config" / "blender" / "4.2" / "extensions" / "user_default" / "mpfb"),
+        "BLENDER_USER_EXTENSIONS": str(home / ".config" / "blender" / "5.2" / "extensions"),
+        "FORGE3D_MPFB_DIR": str(home / ".config" / "blender" / "5.2" / "extensions" / "user_default" / "mpfb"),
         "FORGE3D_MPFB_ASSETS": str(home / ".cache" / "forge3d" / "mpfb_assets"),
         "FORGE3D_MPFB_ASSETS_ZIP": str(home / ".cache" / "forge3d" / "mpfb_assets" / "makehuman_system_assets_cc0.zip"),
         "FORGE3D_VENV_I23D": str(home / ".cache" / "forge3d" / "venv-i23d"),

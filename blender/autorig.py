@@ -1,4 +1,4 @@
-"""Auto-rigging orgânico e animações multi-clipe para Blender 4.2 (Fase B).
+"""Auto-rigging orgânico e animações multi-clipe para Blender 5.2 (Fase B).
 
 Usa **apenas** ``bpy``, ``bmesh``, ``mathutils`` e stdlib (sem Pillow, sem numpy).
 Convenção canônica da malha: +Z para cima, base em Z=0, frente +Y, X centrado em 0,

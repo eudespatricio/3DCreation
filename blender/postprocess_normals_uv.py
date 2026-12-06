@@ -62,19 +62,32 @@ def _resolver_config_suavizacao(job: dict, bruto: dict) -> dict:
         if ("corrective_smooth" in cfg and cfg["corrective_smooth"] is not None)
         else eh_organico
     )
+    marcar_sharp = (
+        bool(cfg["marcar_sharp"])
+        if ("marcar_sharp" in cfg and cfg["marcar_sharp"] is not None)
+        else not (eh_organico and not weighted_normals)
+    )
     return {
         "modo": "organico" if eh_organico else "hard_surface", "eh_organico": eh_organico,
         "angulo_graus": angulo_graus, "weighted_normals": weighted_normals,
-        "corrective_smooth": corrective_smooth,
+        "corrective_smooth": corrective_smooth, "marcar_sharp": marcar_sharp,
         "soldar_componentes_organicos": bool(cfg.get("soldar_componentes_organicos", False)),
     }
 
 
-def suavizar_por_angulo(obj, angulo_graus: float = 65.0) -> dict:
-    """Smooth shading real por angulo diedro + custom split normals ponderadas por angulo."""
+def suavizar_por_angulo(obj, angulo_graus: float = 65.0, marcar_sharp: bool = True) -> dict:
+    """Smooth shading real por angulo diedro + custom split normals (sem sharp splits se marcar_sharp=False)."""
     if obj is None or obj.type != "MESH" or obj.data is None:
-        return {"angulo_graus": float(angulo_graus), "arestas_vivas": 0, "custom_normals": False}
+        return {
+            "angulo_graus": float(angulo_graus), "arestas_vivas": 0,
+            "custom_normals": False, "marcar_sharp": bool(marcar_sharp),
+        }
     me = obj.data
+    sem_sharp_obj = bool(
+        (hasattr(obj, "get") and obj.get("_forge3d_sem_sharp"))
+        or (hasattr(me, "get") and me.get("_forge3d_sem_sharp"))
+    )
+    aplicar_sharp = bool(marcar_sharp) and not sem_sharp_obj
     _selecionar(obj)
     if getattr(me, "has_custom_normals", False):
         try:
@@ -85,11 +98,18 @@ def suavizar_por_angulo(obj, angulo_graus: float = 65.0) -> dict:
         poly.use_smooth = True
     me.shade_smooth()
     rad = math.radians(float(angulo_graus))
-    me.set_sharp_from_angle(angle=rad)
-    me.update()
-
-    sharp_attr = me.attributes.get("sharp_edge")
-    sharp_indices = {i for i, d in enumerate(sharp_attr.data) if d.value} if sharp_attr is not None else set()
+    if aplicar_sharp:
+        me.set_sharp_from_angle(angle=rad)
+        me.update()
+        sharp_attr = me.attributes.get("sharp_edge")
+        sharp_indices = {i for i, d in enumerate(sharp_attr.data) if d.value} if sharp_attr is not None else set()
+    else:
+        for edge in me.edges:
+            edge.use_edge_sharp = False
+        if "sharp_edge" in me.attributes:
+            me.attributes.remove(me.attributes["sharp_edge"])
+        me.update()
+        sharp_indices = set()
 
     if len(me.loops) > 0 and len(me.polygons) > 0:
         bm = bmesh.new()
@@ -100,7 +120,9 @@ def suavizar_por_angulo(obj, angulo_graus: float = 65.0) -> dict:
             bm.verts.ensure_lookup_table()
             bm.normal_update()
             for e in bm.edges:
-                if e.index in sharp_indices or len(e.link_faces) != 2:
+                if not aplicar_sharp:
+                    e.smooth = True
+                elif e.index in sharp_indices or len(e.link_faces) != 2:
                     e.smooth = False
                     sharp_indices.add(e.index)
                 else:
@@ -145,6 +167,7 @@ def suavizar_por_angulo(obj, angulo_graus: float = 65.0) -> dict:
     return {
         "angulo_graus": float(angulo_graus), "arestas_vivas": len(sharp_indices),
         "custom_normals": bool(getattr(me, "has_custom_normals", False)),
+        "marcar_sharp": aplicar_sharp,
     }
 
 
@@ -562,7 +585,16 @@ def _preparar_contexto_bake_pos_escala(
     def _suavizar_cb(alvo_o, a: float = angulo_smooth_final) -> dict:
         if alvo_o is obj:
             return info_gerada.get("smooth_pos_escala") or info_gerada.get("smooth") or {"angulo_graus": float(a), "arestas_vivas": 0, "custom_normals": True}
-        return suavizar_por_angulo(alvo_o, angulo_graus=a)
+        smooth_info = info_gerada.get("smooth_pos_escala") or info_gerada.get("smooth")
+        marcar_sharp_cb = (
+            bool(smooth_info["marcar_sharp"])
+            if isinstance(smooth_info, dict) and "marcar_sharp" in smooth_info
+            else not bool(
+                (hasattr(obj, "get") and obj.get("_forge3d_sem_sharp"))
+                or (getattr(obj, "data", None) is not None and hasattr(obj.data, "get") and obj.data.get("_forge3d_sem_sharp"))
+            )
+        )
+        return suavizar_por_angulo(alvo_o, angulo_graus=a, marcar_sharp=marcar_sharp_cb)
 
     def _uv_cb(alvo_o) -> str:
         if alvo_o is obj and alvo_o.data.uv_layers:

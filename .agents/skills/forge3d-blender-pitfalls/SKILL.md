@@ -1,17 +1,25 @@
 ---
 name: forge3d-blender-pitfalls
 description: >-
-  Use when editing Blender 4.2 bpy scripts (UV unwrap, lightmap, PBR bake,
+  Use when editing Blender 5.2 bpy scripts (UV unwrap, lightmap, PBR bake,
   convex colliders, R15 bone split, geodesic skinning, G16 deformation),
   running headless Blender diagnostics, or editing Forge3D multiview/i23d
   providers and QC gates in 3DCreation to avoid measured regressions and slow loops.
 ---
 
-# Forge3D Blender 4.2 & Multiview Pitfalls
+# Forge3D Blender 5.2 & Multiview Pitfalls
 
-## 1. Blender `bpy` RNA Use-After-Free (`mode_set`)
-- `bpy.ops.object.mode_set(mode="EDIT" | "OBJECT")` realoca arrays `CustomData` em C e invalida referências Python anteriores (ex.: `lm = obj.data.uv_layers.new(...)`).
-- **Regra**: capture strings/primitivos (`nome_lm = lm.name`) **antes** de `mode_set()` ou rebusque por nome após voltar a `OBJECT`. Caso contrário, acessar `lm.name` explode com `UnicodeDecodeError` por memória liberada.
+## 1. Blender `bpy` RNA Use-After-Free (`mode_set` / `EditMode` / `bmesh`)
+- `bpy.ops.object.mode_set(mode="EDIT" | "OBJECT")` e `bmesh.from_edit_mesh`/`to_mesh` realocam arrays `CustomData` em C e invalidam referências Python RNA anteriores (ex.: `lm = obj.data.uv_layers.new(...)`, `uv_clean`, `uv_atlas`).
+- **Regra**: capture strings/primitivos (`nome_lm = lm.name`) **antes** de entrar em `EditMode`/`bmesh` ou rebusque por nome (`obj.data.uv_layers[nome]`) após voltar a `OBJECT`. Caso contrário, acessar `uv.name`/`uv.active` explode com `UnicodeDecodeError` ou `ReferenceError` por memória liberada.
+
+## 1b. Blender 5.2 Slotted Actions (`action.fcurves` removido)
+- No Blender 5.2, `Action.fcurves` foi removido em favor de **Slotted Actions**: F-Curves vivem em `Channelbag` dentro de `layers`/`strips` por `slot`.
+- **Regra**: itere slots com `bpy_extras.anim_utils.action_get_channelbag_for_slot(acao, slot)` (lendo `cb.fcurves` se `cb is not None`) e ao atribuir `rig.animation_data.action = acao`, vincule também `rig.animation_data.action_slot = acao.slots[0]` (quando `hasattr(rig.animation_data, "action_slot")` e `acao.slots`).
+
+## 1c. Blender 5.2 BMesh `dissolve_degenerate` (`triangulos colineares`)
+- No Blender 5.2+, `bmesh.ops.dissolve_degenerate` nao colapsa triangulos colineares de area ~0 cujas arestas excedem `dist`; faces puladas na extrusao abrem buracos preenchidos sem UV (`G3`).
+- **Regra**: após `dissolve_degenerate` + triangulação em malhas 2D (ex.: `blender/extrude_2d.py`), gire a maior aresta interna compartilhada com face não-degenerada via `_corrigir_tris_colineares_2d` antes de extrudir.
 
 ## 2. UV Unwrap & Cobertura (`G3`)
 - `smart_project` com `angle_limit=25°` estilhaça malhas i23d (~16k tris) em milhares de micro-ilhas (`uv_area_total < 1%`).

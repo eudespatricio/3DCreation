@@ -294,11 +294,11 @@ def test_blender_template_body_cabelo_mhclo_cc0_passa_g1(tmp_path):
     try:
         blender_bin = post.binario()
     except ForgeError:
-        pytest.skip("Blender 4.2 ausente")
+        pytest.skip("Blender 5.2 ausente")
 
     xdg = os.environ.get("XDG_CONFIG_HOME")
     cfg_root = Path(xdg) if xdg else (Path.home() / ".config")
-    mh_root = cfg_root / "blender" / "4.2" / "extensions" / ".user" / "user_default" / "mpfb" / "data" / "hair"
+    mh_root = cfg_root / "blender" / "5.2" / "extensions" / ".user" / "user_default" / "mpfb" / "data" / "hair"
     if not (mh_root / "long01" / "long01.mhclo").is_file():
         pytest.skip("pacote MPFB2 hair/long01 nao instalado neste ambiente")
 

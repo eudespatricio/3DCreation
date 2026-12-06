@@ -206,8 +206,20 @@ rig_w, _ = autorig.auto_rigar_por_tipo(w_rot, "winged_mount@1", _criar_armadura,
 sp_w, mi_w = _checar_pesos(w_rot)
 bones_w = {b.name: {"head": list(b.head_local), "tail": list(b.tail_local)} for b in rig_w.data.bones}
 socks_w = autorig.extrair_sockets(rig_w, w_rot)
+def _iter_action_fcurves(acao):
+    if hasattr(acao, "fcurves"):
+        return list(acao.fcurves)
+    from bpy_extras import anim_utils
+    fcs = []
+    for slot in getattr(acao, "slots", ()):
+        cb = anim_utils.action_get_channelbag_for_slot(acao, slot)
+        if cb is not None:
+            fcs.extend(cb.fcurves)
+    return fcs
+
+
 autorig.aplicar_animacoes_multi(rig_w, clipes_winged)
-bezier_cnt = sum(1 for a in bpy.data.actions for fc in a.fcurves for kp in fc.keyframe_points if kp.interpolation == "BEZIER")
+bezier_cnt = sum(1 for a in bpy.data.actions for fc in _iter_action_fcurves(a) for kp in fc.keyframe_points if kp.interpolation == "BEZIER")
 
 out_json.write_text(json.dumps({
     "q_ossos": sorted(bones_q),

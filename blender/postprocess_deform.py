@@ -8,6 +8,24 @@ from typing import Any
 import bpy
 
 
+def _action_fcurves(acao, anim_data=None) -> list:
+    """Retorna lista de F-Curves compativel com Blender 4.2 (fcurves) e 5.x (Slotted Actions)."""
+    if hasattr(acao, "fcurves"):
+        return list(acao.fcurves)
+    from bpy_extras import anim_utils
+
+    fcurves: list = []
+    for slot in getattr(acao, "slots", ()) or ():
+        cb = anim_utils.action_get_channelbag_for_slot(acao, slot)
+        if cb is not None:
+            fcurves.extend(cb.fcurves)
+    if not fcurves and anim_data is not None:
+        cb = anim_utils.animdata_get_channelbag_for_assigned_slot(anim_data)
+        if cb is not None:
+            fcurves.extend(cb.fcurves)
+    return fcurves
+
+
 def _resolver_acao(nome: str, rig_name: str):
     acoes = bpy.data.actions
     for cand in (f"{nome}_{rig_name}", f"{nome}_Armature", nome):
@@ -82,6 +100,7 @@ def medir_deformacao_animacao(
     cena = bpy.context.scene
     frame_orig = cena.frame_current
     orig_action = rig_obj.animation_data.action
+    orig_slot = getattr(rig_obj.animation_data, "action_slot", None)
     orig_vp = [(m, m.show_viewport, m.use_deform_preserve_volume) for m in arm_mods]
     orig_poses = {
         pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.rotation_euler.copy(), pb.scale.copy())
@@ -109,11 +128,13 @@ def medir_deformacao_animacao(
                 continue
             f0, f1 = (
                 (int(round(acao.frame_range[0])), int(round(acao.frame_range[1])))
-                if acao.fcurves
+                if _action_fcurves(acao)
                 else (1, max(2, int(item_anim.get("frames") or 24) if isinstance(item_anim, dict) else 24))
             )
             frames = list(dict.fromkeys(f0 + int(round((f1 - f0) * k / 8.0)) for k in range(9)))
             rig_obj.animation_data.action = acao
+            if hasattr(rig_obj.animation_data, "action_slot") and getattr(acao, "slots", None):
+                rig_obj.animation_data.action_slot = acao.slots[0]
             clip_max_e = [1.0] * len(edges_validas)
             clip_pico, frame_pico = 1.0, frames[0]
 
@@ -143,6 +164,8 @@ def medir_deformacao_animacao(
         }
     finally:
         rig_obj.animation_data.action = orig_action
+        if orig_action is not None and orig_slot is not None and hasattr(rig_obj.animation_data, "action_slot"):
+            rig_obj.animation_data.action_slot = orig_slot
         for pb in rig_obj.pose.bones:
             if pb.name in orig_poses:
                 pb.location, pb.rotation_quaternion, pb.rotation_euler, pb.scale = orig_poses[pb.name]

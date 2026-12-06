@@ -35,7 +35,7 @@ from .qc_gates_ext import (
     _avaliar_g10,
     _avaliar_g15,
 )
-from .qc_geom import _componentes, _convexo, convexidade, topologia
+from .qc_geom import _componentes, _convexo, avaliar_smart_fit_colisao, convexidade, topologia
 from .qc_glb import (
     _accessor,
     _aplicar_mat4,
@@ -286,6 +286,20 @@ def verificar(
             med_g1["erros_gltf"] = erros_gltf
         else:
             g1_gate["medido"] = {"erros_gltf": erros_gltf}
+    sf_col = avaliar_smart_fit_colisao(medidas, resultado)
+    if sf_col["aplicavel"]:
+        med_g1 = g1_gate.get("medido")
+        if not isinstance(med_g1, dict):
+            med_g1 = {}
+            g1_gate["medido"] = med_g1
+        med_g1["smart_fit_colisao"] = sf_col
+        if not sf_col["aprovado"]:
+            g1_gate["status"] = "falhou"
+            g1_gate["codigo"] = "FORGE-E-QC"
+            motivos = list(med_g1.get("motivos") or ())
+            motivos.extend(sf_col["motivos"])
+            med_g1["motivos"] = motivos
+            med_g1.setdefault("motivo", sf_col["motivos"][0])
 
     g15_gate = _rodar_gate("G15", _avaliar_g15, gltf, binario, item, perfil, info, pasta, resultado)
     g16_gate = (
@@ -297,7 +311,7 @@ def verificar(
         g1_gate,
         g2_gate,
         _rodar_gate("G3", _avaliar_g3, gltf, binario, item, perfil, info),
-        _rodar_gate("G4", _avaliar_g4, gltf, binario, item, perfil, info, pasta, arquivos),
+        _rodar_gate("G4", _avaliar_g4, gltf, binario, item, perfil, info, pasta, arquivos, medidas=medidas),
         _rodar_gate(
             "G5",
             _avaliar_g5,

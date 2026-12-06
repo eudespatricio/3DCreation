@@ -5,7 +5,7 @@
 > atômica num destino autorizado.
 
 **Estado:** `P0`–`P6` + Ondas A–D + v0.9 (**v0.9.1**) — **520 verdes + 1 GPU (skip)** em 521 testes (`FORGE3D_CONCEPT_E2E=1` também verde); CI no GitHub com
-**442 + 78 testes em 3 jobs** (`portoes`, `verificar` com Blender 4.2.0 + Godot 4.7.2 pinados e `distribuicao`).
+**442 + 78 testes em 3 jobs** (`portoes`, `verificar` com Blender 5.2 LTS (5.2.5) + Godot 4.7.2 pinados e `distribuicao`).
 Contratos correntes `spec@6` / `manifest@6` (`@1`–`@5` compatíveis na leitura), `blocky`/`import`/`modular` sem
 GPU, `mesh` com TripoSR + MPFB2 CC0 + concept (`sd15`/`gemini`/`higgsfield`) + 10 presets PBR 3D procedurais,
 normais suaves anti-facetamento, esqueletos `godot-humanoid@1`/`godot-humanoid-aa@1` (56 ossos)/`r15@1`/`quadruped@1`/`winged_mount@1`,
@@ -119,7 +119,7 @@ lote ──► VALIDAR (schema + B1–B13)
       ──► PLANEJAR (chave de cache, custo, bloqueios)   ◄── roda no CI, sem GPU
       ──► CONCEPT (SD1.5 → PNG; só mesh sem `origem`)
       ──► GERAR (provider → staging)
-      ──► PÓS-PROCESSAR (Blender 4.2 headless: escala, pivô, LOD, colisor, rig)
+      ──► PÓS-PROCESSAR (Blender 5.2 LTS headless: escala, pivô, LOD, colisor, rig)
       ──► VERIFICAR (QC G1–G10; reprovou, não publica)
       ──► PUBLICAR (rename atômico + manifesto + índice + ledger)
 ```

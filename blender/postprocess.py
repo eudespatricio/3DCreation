@@ -16,13 +16,9 @@ from mathutils import Vector
 
 if __package__:
     from . import autorig, bake_pbr, extrude_2d, organic_sculpt  # noqa: F401
-    from . import postprocess_bruto as _br
-    from . import postprocess_canon as _ca
-    from . import postprocess_export_pipe as _ep
-    from . import postprocess_lod_col as _lc
-    from . import postprocess_normals_uv as _nuv
-    from . import postprocess_repair as _rp
-    from . import postprocess_scene as _sc
+    from . import postprocess_bruto as _br, postprocess_canon as _ca, postprocess_export_pipe as _ep
+    from . import postprocess_lod_col as _lc, postprocess_normals_uv as _nuv
+    from . import postprocess_repair as _rp, postprocess_scene as _sc
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
@@ -284,14 +280,10 @@ def processar(job: dict) -> dict:
     nome_base = str(job["nome_base"])
     qualidade_item = str(item.get("qualidade") or "").strip().lower()
     alpha_cards_ativo = bool(item.get("alpha_cards") or job.get("alpha_cards"))
-    detalhe_alto_cfg = (
-        job.get("detalhe_alto") or item.get("detalhe_alto") or bruto.get("detalhe_alto")
-    )
+    detalhe_alto_cfg = job.get("detalhe_alto") or item.get("detalhe_alto") or bruto.get("detalhe_alto")
     pbr_zonas_cfg = job.get("pbr_zonas") or item.get("pbr_zonas") or bruto.get("pbr_zonas")
     textura_max_perfil = int(
-        (perfil.get("material") or {}).get("textura_max")
-        or (perfil.get("validacao") or {}).get("textura_max")
-        or 0
+        (perfil.get("material") or {}).get("textura_max") or (perfil.get("validacao") or {}).get("textura_max") or 0
     )
     if qualidade_item in ("hero", "ultra") and textura_max_perfil > 0:
         textura_max_perfil = max(textura_max_perfil, 2048)
@@ -409,6 +401,7 @@ def processar(job: dict) -> dict:
         rough_hint = _resolver_opcional_bruto(bruto_dir, bruto.get("roughness_hint"))
         emissive_hint = _resolver_opcional_bruto(bruto_dir, bruto.get("emissive_hint"))
         vistas_orto = _sc._resolver_vistas_ortograficas(bruto_dir, bruto, job, item)
+        multiview_back_nativo = _sc._resolver_multiview_back_nativo(bruto_dir, bruto)
         mat_proc = ctx_bruto["mat_proc"]
         uv_org = bool(cfg_suav["eh_organico"] if "eh_organico" in cfg_suav else ctx_bruto.get("proteger", False))
         uv_tipo = ctx_bruto.get("tipo_item")
@@ -434,6 +427,7 @@ def processar(job: dict) -> dict:
                 pbr_zonas=list(pbr_zonas_cfg) if isinstance(pbr_zonas_cfg, list) else None,
                 px_sub=ctx_bruto["px_sub"], qualidade=qualidade_item or None, vistas_ortograficas=vistas_orto,
                 tipo_item=str(item.get("tipo") or ""),
+                multiview_back_nativo=multiview_back_nativo,
             )
         finally:
             _nuv._finalizar_contexto_bake_pos_escala(bake_ctx)
@@ -451,10 +445,14 @@ def processar(job: dict) -> dict:
     if bruto["schema"] != "forge3d/bruto-blocky@1" and item.get("tipo") in ("modulo_cenario", "prop_estatico", "mapa_setor"):
         gerar_uv_lightmap(obj)
 
-    animacoes_geradas, sockets_extraidos = _ep._pos_escala_rig_e_animacao(
+    animacoes_geradas, sockets_extraidos, rig_obj = _ep._pos_escala_rig_e_animacao(
         obj, rig_obj, grupos, job, item, bruto, escala, alpha_cards_ativo,
         smooth_normals_aplicado, angulo_smooth_final, weighted_normals_aplicado,
-        info_gerada, autorig_mod=autorig, pular_reparo_pos_escala=usar_bake_pendente, perfil=perfil, saida_dir=saida_dir,
+        info_gerada, autorig_mod=autorig, pular_reparo_pos_escala=usar_bake_pendente,
+        perfil=perfil, saida_dir=saida_dir, retornar_rig=True,
+    )
+    grupos, esqueleto_efetivo, escala_preservada = _ep._sincronizar_pos_smart_fit(
+        obj, rig_obj, grupos, info_gerada, esqueleto_efetivo, escala_preservada,
     )
     sombreamento_meta = {
         "smooth_normals": bool(smooth_normals_aplicado), "angulo_graus": round(float(angulo_smooth_final), 2),

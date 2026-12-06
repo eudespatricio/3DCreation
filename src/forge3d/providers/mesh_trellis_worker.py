@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 _DEFAULT_MAX_JOBS = 20
+_ConfigChave = tuple[str, str, str, str, bool, str, str, str, str, str]
 
 
 def max_jobs_worker() -> int:
@@ -27,7 +28,7 @@ def max_jobs_worker() -> int:
     return val
 
 
-def _config_chave(req: dict[str, Any]) -> tuple[str, str, str, str, bool, str, str, str, str]:
+def _config_chave(req: dict[str, Any]) -> _ConfigChave:
     raw_models = str(req.get("models_dir") or "").strip()
     raw_repo = str(req.get("repo_dir") or "").strip()
     return (
@@ -40,6 +41,7 @@ def _config_chave(req: dict[str, Any]) -> tuple[str, str, str, str, bool, str, s
         str(req.get("pin_memory", "auto")).strip().lower() or "auto",
         str(req.get("compile", "0")).strip().lower() or "0",
         str(req.get("attn_backend", "flash_attn")).strip() or "flash_attn",
+        str(req.get("sdnq_mode", "auto")).strip().lower() or "auto",
     )
 
 
@@ -73,7 +75,7 @@ class Trellis2WorkerClient:
         self._lock = threading.RLock()
         self.active_proc: subprocess.Popen[str] | None = None
         self.jobs_executados: int = 0
-        self.config_chave: tuple[str, str, str, str, bool, str, str, str, str] | None = None
+        self.config_chave: _ConfigChave | None = None
         self.worker_spec_key: tuple[str, str, str, str, str] | None = None
         self._reader_q: queue.Queue[str | Exception | None] | None = None
         self._last_launch: tuple[Path, Path, dict[str, str]] | None = (
@@ -109,7 +111,7 @@ class Trellis2WorkerClient:
 
     def _spawn(
         self, venv_py: Path, worker_script: Path, env: dict[str, str],
-        cfg_key: tuple[str, str, str, str, bool, str, str, str, str] | None,
+        cfg_key: _ConfigChave | None,
         spec_key: tuple[str, str, str, str, str],
     ) -> None:
         env_copia = dict(env)

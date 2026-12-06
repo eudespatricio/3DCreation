@@ -124,6 +124,7 @@ def _diagnosticar_conectores_ia() -> dict[str, dict]:
     triposr_ok, triposr_det = mesh.MeshProvider().preflight_triposr()
     mpfb_ok, mpfb_det = mesh.mpfb2_cc0_disponivel()
     gem_ok, gem_det = cloud_ai.gemini_disponivel()
+    ag_ok, ag_det = cloud_ai.antigravity_disponivel()
     hig_ok, hig_det = cloud_ai.higgsfield_disponivel()
     tre_ok, tre_det = cloud_ai.trellis_disponivel()
     tre_ativo = bool(tre_ok and mesh.modelo_escolhido() == "trellis")
@@ -142,6 +143,7 @@ def _diagnosticar_conectores_ia() -> dict[str, dict]:
         "triposr": _fmt(triposr_ok, triposr_det),
         "mpfb_cc0": _fmt(mpfb_ok, mpfb_det),
         "gemini": _fmt(gem_ok, gem_det),
+        "antigravity": _fmt(ag_ok, ag_det),
         "higgsfield": _fmt(hig_ok, hig_det),
         "trellis": {
             "ok": bool(tre_ok),
@@ -186,6 +188,18 @@ def _checar_script_blender() -> dict:
         return _item("blender_script", False, exc.mensagem)
 
 
+def _checar_vram_preflight() -> dict:
+    from .vram_preflight import detectar_vram_gpu_mb
+
+    vram_mb = detectar_vram_gpu_mb()
+    return _item(
+        "vram_preflight",
+        True,
+        f"estimador safetensors/gguf pronto (orcamento {vram_mb:.0f} MiB)",
+        critico=False,
+    )
+
+
 def checar() -> dict:
     conectores = _diagnosticar_conectores_ia()
     checks = [
@@ -198,6 +212,7 @@ def checar() -> dict:
         _checar_allowlist(),
         _checar_disco(),
         _checar_gpu(),
+        _checar_vram_preflight(),
         _checar_providers(),
         _checar_conectores_ia(conectores),
     ]

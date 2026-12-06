@@ -2,7 +2,7 @@
 # Portao de PR com pipeline real (P6): roda um lote minimo, publica num destino temporario
 # autorizado e prova que o `verify` passa no destino integro e FALHA no adulterado.
 #
-# Precisa de Blender 4.2.x no PATH (I9). Nao precisa de GPU: rota blocky.
+# Precisa de Blender 5.2.x no PATH (I9). Nao precisa de GPU: rota blocky.
 # Roda hermetico: cache, indice, allowlist e destino vivem em $TMPDIR.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,10 +19,10 @@ DESTINO="$RAIZ/saida"
 
 run() { "$FORGE3D" "$@"; }
 
-echo "== Blender 4.2.x no PATH (I9) =="
+echo "== Blender 5.2.x no PATH (I9) =="
 command -v blender > /dev/null || { echo "FALHA: Blender fora do PATH (I9)" >&2; exit 1; }
-blender --version | head -1 | grep -q "^Blender 4\.2\." || {
-    echo "FALHA: Blender nao e 4.2.x: $(blender --version | head -1)" >&2
+blender --version | head -1 | grep -q "^Blender 5\.2\." || {
+    echo "FALHA: Blender nao e 5.2.x: $(blender --version | head -1)" >&2
     exit 1
 }
 
@@ -108,11 +108,30 @@ fi
 if [ -z "$GODOT_BIN" ] && [ -x "$HOME/tools/godot/Godot_v4.3-stable_linux.x86_64" ]; then
     GODOT_BIN="$HOME/tools/godot/Godot_v4.3-stable_linux.x86_64"
 fi
+rodar_godot_check() {
+    local log rc
+    log="$(mktemp "${RAIZ:-/tmp}/godot_check.XXXXXX.log")"
+    set +e
+    "$GODOT_BIN" "$@" > "$log" 2>&1
+    rc=$?
+    set -e
+    if [ "$rc" -ne 0 ] || grep -Eq 'SCRIPT ERROR|Parse Error|ERROR: [0-9]+ resources? still in use at exit' "$log"; then
+        echo "FALHA: Godot headless check falhou (rc=$rc): $*" >&2
+        cat "$log" >&2
+        return 1
+    fi
+    cat "$log"
+}
+
 if [ -n "$GODOT_BIN" ]; then
     echo "== Godot headless check (addons/forge3d) =="
-    "$GODOT_BIN" --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import.gd"
-    "$GODOT_BIN" --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/plugin.gd"
-    "$GODOT_BIN" --headless --path tools/godot_project --script "$(pwd)/tools/godot_post_import_check.gd" -- "$GLB"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/plugin.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_lod_col.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_materials.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_rig.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/scene_post_import_plugin.gd"
+    rodar_godot_check --headless --path tools/godot_project --script "$(pwd)/tools/godot_post_import_check.gd" -- "$GLB"
     if [ -f "tools/godot_rig_axes_check.gd" ]; then
         DESTINO_RIG="$RAIZ/saida_rig"
         cat > "$RAIZ/lote/rig.yaml" <<YAML
@@ -141,7 +160,7 @@ YAML
         run run "$RAIZ/lote/rig.yaml" --json > "$RAIZ/run_rig.json"
         RIG_GLB="$(find "$DESTINO_RIG" -name '*.glb' ! -name '*_colisao.glb' -print -quit)"
         [ -n "$RIG_GLB" ] || { echo "FALHA: nenhum .glb rigged gerado" >&2; exit 1; }
-        "$GODOT_BIN" --headless --path tools/godot_project --script "$(pwd)/tools/godot_rig_axes_check.gd" -- "$RIG_GLB"
+        rodar_godot_check --headless --path tools/godot_project --script "$(pwd)/tools/godot_rig_axes_check.gd" -- "$RIG_GLB"
     fi
 fi
 

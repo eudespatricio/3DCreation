@@ -27,13 +27,16 @@ def _valor_seguro(fn: Callable[[], Any]) -> Any:
         return f"invalido: {exc}"
 
 
-def _steps_trellis(mesh_trellis: Any, item: dict) -> Any:
-    fn = mesh_trellis.steps_trellis2
+def _chamar_com_item_opcional(fn: Any, item: dict) -> Any:
     try:
         aceita_item = len(inspect.signature(fn).parameters) >= 1
     except (TypeError, ValueError):
         aceita_item = False
     return _valor_seguro(lambda: fn(item) if aceita_item else fn())
+
+
+def _steps_trellis(mesh_trellis: Any, item: dict) -> Any:
+    return _chamar_com_item_opcional(mesh_trellis.steps_trellis2, item)
 
 
 def _campos_trellis(item: dict) -> dict[str, Any]:
@@ -44,8 +47,10 @@ def _campos_trellis(item: dict) -> dict[str, Any]:
         "steps_env": os.environ.get("FORGE3D_TRELLIS2_STEPS", "").strip() or None,
         "quant": _valor_seguro(tr.quant_trellis2),
         "pipeline_type": _valor_seguro(tr.pipeline_type_trellis2),
+        "sdnq": _valor_seguro(tr.sdnq_trellis2),
+        "to_glb_perfil": _valor_seguro(tr.perfil_to_glb_trellis2),
         "shape_guidance": _valor_seguro(tr.shape_guidance_trellis2),
-        "tex_guidance": _valor_seguro(tr.tex_guidance_trellis2),
+        "tex_guidance": _chamar_com_item_opcional(tr.tex_guidance_trellis2, item),
         "remesh_project": _valor_seguro(tr.remesh_project_trellis2),
         "decimation_target": _valor_seguro(lambda: tr.calcular_decimation_target(item)),
         "trellis_model": (
@@ -64,9 +69,11 @@ def extrair_campos_provider(item: dict, provider: Any) -> dict[str, Any]:
     from .providers import mesh_diag as md
     from .providers.mesh import MeshProvider
 
-    if not isinstance(provider, MeshProvider):
+    nome_prov = str(getattr(provider, "nome", "") or "").strip().lower()
+    eh_trellis_stub = "trellis" in nome_prov
+    if not isinstance(provider, MeshProvider) and not eh_trellis_stub and nome_prov not in ("mesh", "i23d"):
         return {}
-    modelo = _valor_seguro(md.modelo_escolhido)
+    modelo = "trellis" if eh_trellis_stub else _valor_seguro(md.modelo_escolhido)
     campos: dict[str, Any] = {
         "modelo_mesh": modelo,
         "rembg_politica": md._politica_rembg(),

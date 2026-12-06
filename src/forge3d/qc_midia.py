@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, UnidentifiedImageError
 from .errors import ForgeError, erro_qc
 from .qc_glb import _accessor
 from .qc_glb_mat import _eh_int, _num_finito
+from .qc_loop_vel import avaliar_velocidade_costura_loop
 from .qc_skin import _skin_status
 from .qc_uv import _uv_status
 
@@ -301,6 +302,7 @@ def animacoes(gltf: dict, binario: bytes) -> list[dict]:
         max_loop_delta_rot = 0.0
         max_loop_delta_pos = 0.0
         max_amp_rot = 0.0
+        rot_canais: dict[str, list[tuple[float, float, float, float]]] = {}
         canais_raw = animacao.get("channels", [])
         if not isinstance(canais_raw, list):
             canais_raw = []
@@ -347,6 +349,12 @@ def animacoes(gltf: dict, binario: bytes) -> list[dict]:
                 if valores:
                     idxs = _amostrar_indices(len(valores))
                     if caminho_alvo == "rotation" and len(valores[0]) >= 4:
+                        if len(valores) >= 4:
+                            rot_canais[nome] = (
+                                [_norm_quat(v) for v in valores]
+                                if len(valores) <= 6
+                                else [_norm_quat(valores[k]) for k in (0, 1, 2, -3, -2, -1)]
+                            )
                         quats = [_norm_quat(valores[i]) for i in idxs]
                         amp_canal = 0.0
                         for i in range(len(quats)):
@@ -386,16 +394,17 @@ def animacoes(gltf: dict, binario: bytes) -> list[dict]:
         loop_fechado = True
         if eh_ciclico:
             loop_fechado = max_loop_delta_rot <= math.radians(3.0) + 1e-6 and max_loop_delta_pos <= 0.15
-        clipes.append(
-            {
-                "nome": nome_clipe,
-                "duracao_s": round(duracao, 3),
-                "ossos": sorted(ossos),
-                "movendo": sorted(movendo),
-                "canais": canais,
-                "amplitude_max_graus": round(math.degrees(max_amp_rot), 3),
-                "loop_delta_rad": round(max_loop_delta_rot, 5),
-                "loop_fechado": loop_fechado,
-            }
-        )
+        clipe_info: dict[str, object] = {
+            "nome": nome_clipe,
+            "duracao_s": round(duracao, 3),
+            "ossos": sorted(ossos),
+            "movendo": sorted(movendo),
+            "canais": canais,
+            "amplitude_max_graus": round(math.degrees(max_amp_rot), 3),
+            "loop_delta_rad": round(max_loop_delta_rot, 5),
+            "loop_fechado": loop_fechado,
+        }
+        if eh_ciclico:
+            clipe_info["loop_velocidade"] = avaliar_velocidade_costura_loop(rot_canais)
+        clipes.append(clipe_info)
     return clipes

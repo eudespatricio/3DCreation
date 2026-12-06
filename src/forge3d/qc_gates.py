@@ -4,19 +4,16 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
 from .errors import erro_qc
 from .qc_geom import topologia
+from .qc_geom_extra import auditar_malha_extra
 from .qc_midia import (
-    PAPEIS_TEXTURA,
-    TEXTURA_MIN_PX,
-    _imagens_embutidas,
-    _normal_opengl_valido,
-    _pot,
-    _uv_status,
-    _validar_bytes_imagem,
+    PAPEIS_TEXTURA, TEXTURA_MIN_PX, _imagens_embutidas, _normal_opengl_valido, _pot, _uv_status, _validar_bytes_imagem,
 )
 from .qc_orientacao import _desvio_pivo, _g2_orientacao
+from .qc_pbr import avaliar_sanidade_pbr_glb
 
 logger = logging.getLogger(__name__)
 
@@ -102,20 +99,9 @@ def _avaliar_g1(
 ) -> dict:
     malha_facetada = bool(fac_info.get("facetada", False))
     topo = (
-        topologia(gltf, binario)
-        if gltf.get("meshes")
-        else {
-            "nao_manifold": 0,
-            "bordas_abertas": 0,
-            "arestas_t": 0,
-            "degeneradas": 0,
-            "invertidas": 0,
-            "island_count": 0,
-            "small_island_ratio": 0.0,
-            "boundary_loops": 0,
-            "genus": 0,
-            "triangulos": 0,
-        }
+        topologia(gltf, binario) if gltf.get("meshes")
+        else {"nao_manifold": 0, "bordas_abertas": 0, "arestas_t": 0, "degeneradas": 0, "invertidas": 0,
+              "island_count": 0, "small_island_ratio": 0.0, "boundary_loops": 0, "genus": 0, "triangulos": 0}
     )
     nao_manifold = max(int(medidas.get("nao_manifold", 0)), int(topo.get("nao_manifold", 0)))
     bordas_abertas = int(topo.get("bordas_abertas", 0))
@@ -152,6 +138,8 @@ def _avaliar_g1(
     }
     if g2b is not None:
         medido_g1["g2b_topologia"] = g2b
+    if gltf.get("meshes"):
+        medido_g1["qa_malha_extra"] = auditar_malha_extra(gltf, binario)
     if permite_alpha_cards:
         medido_g1["alpha_cards"] = True
     if checar_facetamento:
@@ -227,7 +215,8 @@ def _avaliar_g2(
         ) / escala
         desvio_pivo = max(desvio_pivo, desvio_xz)
     if escala_preservada:
-        escala_ok = (0.02 * alvo) <= altura <= (1.15 * alvo) if alvo is not None else altura > 0.0
+        max_mult = 1.65 if str(item.get("parte") or anexo_item.get("parte") or "").strip().lower() == "elmo" else 1.15
+        escala_ok = (0.02 * alvo) <= altura <= (max_mult * alvo) if alvo is not None else altura > 0.0
         pivo_ok = True
     elif alvo is None:
         escala_ok = altura > 0.0
@@ -327,8 +316,47 @@ def _avaliar_g3(gltf: dict, binario: bytes, item: dict, perfil: dict, info: dict
     }
 
 
+def _extrair_campos(src: Any, esquema: tuple[tuple[str, type[Any]], ...]) -> dict[str, Any]:
+    """Copia campos nao nulos de ``src`` convertendo-os pelos tipos declarados."""
+    if not isinstance(src, dict):
+        return {}
+    return {
+        k: t(src[k]) for k, t in esquema
+        if src.get(k) is not None and not (t is str and not str(src[k]).strip())
+    }
+
+
+def _resumir_bake_pbr(medidas: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Extrai resumo compacto e deterministico de ``gerada.bake`` para ``G4.medido``."""
+    gerada = medidas.get("gerada") if isinstance(medidas, dict) else None
+    bake = gerada.get("bake") if isinstance(gerada, dict) else None
+    if not isinstance(bake, dict) or not bake:
+        return None
+    resumo = _extrair_campos(bake, (("pbr_nativo_preservado", bool), ("emissive_aplicado", bool), ("dispositivo_cycles", str)))
+    if rpm := _extrair_campos(
+        bake.get("rosto_pele_metalico"),
+        (("aplicado", bool), ("rosto_descoberto", bool), ("elmo_metalico_fechado", bool),
+         ("pixels_travados", int), ("pixels_cabelo_travados", int)),
+    ):
+        resumo["rosto_pele_metalico"] = rpm
+    for origem, destino in (("vista_front_nativo", "vista_front_aplicada"), ("vista_back_nativo", "vista_back_aplicada")):
+        resumo.update(_extrair_campos(bake.get(origem), ((destino, bool),)))
+    rmh_raw = bake.get("ray_miss_heal")
+    if isinstance(rmh_raw, dict) and rmh_raw.get("miss_frac_final") is not None:
+        resumo["ray_miss_frac_final"] = float(rmh_raw["miss_frac_final"])
+    if rmh := _extrair_campos(
+        rmh_raw,
+        (("aplicado", bool), ("retry_cage_executado", bool), ("pixels_curados", int), ("pixels_curados_bc", int),
+         ("pixels_curados_sub", int), ("pixels_recuperados_retry", int), ("miss_pixels_inicial", int),
+         ("miss_frac_inicial", float), ("miss_frac_final", float), ("motivo", str)),
+    ):
+        resumo["ray_miss_heal"] = rmh
+    return resumo or None
+
+
 def _avaliar_g4(
-    gltf: dict, binario: bytes, item: dict, perfil: dict, info: dict, pasta: Path, arquivos: list[dict]
+    gltf: dict, binario: bytes, item: dict, perfil: dict, info: dict, pasta: Path, arquivos: list[dict],
+    medidas: dict[str, Any] | None = None,
 ) -> dict:
     textura_max = int(perfil["material"]["textura_max"])
     if item.get("qualidade") in ("hero", "ultra"):
@@ -342,15 +370,7 @@ def _avaliar_g4(
         dims = _validar_bytes_imagem(dados_tex) if dados_tex else None
         if dims is None:
             tex_ok = False
-            detalhes_tex.append(
-                {
-                    "arquivo": arq["caminho"],
-                    "papel": arq["papel"],
-                    "px": None,
-                    "pot": False,
-                    "valida": False,
-                }
-            )
+            detalhes_tex.append({"arquivo": arq["caminho"], "papel": arq["papel"], "px": None, "pot": False, "valida": False})
             continue
         largura, altura_px = dims
         pot = _pot(largura) and _pot(altura_px)
@@ -360,24 +380,21 @@ def _avaliar_g4(
             normal_z_ok = _normal_opengl_valido(dados_tex)
         valida_tex = pot and dentro and normal_z_ok
         tex_ok = tex_ok and valida_tex
-        detalhes_tex.append(
-            {
-                "arquivo": arq["caminho"],
-                "papel": arq["papel"],
-                "px": [largura, altura_px],
-                "pot": pot,
-                "valida": valida_tex,
-            }
-        )
+        detalhes_tex.append({"arquivo": arq["caminho"], "papel": arq["papel"], "px": [largura, altura_px], "pot": pot, "valida": valida_tex})
     embutidas = _imagens_embutidas(gltf, binario, textura_max, textura_min=TEXTURA_MIN_PX)
     for emb in embutidas:
         tex_ok = tex_ok and bool(emb["valida"])
     if gltf.get("meshes") and info["com_textura"] > 0 and not texturas and not embutidas:
         tex_ok = False
+    medido_g4: dict[str, Any] = {"texturas": detalhes_tex, "embutidas": embutidas}
+    if (bake_pbr := _resumir_bake_pbr(medidas)) is not None:
+        medido_g4["bake_pbr"] = bake_pbr
+    if (san := avaliar_sanidade_pbr_glb(gltf, binario, pasta, arquivos)).get("avaliado"):
+        medido_g4["pbr_sanidade"] = san
     return {
         "id": "G4",
         "status": "ok" if tex_ok else "falhou",
-        "medido": {"texturas": detalhes_tex, "embutidas": embutidas},
+        "medido": medido_g4,
         "limite": {"min_px": TEXTURA_MIN_PX, "ppm_max": textura_max, "pot": True},
         "codigo": None if tex_ok else "FORGE-E-QC",
     }

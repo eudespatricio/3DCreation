@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import sys
 import types
+import weakref
+from collections.abc import Callable
 from typing import Any
 
 _CACHE_MODELOS_FLOW = (
@@ -84,6 +87,72 @@ def _novo_estado_stream() -> dict[str, Any]:
     }
 
 
+def _fazer_ref(obj: Any) -> Callable[[], Any]:
+    """Cria ``weakref.ref`` quando suportado; fallback direto para tipos sem weakref (ex: ``SimpleNamespace``)."""
+    if obj is None:
+        return lambda: None
+    try:
+        return weakref.ref(obj)
+    except TypeError:
+        def _forte() -> Any:
+            return obj
+
+        return _forte
+
+
+def _capturar_attr_original(obj: Any, attr: str) -> tuple[bool, str, Any]:
+    """Captura atributo original sem reter referencia forte ou bound method de ``obj``."""
+    obj_dict = getattr(obj, "__dict__", None)
+    if isinstance(obj_dict, dict) and attr in obj_dict:
+        raw = obj_dict[attr]
+        if isinstance(raw, types.MethodType) and raw.__self__ is obj:
+            return True, "bound_self", raw.__func__
+        return True, "raw", raw
+    try:
+        descr = inspect.getattr_static(type(obj), attr)
+    except AttributeError:
+        orig = getattr(obj, attr)
+        if isinstance(orig, types.MethodType) and orig.__self__ is obj:
+            return False, "bound_self", orig.__func__
+        return False, "raw", orig
+    if isinstance(descr, staticmethod):
+        return False, "static", descr.__func__
+    if isinstance(descr, classmethod):
+        return False, "class", descr.__func__
+    if callable(descr):
+        return False, "unbound", descr
+    if hasattr(descr, "__get__"):
+        return False, "descr", descr
+    return False, "raw", getattr(obj, attr)
+
+
+def _invocar_attr_capturado(obj: Any, modo: str, alvo: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+    if modo in ("bound_self", "unbound"):
+        return alvo(obj, *args, **kwargs)
+    if modo == "static":
+        return alvo(*args, **kwargs)
+    if modo == "class":
+        return alvo(type(obj), *args, **kwargs)
+    if modo == "descr":
+        return alvo.__get__(obj, type(obj))(*args, **kwargs)
+    return alvo(*args, **kwargs)
+
+
+def _restaurar_attr_capturado(obj: Any, attr: str, orig_spec: tuple[bool, str, Any], wrapper: Any) -> None:
+    obj_dict = getattr(obj, "__dict__", None)
+    if isinstance(obj_dict, dict) and obj_dict.get(attr) is not wrapper:
+        return
+    estava_no_dict, modo, alvo = orig_spec
+    try:
+        if estava_no_dict:
+            restaurado = types.MethodType(alvo, obj) if modo == "bound_self" else alvo
+            setattr(obj, attr, restaurado)
+        elif isinstance(obj_dict, dict) and attr in obj_dict:
+            delattr(obj, attr)
+    except (AttributeError, TypeError) as exc:
+        sys.stderr.write(f"[trellis2_step_cache] aviso restore {attr}: {exc}\n")
+
+
 class StepCacheController:
     """Controlador *training-free* de feature/velocity cache (MagCache / TaylorSeer) para DiTs."""
 
@@ -93,7 +162,7 @@ class StepCacheController:
             raise ValueError(f"step_cache invalido: {mode!r}")
         if not math.isfinite(float(thresh)) or not (0.0 < float(thresh) <= 1.0):
             raise ValueError(f"step_cache_thresh invalido: {thresh!r}")
-        self.pipe = pipe
+        self._pipe_ref: Callable[[], Any] | None = _fazer_ref(pipe) if pipe is not None else None
         self.mode = norm
         self.thresh = float(thresh)
         self.torch_mod = torch_mod
@@ -102,9 +171,17 @@ class StepCacheController:
         self._steps_map: dict[str, int] = {}
         self._streams: dict[str, dict[str, Any]] = {}
         self._model_stream_state: dict[str, dict[str, Any]] = {}
-        self._patched_ids: set[int] = set()
+        self._orig_pipe_attrs: dict[str, tuple[bool, str, Any]] = {}
+        self._pipe_wrappers: dict[str, Any] = {}
+        self._orig_mod_attrs: weakref.WeakKeyDictionary[Any, tuple[bool, str, Any]] = weakref.WeakKeyDictionary()
+        self._mod_wrappers: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
+        self._fallback_mods: list[tuple[Any, tuple[bool, str, Any], Any]] = []
         self._instalar_loaders()
         self._patchear_existentes()
+
+    @property
+    def pipe(self) -> Any:
+        return self._pipe_ref() if self._pipe_ref is not None else None
 
     def reset(self, total_steps_map: dict[str, int] | None = None) -> None:
         self.total_calls = 0
@@ -113,6 +190,34 @@ class StepCacheController:
         self._streams.clear()
         self._model_stream_state.clear()
         self._patchear_existentes()
+
+    def desinstalar(self) -> None:
+        """Restaura metodos originais no pipeline/modelos e limpa referencias internas."""
+        pipe = self.pipe
+        if pipe is not None:
+            for attr, orig_spec in list(self._orig_pipe_attrs.items()):
+                _restaurar_attr_capturado(pipe, attr, orig_spec, self._pipe_wrappers.get(attr))
+        for mod, orig_spec in list(self._orig_mod_attrs.items()):
+            _restaurar_attr_capturado(mod, "forward", orig_spec, self._mod_wrappers.get(mod))
+        for mod, orig_spec, wrapper in self._fallback_mods:
+            _restaurar_attr_capturado(mod, "forward", orig_spec, wrapper)
+        self._orig_pipe_attrs.clear()
+        self._pipe_wrappers.clear()
+        self._orig_mod_attrs.clear()
+        self._mod_wrappers.clear()
+        self._fallback_mods.clear()
+        self._streams.clear()
+        self._model_stream_state.clear()
+        self._steps_map.clear()
+        self._pipe_ref = None
+
+    def detach(self) -> None:
+        """Alias de ``desinstalar()``."""
+        self.desinstalar()
+
+    def cleanup(self) -> None:
+        """Alias de ``desinstalar()``."""
+        self.desinstalar()
 
     def stats(self) -> dict[str, Any]:
         ratio = (self.skipped_calls / self.total_calls) if self.total_calls > 0 else 0.0
@@ -133,6 +238,11 @@ class StepCacheController:
         return None
 
     def _instalar_loaders(self) -> None:
+        pipe = self.pipe
+        if pipe is None:
+            return
+        pipe_ref = _fazer_ref(pipe)
+        ctrl_ref = _fazer_ref(self)
         for loader in (
             "load_sparse_structure_model",
             "load_shape_slat_flow_model_512",
@@ -140,26 +250,39 @@ class StepCacheController:
             "load_tex_slat_flow_model_512",
             "load_tex_slat_flow_model_1024",
         ):
-            orig = getattr(self.pipe, loader, None)
+            orig = getattr(pipe, loader, None)
             if not callable(orig) or getattr(orig, "_forge3d_sc_loader", False):
                 continue
+            orig_spec = _capturar_attr_original(pipe, loader)
+            _, modo, alvo = orig_spec
 
-            def _make_loader(orig_fn: Any) -> Any:
+            def _make_loader(m_modo: str, m_alvo: Any) -> Any:
                 def _wrapped_loader(*args: Any, **kwargs: Any) -> Any:
-                    res = orig_fn(*args, **kwargs)
-                    self._patchear_existentes()
+                    p = pipe_ref()
+                    if p is None:
+                        raise ReferenceError("pipeline ja coletado durante load")
+                    res = _invocar_attr_capturado(p, m_modo, m_alvo, args, kwargs)
+                    ctrl = ctrl_ref()
+                    if ctrl is not None:
+                        ctrl._patchear_existentes()
                     return res
 
                 _wrapped_loader._forge3d_sc_loader = True  # type: ignore[attr-defined]
                 return _wrapped_loader
 
+            wrapper = _make_loader(modo, alvo)
             try:
-                setattr(self.pipe, loader, _make_loader(orig))
+                setattr(pipe, loader, wrapper)
+                self._orig_pipe_attrs[loader] = orig_spec
+                self._pipe_wrappers[loader] = wrapper
             except (AttributeError, TypeError) as exc:
                 sys.stderr.write(f"[trellis2_step_cache] aviso loader {loader}: {exc}\n")
 
     def _patchear_existentes(self) -> None:
-        modelos = getattr(self.pipe, "models", None)
+        pipe = self.pipe
+        if pipe is None:
+            return
+        modelos = getattr(pipe, "models", None)
         if not isinstance(modelos, dict):
             return
         for nome in _CACHE_MODELOS_FLOW:
@@ -243,19 +366,32 @@ class StepCacheController:
         st["step"] += 1
 
     def _patchear_modelo(self, nome_modelo: str, mod: Any) -> None:
-        if id(mod) in self._patched_ids:
+        try:
+            ja_patcheado = mod in self._orig_mod_attrs
+        except TypeError:
+            ja_patcheado = any(m is mod for m, _, _ in self._fallback_mods)
+        if ja_patcheado:
             return
         orig_forward = getattr(mod, "forward", None)
-        if not callable(orig_forward):
+        if not callable(orig_forward) or getattr(orig_forward, "_forge3d_sc_forward", False):
             return
-        self._patched_ids.add(id(mod))
-        ctrl = self
+        orig_spec = _capturar_attr_original(mod, "forward")
+        _, modo, alvo = orig_spec
+        mod_ref = _fazer_ref(mod)
+        ctrl_ref = _fazer_ref(self)
 
-        def _cached_forward(self_mod: Any, x: Any, t: Any, cond: Any = None, *args: Any, **kwargs: Any) -> Any:
-            _ = self_mod
+        def _cached_forward(*args: Any, **kwargs: Any) -> Any:
+            m = mod_ref()
+            if m is None:
+                raise ReferenceError("modelo ja coletado durante forward")
+            ctrl = ctrl_ref()
+            if ctrl is None:
+                return _invocar_attr_capturado(m, modo, alvo, args, kwargs)
             ctrl.total_calls += 1
             if ctrl.mode == "none":
-                return orig_forward(x, t, cond, *args, **kwargs)
+                return _invocar_attr_capturado(m, modo, alvo, args, kwargs)
+            x: Any = args[0] if len(args) > 0 else kwargs.get("x")
+            t: Any = args[1] if len(args) > 1 else kwargs.get("t")
             t_val = _extrair_t_escalar(t)
             shp = getattr(x, "shape", None)
             batch_sz = int(shp[0]) if shp and len(shp) > 0 else 1
@@ -268,7 +404,7 @@ class StepCacheController:
                     pred_f32 = ctrl._prever_magcache(st, gamma)
                     pred = _como_dtype(pred_f32, _extrair_feats(x))
                     return x.replace(pred) if hasattr(x, "replace") else pred
-                out = orig_forward(x, t, cond, *args, **kwargs)
+                out = _invocar_attr_capturado(m, modo, alvo, args, kwargs)
                 ctrl._atualizar_magcache(st, _para_float32(_extrair_feats(out)))
                 return out
 
@@ -277,11 +413,20 @@ class StepCacheController:
                 pred_f32 = ctrl._prever_taylor(st, t_val)
                 pred = _como_dtype(pred_f32, _extrair_feats(x))
                 return x.replace(pred) if hasattr(x, "replace") else pred
-            out = orig_forward(x, t, cond, *args, **kwargs)
+            out = _invocar_attr_capturado(m, modo, alvo, args, kwargs)
             ctrl._atualizar_taylor(st, t_val, _para_float32(_extrair_feats(out)))
             return out
 
-        mod.forward = types.MethodType(_cached_forward, mod)
+        _cached_forward._forge3d_sc_forward = True  # type: ignore[attr-defined]
+        try:
+            mod.forward = _cached_forward
+            try:
+                self._orig_mod_attrs[mod] = orig_spec
+                self._mod_wrappers[mod] = _cached_forward
+            except TypeError:
+                self._fallback_mods.append((mod, orig_spec, _cached_forward))
+        except (AttributeError, TypeError) as exc:
+            sys.stderr.write(f"[trellis2_step_cache] aviso forward {nome_modelo}: {exc}\n")
 
 
 def instalar_step_cache(

@@ -10,18 +10,14 @@ from typing import Any
 from .errors import ForgeError, erro_qc
 from .profiles import esqueleto_para_item
 from .qc_fidelidade import (
-    LIMIAR_ASPECT_G15,
-    LIMIAR_IOU_G15,
-    _EXTS_IMAGEM,
-    _carregar_mascara_arquivo,
-    _comparar_mascaras,
-    avaliar_fidelidade_concept_3d,
-    rasterizar_silhueta_frontal_glb,
+    LIMIAR_ASPECT_G15, LIMIAR_IOU_G15, _EXTS_IMAGEM, _carregar_mascara_arquivo, _comparar_mascaras,
+    avaliar_fidelidade_concept_3d, rasterizar_silhueta_frontal_glb,
 )
 from .qc_geom import convexidade, topologia
 from .qc_glb import analisar, ler_glb_bin, malha
 from .qc_glb_mat import _eh_int
 from .qc_midia import _silhueta_iou_lod, _skin_status, _uv_status, animacoes
+from .qc_skin_audit import auditar_rig_glb
 from .qc_volumetria import avaliar_volumetria_glb
 
 logger = logging.getLogger(__name__)
@@ -38,7 +34,7 @@ def _avaliar_g6(
     presentes = set(info["nomes_ossos"])
     fora = sorted(presentes - mapa) if mapa else []
     faltando = sorted(mapa - presentes) if (mapa and item.get("auto_rig")) else []
-    skin_info = _skin_status(gltf, binario)
+    skin_info = _skin_status(gltf, binario, verificar_membros_core=bool(item.get("auto_rig")))
     rig_ok = (
         info["ossos"] > 0
         and info["ossos"] <= int(perfil["rig"]["max_ossos"])
@@ -50,11 +46,8 @@ def _avaliar_g6(
         "id": "G6",
         "status": "ok" if rig_ok else "falhou",
         "medido": {
-            "ossos": info["ossos"],
-            "fora_do_mapa": fora,
-            "faltando_no_mapa": faltando,
-            "esqueleto": esqueleto,
-            "skin": skin_info,
+            "ossos": info["ossos"], "fora_do_mapa": fora, "faltando_no_mapa": faltando,
+            "esqueleto": esqueleto, "skin": skin_info, "rig_auditoria": auditar_rig_glb(gltf, binario),
         },
         "limite": {"max_ossos": perfil["rig"]["max_ossos"]},
         "codigo": None if rig_ok else "FORGE-E-QC",
@@ -189,11 +182,7 @@ def _avaliar_g9(
     )
     prim_tris = info.get("prim_tris") or []
     partes_ok = True if (partes_max is None or not gltf.get("meshes")) else info["primitivas"] <= int(partes_max)
-    tri_parte_ok = (
-        True
-        if (tri_parte_max is None or not prim_tris)
-        else max(prim_tris) <= int(tri_parte_max)
-    )
+    tri_parte_ok = True if (tri_parte_max is None or not prim_tris) else max(prim_tris) <= int(tri_parte_max)
     raw_lod = item.get("lod")
     niveis_pedidos: list[int] = []
     arquivos_pedidos: set[str] = set()
@@ -278,23 +267,18 @@ def _avaliar_g9(
                 silhueta_ok = iou_min >= limiar_iou
             lod_uv_ok = True
             if lod0_tem_uv:
-                uv_lod = _uv_status(
-                    gltf_lod, bin_lod, permitir_tiling=True, eh_blocky=True, forcar_area=True
-                )
+                uv_lod = _uv_status(gltf_lod, bin_lod, permitir_tiling=True, eh_blocky=True, forcar_area=True)
                 lod_uv_ok = (
-                    info_lod["primitivas"] > 0
-                    and info_lod["sem_uv"] == 0
-                    and uv_lod["fora_intervalo"] == 0
-                    and uv_lod["uv_colapsada"] == 0
+                    info_lod["primitivas"] > 0 and info_lod["sem_uv"] == 0
+                    and uv_lod["fora_intervalo"] == 0 and uv_lod["uv_colapsada"] == 0
                 )
             lod_skin_ok = True
             if lod0_tem_skin:
-                skin_lod = _skin_status(gltf_lod, bin_lod)
-                lod_skin_ok = (
-                    bool(gltf_lod.get("skins"))
-                    and info_lod["ossos"] > 0
-                    and bool(skin_lod["ok"])
+                eh_armadura_parcial = not item.get("auto_rig") and (
+                    bool(item.get("skinned")) or (isinstance(a9 := item.get("anexo"), dict) and bool(a9.get("skinned")))
                 )
+                skin_lod = _skin_status(gltf_lod, bin_lod, verificar_membros_core=not eh_armadura_parcial)
+                lod_skin_ok = bool(gltf_lod.get("skins")) and info_lod["ossos"] > 0 and bool(skin_lod["ok"])
             lod_ok = topo_lod_ok and silhueta_ok and reducao_ok and lod_uv_ok and lod_skin_ok
             lods_ok = lods_ok and lod_ok
             detalhes_lods.append(
@@ -326,11 +310,7 @@ def _avaliar_g9(
             "limite_triangulos": limite_tri,
             "bytes_max_kb": bytes_max_kb,
             **({"partes_max": int(partes_max)} if partes_max is not None else {}),
-            **(
-                {"triangulos_por_parte_max": int(tri_parte_max)}
-                if tri_parte_max is not None
-                else {}
-            ),
+            **({"triangulos_por_parte_max": int(tri_parte_max)} if tri_parte_max is not None else {}),
         },
         "codigo": None if tri_ok else "FORGE-E-QC",
     }
@@ -361,12 +341,7 @@ def _avaliar_g10(
     gate = {
         "id": "G10",
         "status": "ok" if anim_ok else "falhou",
-        "medido": {
-            "clipes": clipes,
-            "pedidos": pedidos,
-            "faltando": faltando,
-            "invalidos": invalidos,
-        },
+        "medido": {"clipes": clipes, "pedidos": pedidos, "faltando": faltando, "invalidos": invalidos},
         "limite": {"duracao_min_s": 0.2, "canais_min": 1},
         "codigo": None if anim_ok else "FORGE-E-QC",
     }
@@ -428,13 +403,18 @@ def _resolver_vista_back_g15(pasta: Path, resultado: dict) -> Path | None:
     return cand if cand is not None and cand.is_file() else None
 
 
-def _mask_apose_g15(pasta: Path, resultado: dict) -> dict[str, Any] | None:
-    ref = resultado.get("g15_apose_ref") or (resultado.get("medidas") or {}).get("g15_apose_ref")
+def _resolver_apose_ref_g15(pasta: Path, resultado: dict) -> Path | None:
+    medidas = resultado.get("medidas")
+    ref = resultado.get("g15_apose_ref") or (medidas.get("g15_apose_ref") if isinstance(medidas, dict) else None)
     if not isinstance(ref, str) or not ref.strip() or Path(ref).is_absolute():
         return None
     raiz = pasta.resolve(strict=False)
     cand = (raiz / ref).resolve(strict=False)
-    if cand == raiz or not cand.is_relative_to(raiz) or not cand.is_file():
+    return cand if cand != raiz and cand.is_relative_to(raiz) and cand.is_file() else None
+
+
+def _mask_apose_g15(pasta: Path, resultado: dict) -> dict[str, Any] | None:
+    if (cand := _resolver_apose_ref_g15(pasta, resultado)) is None:
         return None
     try:
         g_ref, b_ref = ler_glb_bin(cand)
@@ -450,9 +430,21 @@ def _avaliar_g15(gltf: dict, binario: bytes, item: dict, perfil: dict, info: dic
     estrito = bool(item.get("g15_estrito") or resultado.get("g15_estrito"))
     limite = {"iou_min": LIMIAR_IOU_G15, "aspect_ratio_min": LIMIAR_ASPECT_G15}
     concept_path, render_path, via_origem_apenas = _resolver_caminhos_g15(item, pasta, resultado)
-    vol_res = avaliar_volumetria_glb(gltf, binario, item, info, concept_back=_resolver_vista_back_g15(pasta, resultado))
-    vol_extra = {"volumetrico": vol_res} if vol_res["aplicavel"] else {}
+    concept_back = _resolver_vista_back_g15(pasta, resultado)
+    tem_ref_apose = bool(resultado.get("g15_apose_ref") or ((resultado.get("medidas") or {}).get("g15_apose_ref") if isinstance(resultado.get("medidas"), dict) else None))
+    vol_res = avaliar_volumetria_glb(gltf, binario, item, info, concept_back=concept_back, permitir_pares_smartfit=not tem_ref_apose)
     vol_falhou = bool(vol_res["aplicavel"] and not vol_res["aprovado"])
+    sf_cfg = item.get("smart_fit")
+    if vol_falhou and bool(sf_cfg) and not (isinstance(sf_cfg, dict) and sf_cfg.get("ativo") is False):
+        if (apose_path := _resolver_apose_ref_g15(pasta, resultado)) is not None:
+            try:
+                g_ap, b_ap = ler_glb_bin(apose_path)
+                vol_ap = avaliar_volumetria_glb(g_ap, b_ap, item, {}, concept_back=concept_back)
+                if vol_ap["aplicavel"] and vol_ap["aprovado"]:
+                    vol_res, vol_falhou = {**vol_ap, "avaliado_em_apose": True}, False
+            except (ForgeError, OSError, OverflowError, struct.error, ValueError, IndexError, TypeError) as exc:
+                logger.debug("falha ao avaliar volumetria apose G15b '%s': %s", apose_path, exc)
+    vol_extra = {"volumetrico": vol_res} if vol_res["aplicavel"] else {}
     if concept_path is None and render_path is None:
         if estrito:
             return _resp_g15("falhou", limite, "FORGE-E-QC", aplicavel=True, erro="concept ausente com g15_estrito=True")

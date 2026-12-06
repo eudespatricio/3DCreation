@@ -3,15 +3,27 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
+import itertools
 import sys
 import time
+import weakref
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
-from trellis2_step_cache import StepCacheController, instalar_step_cache  # noqa: E402,F401
+from trellis2_step_cache import (  # noqa: E402,F401
+    StepCacheController,
+    _capturar_attr_original,
+    _fazer_ref,
+    _invocar_attr_capturado,
+    _restaurar_attr_capturado,
+    instalar_step_cache,
+)
 
 
 def mem_disponivel_mb() -> int | None:
@@ -68,22 +80,98 @@ def resolver_pin_memory(
     return mem_avail_mb is not None and mem_avail_mb >= limiar
 
 
+def _envolver_loaders_pipe(
+    pipe: Any,
+    loaders: tuple[str, ...],
+    marker: str,
+    on_load: Callable[[Any], None],
+    orig_store: dict[str, tuple[bool, str, Any]] | None = None,
+    wrap_store: dict[str, Any] | None = None,
+) -> None:
+    """Envolve loaders do pipeline sem ciclos chamando ``on_load(pipe)`` apos cada carga."""
+    pipe_ref = _fazer_ref(pipe)
+    for loader in loaders:
+        orig = getattr(pipe, loader, None)
+        if not callable(orig) or getattr(orig, marker, False):
+            continue
+        orig_spec = _capturar_attr_original(pipe, loader)
+        _, modo_l, alvo_l = orig_spec
+
+        def _make_loader(m_modo: str, m_alvo: Any, l_nome: str = loader) -> Any:
+            def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                p = pipe_ref()
+                if p is None:
+                    raise ReferenceError(f"pipeline ja coletado durante {l_nome}")
+                res = _invocar_attr_capturado(p, m_modo, m_alvo, args, kwargs)
+                on_load(p)
+                return res
+
+            setattr(_wrapped, marker, True)
+            return _wrapped
+
+        wrapper = _make_loader(modo_l, alvo_l)
+        try:
+            setattr(pipe, loader, wrapper)
+            if orig_store is not None:
+                orig_store[loader] = orig_spec
+            if wrap_store is not None:
+                wrap_store[loader] = wrapper
+        except (AttributeError, TypeError) as exc:
+            sys.stderr.write(f"[trellis2_optim] aviso hook loader {loader}: {exc}\n")
+
+
 class StageProfiler:
     """Cronometra estagios do TRELLIS.2 e tempo de swap CPU<->GPU sem alterar saida."""
 
     _CHAVES = ("cond", "ss", "shape_slat", "tex_slat", "decode_shape", "decode_tex", "swap_s")
 
     def __init__(self, pipe: Any) -> None:
-        self.pipe = pipe
+        self._pipe_ref: Callable[[], Any] | None = _fazer_ref(pipe) if pipe is not None else None
         self._tempos: dict[str, float] = {k: 0.0 for k in self._CHAVES}
-        self._wrapped_models: set[int] = set()
+        self._orig_pipe_attrs: dict[str, tuple[bool, str, Any]] = {}
+        self._pipe_wrappers: dict[str, Any] = {}
+        self._orig_mod_attrs: weakref.WeakKeyDictionary[Any, dict[str, tuple[bool, str, Any]]] = weakref.WeakKeyDictionary()
+        self._mod_wrappers: weakref.WeakKeyDictionary[Any, dict[str, Any]] = weakref.WeakKeyDictionary()
+        self._fallback_mods: list[tuple[Any, dict[str, tuple[bool, str, Any]], dict[str, Any]]] = []
         self._instalar_hooks_pipe()
+        self._embrulhar_modelos_existentes()
+
+    @property
+    def pipe(self) -> Any:
+        return self._pipe_ref() if self._pipe_ref is not None else None
 
     def reset(self) -> None:
         for k in self._CHAVES:
             self._tempos[k] = 0.0
-        self._wrapped_models.clear()
         self._embrulhar_modelos_existentes()
+
+    def desinstalar(self) -> None:
+        """Restaura atributos originais em ``pipe`` e modelos vivos e limpa hooks."""
+        pipe = self.pipe
+        if pipe is not None:
+            for attr, orig_spec in list(self._orig_pipe_attrs.items()):
+                _restaurar_attr_capturado(pipe, attr, orig_spec, self._pipe_wrappers.get(attr))
+        for mod, attrs in list(self._orig_mod_attrs.items()):
+            wraps = self._mod_wrappers.get(mod) or {}
+            for attr, orig_spec in attrs.items():
+                _restaurar_attr_capturado(mod, attr, orig_spec, wraps.get(attr))
+        for mod, attrs, wraps in self._fallback_mods:
+            for attr, orig_spec in attrs.items():
+                _restaurar_attr_capturado(mod, attr, orig_spec, wraps.get(attr))
+        self._orig_pipe_attrs.clear()
+        self._pipe_wrappers.clear()
+        self._orig_mod_attrs.clear()
+        self._mod_wrappers.clear()
+        self._fallback_mods.clear()
+        self._pipe_ref = None
+
+    def detach(self) -> None:
+        """Alias de ``desinstalar()``."""
+        self.desinstalar()
+
+    def cleanup(self) -> None:
+        """Alias de ``desinstalar()``."""
+        self.desinstalar()
 
     @property
     def tempos_estagios_s(self) -> dict[str, float]:
@@ -103,100 +191,122 @@ class StageProfiler:
         self._tempos[chave] = float(self._tempos.get(chave, 0.0)) + max(0.0, float(dt))
 
     def _embrulhar_modulo_swap(self, mod: Any) -> None:
-        if mod is None or id(mod) in self._wrapped_models:
+        if mod is None:
             return
-        self._wrapped_models.add(id(mod))
+        try:
+            ja_wrap = mod in self._orig_mod_attrs
+        except TypeError:
+            ja_wrap = any(m is mod for m, _, _ in self._fallback_mods)
+        if ja_wrap:
+            return
+        mod_ref = _fazer_ref(mod)
+        prof_ref = _fazer_ref(self)
+        origs: dict[str, tuple[bool, str, Any]] = {}
+        wraps: dict[str, Any] = {}
         for attr in ("to", "cpu", "cuda"):
             orig = getattr(mod, attr, None)
             if not callable(orig) or getattr(orig, "_forge3d_swap_prof", False):
                 continue
+            orig_spec = _capturar_attr_original(mod, attr)
+            _, modo, alvo = orig_spec
 
-            def _make_swap(orig_fn: Any) -> Any:
+            def _make_swap(m_modo: str, m_alvo: Any) -> Any:
                 def _wrapped_swap(*args: Any, **kwargs: Any) -> Any:
+                    m = mod_ref()
+                    if m is None:
+                        raise ReferenceError("modulo ja coletado durante swap")
+                    prof = prof_ref()
                     t0 = time.monotonic()
                     try:
-                        return orig_fn(*args, **kwargs)
+                        return _invocar_attr_capturado(m, m_modo, m_alvo, args, kwargs)
                     finally:
-                        self._somar("swap_s", time.monotonic() - t0)
+                        if prof is not None:
+                            prof._somar("swap_s", time.monotonic() - t0)
 
                 _wrapped_swap._forge3d_swap_prof = True  # type: ignore[attr-defined]
                 return _wrapped_swap
 
+            wrapper = _make_swap(modo, alvo)
             try:
-                setattr(mod, attr, _make_swap(orig))
+                setattr(mod, attr, wrapper)
+                origs[attr] = orig_spec
+                wraps[attr] = wrapper
             except (AttributeError, TypeError) as exc:
                 sys.stderr.write(f"[trellis2_optim] aviso hook swap {attr}: {exc}\n")
+        if origs:
+            try:
+                self._orig_mod_attrs[mod] = origs
+                self._mod_wrappers[mod] = wraps
+            except TypeError:
+                self._fallback_mods.append((mod, origs, wraps))
 
     def _embrulhar_modelos_existentes(self) -> None:
-        modelos = getattr(self.pipe, "models", None)
+        pipe = self.pipe
+        if pipe is None:
+            return
+        modelos = getattr(pipe, "models", None)
         if isinstance(modelos, dict):
             for mod in modelos.values():
                 self._embrulhar_modulo_swap(mod)
-        icm = getattr(self.pipe, "image_cond_model", None)
+        icm = getattr(pipe, "image_cond_model", None)
         if icm is not None:
             self._embrulhar_modulo_swap(icm)
 
     def _instalar_hooks_pipe(self) -> None:
+        pipe = self.pipe
+        if pipe is None:
+            return
+        pipe_ref = _fazer_ref(pipe)
+        prof_ref = _fazer_ref(self)
         mapa = (
-            ("get_cond", "cond"),
-            ("get_proj_cond_ss", "cond"),
-            ("sample_sparse_structure", "ss"),
-            ("sample_shape_slat", "shape_slat"),
-            ("sample_shape_slat_cascade", "shape_slat"),
-            ("sample_tex_slat", "tex_slat"),
-            ("decode_shape_slat", "decode_shape"),
-            ("decode_tex_slat", "decode_tex"),
+            ("get_cond", "cond"), ("get_proj_cond_ss", "cond"), ("sample_sparse_structure", "ss"),
+            ("sample_shape_slat", "shape_slat"), ("sample_shape_slat_cascade", "shape_slat"),
+            ("sample_tex_slat", "tex_slat"), ("decode_shape_slat", "decode_shape"), ("decode_tex_slat", "decode_tex"),
         )
         for metodo, chave in mapa:
-            orig = getattr(self.pipe, metodo, None)
+            orig = getattr(pipe, metodo, None)
             if not callable(orig) or getattr(orig, "_forge3d_stage_prof", False):
                 continue
+            orig_spec = _capturar_attr_original(pipe, metodo)
+            _, modo, alvo = orig_spec
 
-            def _make_stage(orig_fn: Any, ch: str) -> Any:
+            def _make_stage(m_modo: str, m_alvo: Any, ch: str) -> Any:
                 def _wrapped_stage(*args: Any, **kwargs: Any) -> Any:
-                    self._embrulhar_modelos_existentes()
+                    p = pipe_ref()
+                    if p is None:
+                        raise ReferenceError("pipeline ja coletado durante estagio")
+                    prof = prof_ref()
+                    if prof is not None:
+                        prof._embrulhar_modelos_existentes()
                     t0 = time.monotonic()
                     try:
-                        return orig_fn(*args, **kwargs)
+                        return _invocar_attr_capturado(p, m_modo, m_alvo, args, kwargs)
                     finally:
-                        self._somar(ch, time.monotonic() - t0)
-                        self._embrulhar_modelos_existentes()
+                        if prof is not None:
+                            prof._somar(ch, time.monotonic() - t0)
+                            prof._embrulhar_modelos_existentes()
 
                 _wrapped_stage._forge3d_stage_prof = True  # type: ignore[attr-defined]
                 return _wrapped_stage
 
+            wrapper = _make_stage(modo, alvo, chave)
             try:
-                setattr(self.pipe, metodo, _make_stage(orig, chave))
+                setattr(pipe, metodo, wrapper)
+                self._orig_pipe_attrs[metodo] = orig_spec
+                self._pipe_wrappers[metodo] = wrapper
             except (AttributeError, TypeError) as exc:
                 sys.stderr.write(f"[trellis2_optim] aviso hook estagio {metodo}: {exc}\n")
 
-        for loader in (
-            "load_image_cond_model",
-            "load_sparse_structure_model",
-            "load_shape_slat_flow_model_512",
-            "load_shape_slat_flow_model_1024",
-            "load_tex_slat_flow_model_512",
-            "load_tex_slat_flow_model_1024",
-            "load_shape_slat_decoder",
-            "load_tex_slat_decoder",
-        ):
-            orig_l = getattr(self.pipe, loader, None)
-            if not callable(orig_l) or getattr(orig_l, "_forge3d_loader_prof", False):
-                continue
-
-            def _make_loader(orig_fn: Any) -> Any:
-                def _wrapped_loader(*args: Any, **kwargs: Any) -> Any:
-                    res = orig_fn(*args, **kwargs)
-                    self._embrulhar_modelos_existentes()
-                    return res
-
-                _wrapped_loader._forge3d_loader_prof = True  # type: ignore[attr-defined]
-                return _wrapped_loader
-
-            try:
-                setattr(self.pipe, loader, _make_loader(orig_l))
-            except (AttributeError, TypeError) as exc:
-                sys.stderr.write(f"[trellis2_optim] aviso hook loader {loader}: {exc}\n")
+        loaders = (
+            "load_image_cond_model", "load_sparse_structure_model", "load_shape_slat_flow_model_512",
+            "load_shape_slat_flow_model_1024", "load_tex_slat_flow_model_512", "load_tex_slat_flow_model_1024",
+            "load_shape_slat_decoder", "load_tex_slat_decoder",
+        )
+        _envolver_loaders_pipe(
+            pipe, loaders, "_forge3d_loader_prof",
+            lambda _p: prof._embrulhar_modelos_existentes() if (prof := prof_ref()) is not None else None,
+            self._orig_pipe_attrs, self._pipe_wrappers,
+        )
 
 
 def instalar_profiler_estagios(pipe: Any) -> StageProfiler:
@@ -204,38 +314,159 @@ def instalar_profiler_estagios(pipe: Any) -> StageProfiler:
     return StageProfiler(pipe)
 
 
-def _pin_e_wrap_modulo(mod: Any, torch_mod: Any, info: dict[str, Any]) -> None:
-    if mod is None or not info.get("ativo") or getattr(mod, "_forge3d_pinned", False):
+_PIPE_HOOK_GROUPS: weakref.WeakKeyDictionary[Any, dict[str, list[Any]]] = weakref.WeakKeyDictionary()
+_PIPE_HOOK_FALLBACK: dict[int, tuple[Any, dict[str, list[Any]]]] = {}
+
+
+def _registrar_desinstalador_pipe(pipe: Any, grupo: str, fn: Any) -> None:
+    try:
+        grupos = _PIPE_HOOK_GROUPS.setdefault(pipe, {})
+    except TypeError:
+         _, grupos = _PIPE_HOOK_FALLBACK.setdefault(id(pipe), (pipe, {}))
+    grupos.setdefault(grupo, []).append(fn)
+
+
+def desinstalar_otimizacoes_pipe(pipe: Any, grupo: str | None = None) -> None:
+    """Desinstala hooks registrados em ``pipe`` (por ``grupo`` ou todos) em ordem LIFO."""
+    if pipe is None:
+        return
+    usa_fb = False
+    try:
+        grupos = _PIPE_HOOK_GROUPS.get(pipe)
+    except TypeError:
+        usa_fb = True
+        par = _PIPE_HOOK_FALLBACK.get(id(pipe))
+        grupos = par[1] if par is not None and par[0] is pipe else None
+    if not grupos:
+        return
+    nomes = [grupo] if grupo is not None else list(reversed(list(grupos.keys())))
+    for nome in nomes:
+        fns = grupos.pop(nome, None) or []
+        for fn in reversed(fns):
+            fn()
+    if not grupos:
+        if usa_fb:
+            _PIPE_HOOK_FALLBACK.pop(id(pipe), None)
+        else:
+            _PIPE_HOOK_GROUPS.pop(pipe, None)
+
+
+def _eh_dev_cuda(alvo_dev: Any, torch_mod: Any) -> bool:
+    if str(alvo_dev).startswith("cuda"):
+        return True
+    dev_cls = getattr(torch_mod, "device", None)
+    return bool(isinstance(dev_cls, type) and isinstance(alvo_dev, dev_cls) and getattr(alvo_dev, "type", "") == "cuda")
+
+
+def _eh_dev_cpu(alvo_dev: Any, torch_mod: Any) -> bool:
+    s = str(alvo_dev)
+    if s == "cpu" or s.startswith("cpu:"):
+        return True
+    dev_cls = getattr(torch_mod, "device", None)
+    return bool(isinstance(dev_cls, type) and isinstance(alvo_dev, dev_cls) and getattr(alvo_dev, "type", "") == "cpu")
+
+
+def _pin_params_cpu(mod: Any, info: dict[str, Any]) -> None:
+    if mod is None or not info.get("ativo") or not callable(getattr(mod, "parameters", None)):
         return
     try:
-        if hasattr(mod, "parameters"):
-            for param in mod.parameters():
-                if not getattr(param, "is_cuda", False) and not param.is_pinned():
-                    param.data = param.data.pin_memory()
-                    info["tensors_pinned"] += 1
+        for param in mod.parameters():
+            if getattr(param, "is_cuda", False):
+                continue
+            is_pin_fn = getattr(param, "is_pinned", None)
+            ja_pin = bool(is_pin_fn()) if callable(is_pin_fn) else bool(is_pin_fn)
+            if ja_pin:
+                continue
+            data = getattr(param, "data", None)
+            if data is not None and callable(getattr(data, "pin_memory", None)):
+                param.data = data.pin_memory()
+                info["tensors_pinned"] += 1
+            elif callable(getattr(param, "pin_memory", None)):
+                pinned_p = param.pin_memory()
+                if hasattr(param, "data") and pinned_p is not None:
+                    param.data = getattr(pinned_p, "data", pinned_p)
+                info["tensors_pinned"] += 1
+    except RuntimeError as exc:
+        info["ativo"] = False
+        info["erro"] = str(exc)
+        sys.stderr.write(f"[trellis2_optim] aviso pin_memory desativado: {exc}\n")
+
+
+def _pin_e_wrap_modulo(
+    mod: Any,
+    torch_mod: Any,
+    info: dict[str, Any],
+    mod_hooks: list[tuple[Any, str, tuple[bool, str, Any], Any]] | None = None,
+) -> None:
+    if mod is None or not info.get("ativo"):
+        return
+    _pin_params_cpu(mod, info)
+    if not info.get("ativo") or getattr(mod, "_forge3d_pin_wrapped", False):
+        return
+    mod_ref = _fazer_ref(mod)
+    try:
         orig_to = getattr(mod, "to", None)
         if callable(orig_to) and not getattr(orig_to, "_forge3d_non_blocking", False):
+            orig_to_spec = _capturar_attr_original(mod, "to")
+            _, modo_to, alvo_to = orig_to_spec
 
             def _to_nb(*args: Any, **kwargs: Any) -> Any:
-                if getattr(mod, "_forge3d_no_nb", False):
-                    return orig_to(*args, **kwargs)
-                alvo = args[0] if args else kwargs.get("device")
-                eh_cuda = str(alvo).startswith("cuda") or (
-                    hasattr(torch_mod, "device") and isinstance(alvo, torch_mod.device) and alvo.type == "cuda"
-                )
-                if eh_cuda and "non_blocking" not in kwargs:
+                m = mod_ref()
+                if m is None:
+                    raise ReferenceError("modulo ja coletado durante .to()")
+                alvo_dev = args[0] if args else kwargs.get("device")
+                eh_cuda = _eh_dev_cuda(alvo_dev, torch_mod)
+                eh_cpu = _eh_dev_cpu(alvo_dev, torch_mod)
+                res = None
+                chamou = False
+                if eh_cuda and "non_blocking" not in kwargs and not getattr(m, "_forge3d_no_nb", False):
                     try:
-                        return orig_to(*args, **{**kwargs, "non_blocking": True})
+                        res = _invocar_attr_capturado(m, modo_to, alvo_to, args, {**kwargs, "non_blocking": True})
+                        chamou = True
                     except TypeError as exc:
                         if "non_blocking" not in str(exc):
                             raise
-                        mod._forge3d_no_nb = True
-                        sys.stderr.write(f"[trellis2_optim] {type(mod).__name__}.to sem non_blocking; fallback sync\n")
-                return orig_to(*args, **kwargs)
+                        m._forge3d_no_nb = True
+                        sys.stderr.write(f"[trellis2_optim] {type(m).__name__}.to sem non_blocking; fallback sync\n")
+                if not chamou:
+                    res = _invocar_attr_capturado(m, modo_to, alvo_to, args, kwargs)
+                if eh_cpu and info.get("ativo"):
+                    _pin_params_cpu(m, info)
+                    if res is not None and res is not m:
+                        _pin_params_cpu(res, info)
+                return res
 
             _to_nb._forge3d_non_blocking = True  # type: ignore[attr-defined]
             mod.to = _to_nb
-        mod._forge3d_pinned = True
+            if mod_hooks is not None:
+                mod_hooks.append((mod_ref, "to", orig_to_spec, _to_nb))
+
+        orig_cpu = getattr(mod, "cpu", None)
+        if callable(orig_cpu) and not getattr(orig_cpu, "_forge3d_pin_cpu", False):
+            orig_cpu_spec = _capturar_attr_original(mod, "cpu")
+            _, modo_cpu, alvo_cpu = orig_cpu_spec
+
+            def _cpu_pin(*args: Any, **kwargs: Any) -> Any:
+                m = mod_ref()
+                if m is None:
+                    raise ReferenceError("modulo ja coletado durante .cpu()")
+                res = _invocar_attr_capturado(m, modo_cpu, alvo_cpu, args, kwargs)
+                if info.get("ativo"):
+                    _pin_params_cpu(m, info)
+                    if res is not None and res is not m:
+                        _pin_params_cpu(res, info)
+                return res
+
+            _cpu_pin._forge3d_pin_cpu = True  # type: ignore[attr-defined]
+            mod.cpu = _cpu_pin
+            if mod_hooks is not None:
+                mod_hooks.append((mod_ref, "cpu", orig_cpu_spec, _cpu_pin))
+
+        try:
+            mod._forge3d_pin_wrapped = True
+            mod._forge3d_pinned = True
+        except (AttributeError, TypeError) as exc:
+            sys.stderr.write(f"[trellis2_optim] aviso flag _forge3d_pin_wrapped: {exc}\n")
     except RuntimeError as exc:
         info["ativo"] = False
         info["erro"] = str(exc)
@@ -245,37 +476,50 @@ def _pin_e_wrap_modulo(mod: Any, torch_mod: Any, info: dict[str, Any]) -> None:
 def aplicar_pinned_offload(pipe: Any, torch_mod: Any) -> dict[str, Any]:
     """Fixa pesos em RAM *pinned* para streaming assincrono CPU->GPU com ``non_blocking=True``."""
     info: dict[str, Any] = {"ativo": True, "tensors_pinned": 0}
-    modelos = getattr(pipe, "models", None)
-    if isinstance(modelos, dict):
-        for mod in modelos.values():
-            _pin_e_wrap_modulo(mod, torch_mod, info)
-    _pin_e_wrap_modulo(getattr(pipe, "image_cond_model", None), torch_mod, info)
-    for loader in (
-        "load_image_cond_model",
-        "load_sparse_structure_model",
-        "load_shape_slat_flow_model_512",
-        "load_tex_slat_flow_model_512",
-        "load_shape_slat_decoder",
-        "load_tex_slat_decoder",
-    ):
-        orig = getattr(pipe, loader, None)
-        if not callable(orig) or getattr(orig, "_forge3d_pin_loader", False):
-            continue
+    loader_origs: dict[str, tuple[bool, str, Any]] = {}
+    loader_wrappers: dict[str, Any] = {}
+    mod_hooks: list[tuple[Any, str, tuple[bool, str, Any], Any]] = []
 
-        def _make_loader(orig_fn: Any) -> Any:
-            def _wrapped(*args: Any, **kwargs: Any) -> Any:
-                res = orig_fn(*args, **kwargs)
-                ms = getattr(pipe, "models", None)
-                if isinstance(ms, dict):
-                    for m in ms.values():
-                        _pin_e_wrap_modulo(m, torch_mod, info)
-                _pin_e_wrap_modulo(getattr(pipe, "image_cond_model", None), torch_mod, info)
-                return res
+    def _pin_todos(p_obj: Any) -> None:
+        ms = getattr(p_obj, "models", None)
+        if isinstance(ms, dict):
+            for m in ms.values():
+                _pin_e_wrap_modulo(m, torch_mod, info, mod_hooks)
+        _pin_e_wrap_modulo(getattr(p_obj, "image_cond_model", None), torch_mod, info, mod_hooks)
 
-            _wrapped._forge3d_pin_loader = True  # type: ignore[attr-defined]
-            return _wrapped
+    _pin_todos(pipe)
+    _envolver_loaders_pipe(
+        pipe,
+        (
+            "load_image_cond_model", "load_sparse_structure_model",
+            "load_shape_slat_flow_model_512", "load_shape_slat_flow_model_1024",
+            "load_tex_slat_flow_model_512", "load_tex_slat_flow_model_1024",
+            "load_shape_slat_decoder", "load_tex_slat_decoder", "load_shape_slat_encoder",
+        ),
+        "_forge3d_pin_loader", _pin_todos, loader_origs, loader_wrappers,
+    )
+    pipe_ref = _fazer_ref(pipe)
 
-        setattr(pipe, loader, _make_loader(orig))
+    def _desinstalar_pin() -> None:
+        for m_ref, attr_n, o_spec, wrap in reversed(mod_hooks):
+            m = m_ref()
+            if m is not None:
+                _restaurar_attr_capturado(m, attr_n, o_spec, wrap)
+                for flg in ("_forge3d_pin_wrapped", "_forge3d_pinned"):
+                    if getattr(m, flg, False):
+                        try:
+                            setattr(m, flg, False)
+                        except (AttributeError, TypeError):
+                            pass
+        mod_hooks.clear()
+        p = pipe_ref()
+        if p is not None:
+            for attr, o_spec in list(loader_origs.items()):
+                _restaurar_attr_capturado(p, attr, o_spec, loader_wrappers.get(attr))
+        loader_origs.clear()
+        loader_wrappers.clear()
+
+    _registrar_desinstalador_pipe(pipe, "pin", _desinstalar_pin)
     return info
 
 
@@ -287,28 +531,41 @@ def aplicar_torch_compile(pipe: Any, mode: str, torch_mod: Any) -> dict[str, Any
     if norm == "1":
         norm = "default"
     info: dict[str, Any] = {"ativo": True, "mode": norm, "compilados": [], "erros": {}}
+    loader_origs: dict[str, tuple[bool, str, Any]] = {}
+    loader_wrappers: dict[str, Any] = {}
+    mod_hooks: list[tuple[Any, tuple[bool, str, Any], Any, list[Any]]] = []
 
-    def _fazer_safe_forward(mod_ref: Any, mod_name: str, orig_fn: Any, compiled_fn: Any) -> Any:
+    def _fazer_safe_forward(
+        mod_obj: Any, mod_name: str, orig_spec: tuple[bool, str, Any], compiled_fn: Any, is_unbound: bool
+    ) -> tuple[Any, list[Any]]:
         failed = [False]
+        compiled_box: list[Any] = [compiled_fn]
+        mod_ref = _fazer_ref(mod_obj)
+        _, modo_f, alvo_f = orig_spec
 
         def _safe_forward(*args: Any, **kwargs: Any) -> Any:
-            if failed[0]:
-                return orig_fn(*args, **kwargs)
+            m = mod_ref()
+            if m is None:
+                raise ReferenceError("modulo ja coletado durante forward compilado")
+            fn_comp = compiled_box[0]
+            if failed[0] or fn_comp is None:
+                return _invocar_attr_capturado(m, modo_f, alvo_f, args, kwargs)
             try:
-                return compiled_fn(*args, **kwargs)
+                return fn_comp(m, *args, **kwargs) if is_unbound else fn_comp(*args, **kwargs)
             except (RuntimeError, AssertionError, TypeError, ValueError) as exc:
                 failed[0] = True
+                compiled_box[0] = None
                 info["erros"][mod_name] = f"{type(exc).__name__}: {exc}"
                 sys.stderr.write(
                     f"[trellis2_optim] aviso torch.compile runtime falhou em {mod_name} (fallback eager): {exc}\n"
                 )
-                mod_ref.forward = orig_fn
-                return orig_fn(*args, **kwargs)
+                _restaurar_attr_capturado(m, "forward", orig_spec, _safe_forward)
+                return _invocar_attr_capturado(m, modo_f, alvo_f, args, kwargs)
 
-        return _safe_forward
+        return _safe_forward, compiled_box
 
-    def _compilar_disponiveis() -> None:
-        modelos = getattr(pipe, "models", None)
+    def _compilar_disponiveis(p_obj: Any) -> None:
+        modelos = getattr(p_obj, "models", None)
         if not isinstance(modelos, dict) or not hasattr(torch_mod, "compile"):
             return
         for nome in ("sparse_structure_flow_model", "shape_slat_flow_model_512", "tex_slat_flow_model_512"):
@@ -318,10 +575,19 @@ def aplicar_torch_compile(pipe: Any, mode: str, torch_mod: Any) -> dict[str, Any
             try:
                 use_mode = norm if nome == "sparse_structure_flow_model" else "default"
                 dyn = nome != "sparse_structure_flow_model"
-                orig_forward = mod.forward
-                compiled_fn = torch_mod.compile(orig_forward, mode=use_mode, dynamic=dyn)
-                mod.forward = _fazer_safe_forward(mod, nome, orig_forward, compiled_fn)
+                orig_spec = _capturar_attr_original(mod, "forward")
+                _, modo_f, alvo_f = orig_spec
+                # Compila metodo nao vinculado quando disponivel na classe para evitar ciclo forte mod -> compiled -> mod.
+                if modo_f == "class" and callable(alvo_f):
+                    compiled_fn = torch_mod.compile(alvo_f, mode=use_mode, dynamic=dyn)
+                    is_unbound = True
+                else:
+                    compiled_fn = torch_mod.compile(mod.forward, mode=use_mode, dynamic=dyn)
+                    is_unbound = False
+                wrap, comp_box = _fazer_safe_forward(mod, nome, orig_spec, compiled_fn, is_unbound)
+                mod.forward = wrap
                 mod._forge3d_compiled = True
+                mod_hooks.append((_fazer_ref(mod), orig_spec, wrap, comp_box))
                 if nome not in info["compilados"]:
                     info["compilados"].append(nome)
             except (RuntimeError, TypeError, ValueError, OSError) as exc:
@@ -329,22 +595,31 @@ def aplicar_torch_compile(pipe: Any, mode: str, torch_mod: Any) -> dict[str, Any
                 sys.stderr.write(f"[trellis2_optim] aviso torch.compile falhou em {nome} (fallback eager): {exc}\n")
                 mod._forge3d_compiled = True
 
-    _compilar_disponiveis()
-    for loader in ("load_sparse_structure_model", "load_shape_slat_flow_model_512", "load_tex_slat_flow_model_512"):
-        orig = getattr(pipe, loader, None)
-        if not callable(orig) or getattr(orig, "_forge3d_comp_loader", False):
-            continue
+    _compilar_disponiveis(pipe)
+    _envolver_loaders_pipe(
+        pipe,
+        ("load_sparse_structure_model", "load_shape_slat_flow_model_512", "load_tex_slat_flow_model_512"),
+        "_forge3d_comp_loader", _compilar_disponiveis, loader_origs, loader_wrappers,
+    )
+    pipe_ref = _fazer_ref(pipe)
 
-        def _make_loader(orig_fn: Any) -> Any:
-            def _wrapped(*args: Any, **kwargs: Any) -> Any:
-                res = orig_fn(*args, **kwargs)
-                _compilar_disponiveis()
-                return res
+    def _desinstalar_compile() -> None:
+        for m_ref, o_spec, wrap, comp_box in reversed(mod_hooks):
+            comp_box[0] = None
+            m = m_ref()
+            if m is not None:
+                _restaurar_attr_capturado(m, "forward", o_spec, wrap)
+                if getattr(m, "_forge3d_compiled", False):
+                    m._forge3d_compiled = False
+        mod_hooks.clear()
+        p = pipe_ref()
+        if p is not None:
+            for attr, o_spec in list(loader_origs.items()):
+                _restaurar_attr_capturado(p, attr, o_spec, loader_wrappers.get(attr))
+        loader_origs.clear()
+        loader_wrappers.clear()
 
-            _wrapped._forge3d_comp_loader = True  # type: ignore[attr-defined]
-            return _wrapped
-
-        setattr(pipe, loader, _make_loader(orig))
+    _registrar_desinstalador_pipe(pipe, "compile", _desinstalar_compile)
     return info
 
 
@@ -446,6 +721,197 @@ def _patchear_sage_trellis2(sage_fn: Any) -> None:
 
         _sage_sparse._forge3d_sage = True  # type: ignore[attr-defined]
         sp_mod.sparse_scaled_dot_product_attention = _sage_sparse
+
+
+def _importar_mod_opcional(nome: str) -> Any:
+    mod = sys.modules.get(nome)
+    if mod is not None:
+        return mod
+    try:
+        return importlib.import_module(nome)
+    except ImportError:
+        return None
+
+
+def aplicar_flex_gemm_algo(pipeline_type: str = "512") -> str:
+    """Define ``FLEX_GEMM_ALGO`` ideal: ``masked_implicit_gemm_splitk`` em 512, ``implicit_gemm`` em 1024."""
+    pt = str(pipeline_type or "512").strip().lower()
+    algo = "implicit_gemm" if pt in ("1024", "1024_cascade", "1536_cascade") else "masked_implicit_gemm_splitk"
+    spconv_cfg = _importar_mod_opcional("trellis2_gguf.modules.sparse.conv.config")
+    if spconv_cfg is not None:
+        spconv_cfg.FLEX_GEMM_ALGO = algo
+    return algo
+
+
+def instalar_defer_ss_load(pipe_cls: Any = None) -> bool:
+    """Adia idempotentemente a 1a carga de ``sparse_structure_flow_model`` em ``run`` para apos DINOv3 (FP32)."""
+    cls = pipe_cls
+    if cls is None:
+        mod_p = _importar_mod_opcional("trellis2_gguf.pipelines.trellis2_image_to_3d") or _importar_mod_opcional(
+            "trellis2_gguf.pipelines"
+        )
+        cls = getattr(mod_p, "Trellis2ImageTo3DPipeline", None) if mod_p is not None else None
+    orig_run = getattr(cls, "run", None) if cls is not None else None
+    if cls is None or not callable(orig_run):
+        sys.stderr.write("[trellis2_optim] aviso Trellis2ImageTo3DPipeline.run indisponivel para defer_ss\n")
+        return False
+    if getattr(orig_run, "_forge3d_defer_ss_load", False):
+        return True
+
+    def _wrapped_run(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if getattr(self, "isPixal3D", False) or not callable(getattr(self, "load_sparse_structure_model", None)):
+            return orig_run(self, *args, **kwargs)
+        orig_spec = _capturar_attr_original(self, "load_sparse_structure_model")
+        _, modo_l, alvo_l = orig_spec
+        self_ref = _fazer_ref(self)
+        skipped_first = [False]
+
+        def _lazy_ss(*l_args: Any, **l_kwargs: Any) -> Any:
+            p = self_ref()
+            if p is None:
+                raise ReferenceError("pipeline ja coletado durante defer_ss")
+            if not skipped_first[0]:
+                skipped_first[0] = True
+                ms = getattr(p, "models", None)
+                if isinstance(ms, dict):
+                    ms.setdefault("sparse_structure_flow_model", None)
+                return None
+            _restaurar_attr_capturado(p, "load_sparse_structure_model", orig_spec, _lazy_ss)
+            return _invocar_attr_capturado(p, modo_l, alvo_l, l_args, l_kwargs)
+
+        self.load_sparse_structure_model = _lazy_ss
+        try:
+            return orig_run(self, *args, **kwargs)
+        finally:
+            _restaurar_attr_capturado(self, "load_sparse_structure_model", orig_spec, _lazy_ss)
+
+    _wrapped_run._forge3d_defer_ss_load = True  # type: ignore[attr-defined]
+    cls._forge3d_orig_run_defer_ss = orig_run
+    cls.run = _wrapped_run
+    return True
+
+
+def instalar_cu_seqlens_cache(max_entries: int = 64) -> dict[str, Any]:
+    """Cacheia ``cu_seqlens`` por ``(tuple(seqlen), str(device))`` em ``sparse_scaled_dot_product_attention``."""
+    limite = max(1, int(max_entries))
+    fa_mod = _importar_mod_opcional("trellis2_gguf.modules.sparse.attention.full_attn")
+    orig_fn = getattr(fa_mod, "sparse_scaled_dot_product_attention", None) if fa_mod is not None else None
+    if fa_mod is None or not callable(orig_fn):
+        sys.stderr.write("[trellis2_optim] aviso full_attn indisponivel para cu_seqlens_cache\n")
+        return {"ativo": False, "max_entries": limite, "hits": 0, "misses": 0, "cache": {}}
+
+    if getattr(orig_fn, "_forge3d_cu_cache_wrap", False):
+        state_prev: dict[str, Any] = orig_fn._forge3d_cu_state
+        state_prev["max_entries"] = limite
+        c_dict = state_prev["cache"]
+        while len(c_dict) > limite:
+            c_dict.pop(next(iter(c_dict)))
+        return state_prev
+
+    cu_cache: dict[tuple[tuple[int, ...], str], Any] = {}
+    state: dict[str, Any] = {"ativo": True, "max_entries": limite, "hits": 0, "misses": 0, "cache": cu_cache}
+
+    def _get_cu(seqlen: list[int], device: Any, tm: Any) -> Any:
+        key = (tuple(int(x) for x in seqlen), str(device))
+        if key in cu_cache:
+            val = cu_cache.pop(key)
+            cu_cache[key] = val
+            state["hits"] += 1
+            return val
+        state["misses"] += 1
+        prefix = [0, *itertools.accumulate(int(x) for x in seqlen)]
+        t = tm.tensor(prefix, dtype=getattr(tm, "int32", "int32"), device=device)
+        if callable(getattr(t, "int", None)) and callable(getattr(t, "to", None)):
+            t = t.int().to(device)
+        cap = max(1, int(state["max_entries"]))
+        while len(cu_cache) >= cap:
+            cu_cache.pop(next(iter(cu_cache)))
+        cu_cache[key] = t
+        return t
+
+    def _garantir_cum(obj: Any, seq: list[int], dev: Any, tm: Any) -> Any:
+        cum = getattr(obj, "cum_seqlen", None)
+        if cum is not None:
+            return cum.int() if callable(getattr(cum, "int", None)) else cum
+        cu = _get_cu(seq, dev, tm)
+        with contextlib.suppress(AttributeError, TypeError):
+            obj.cum_seqlen = cu
+        return cu
+
+    def _fast_sparse_attn(*args: Any, **kwargs: Any) -> Any:
+        sp_cfg = sys.modules.get("trellis2_gguf.modules.sparse.config") or getattr(fa_mod, "config", None)
+        if getattr(sp_cfg, "ATTN", None) != "flash_attn":
+            return orig_fn(*args, **kwargs)
+        tm = getattr(fa_mod, "torch", None) or _importar_mod_opcional("torch")
+        if tm is None:
+            return orig_fn(*args, **kwargs)
+        fa_pkg = getattr(fa_mod, "flash_attn", None) or _importar_mod_opcional("flash_attn")
+        if fa_pkg is not None:
+            fa_mod.flash_attn = fa_pkg
+        is_vl = getattr(
+            fa_mod,
+            "_is_varlen",
+            lambda x: getattr(x, "layout", None) is not None and (hasattr(x, "feats") or hasattr(x, "cum_seqlen")),
+        )
+        n_args = len(args) + len(kwargs)
+        if n_args == 1:
+            qkv = args[0] if args else kwargs["qkv"]
+            if is_vl(qkv):
+                n_b = qkv.shape[0] if getattr(qkv, "shape", None) is not None else len(qkv.layout)
+                q_seq = [qkv.layout[i].stop - qkv.layout[i].start for i in range(n_b)]
+                cu_q = _garantir_cum(qkv, q_seq, qkv.device, tm)
+                if fa_pkg is not None and hasattr(qkv, "feats"):
+                    return qkv.replace(fa_pkg.flash_attn_varlen_qkvpacked_func(qkv.feats, cu_q, max(q_seq)))
+        elif n_args == 2:
+            q = args[0] if args else kwargs["q"]
+            kv = args[1] if len(args) > 1 else kwargs["kv"]
+            if is_vl(q):
+                n_b = q.shape[0] if getattr(q, "shape", None) is not None else len(q.layout)
+                q_seq = [q.layout[i].stop - q.layout[i].start for i in range(n_b)]
+                cu_q = _garantir_cum(q, q_seq, q.device, tm)
+                if is_vl(kv):
+                    n_kv = kv.shape[0] if getattr(kv, "shape", None) is not None else len(kv.layout)
+                    kv_seq = [kv.layout[i].stop - kv.layout[i].start for i in range(n_kv)]
+                    cu_kv = _garantir_cum(kv, kv_seq, q.device, tm)
+                    kv_f = getattr(kv, "feats", None)
+                else:
+                    n, l_kv, _, h, c = kv.shape
+                    kv_seq = [l_kv] * n
+                    cu_kv = _get_cu(kv_seq, q.device, tm)
+                    kv_f = kv.reshape(n * l_kv, 2, h, c)
+                if fa_pkg is not None and hasattr(q, "feats") and kv_f is not None:
+                    return q.replace(
+                        fa_pkg.flash_attn_varlen_kvpacked_func(q.feats, kv_f, cu_q, cu_kv, max(q_seq), max(kv_seq))
+                    )
+        elif n_args == 3:
+            q = args[0] if args else kwargs["q"]
+            k = args[1] if len(args) > 1 else kwargs["k"]
+            v = args[2] if len(args) > 2 else kwargs["v"]
+            if is_vl(q):
+                n_b = q.shape[0] if getattr(q, "shape", None) is not None else len(q.layout)
+                q_seq = [q.layout[i].stop - q.layout[i].start for i in range(n_b)]
+                cu_q = _garantir_cum(q, q_seq, q.device, tm)
+                if is_vl(k):
+                    n_kv = k.shape[0] if getattr(k, "shape", None) is not None else len(k.layout)
+                    kv_seq = [k.layout[i].stop - k.layout[i].start for i in range(n_kv)]
+                    cu_kv = _garantir_cum(k, kv_seq, q.device, tm)
+                    k_f, v_f = getattr(k, "feats", None), getattr(v, "feats", None)
+                else:
+                    n, l_kv, h, ci = k.shape
+                    kv_seq = [l_kv] * n
+                    cu_kv = _get_cu(kv_seq, q.device, tm)
+                    k_f, v_f = k.reshape(n * l_kv, h, ci), v.reshape(n * l_kv, h, v.shape[-1])
+                if fa_pkg is not None and hasattr(q, "feats") and k_f is not None and v_f is not None:
+                    return q.replace(
+                        fa_pkg.flash_attn_varlen_func(q.feats, k_f, v_f, cu_q, cu_kv, max(q_seq), max(kv_seq))
+                    )
+        return orig_fn(*args, **kwargs)
+
+    _fast_sparse_attn._forge3d_cu_cache_wrap = True  # type: ignore[attr-defined]
+    _fast_sparse_attn._forge3d_cu_state = state  # type: ignore[attr-defined]
+    fa_mod._forge3d_orig_sparse_sdpa = orig_fn
+    fa_mod.sparse_scaled_dot_product_attention = _fast_sparse_attn
+    return state
 
 
 def medir_bordas_glb(glb_obj: Any) -> tuple[int, int]:

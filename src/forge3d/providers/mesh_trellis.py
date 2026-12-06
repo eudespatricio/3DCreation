@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -56,7 +57,28 @@ _TAGS_SUB_ORGANICAS = ("dino", "criatura", "pluma", "organico")
 _TAGS_EXATAS_ORGANICAS = frozenset({"pet", "pets", "pena", "penas", "asa", "asas"})
 _ATTN_BACKENDS_VALIDOS = ("flash_attn", "sdpa", "sageattn", "xformers", "naive")
 _FLAG_AUTO_BOOL = {"auto": "auto", "1": "1", "true": "1", "on": "1", "0": "0", "false": "0", "off": "0"}
+_MULTIVIEW_BACK_MODOS = {
+    "": "auto", "auto": "auto",
+    "0": "off", "false": "off", "off": "off", "nao": "off", "no": "off",
+    "1": "on", "true": "on", "on": "on", "sim": "on", "yes": "on",
+}
 _COMPILE_MODOS = {"0": "0", "off": "0", "false": "0", "1": "default", "default": "default", "reduce-overhead": "reduce-overhead"}
+_SDNQ_MODOS = ("auto", "hybrid", "off")
+_TO_GLB_PERFIS = ("standard", "p5b")
+_TIPOS_PROP_SUAVE_TEX_CFG = frozenset({
+    "prop", "prop_estatico", "prop_equipavel", "modulo_cenario",
+    "arquitetura", "cenario", "estrutura", "arma", "mobiliario", "veiculo",
+})
+_TIPOS_ORG_CHAR_TEX_CFG = frozenset({
+    "personagem_humanoide", "personagem", "humanoide", "character", "boss", "npc",
+    "criatura", "criatura_quadrupede", "criatura_alada", "montaria", "monstro", "animal", "organico",
+})
+_CUES_ORG_CHAR_TEX_CFG = (
+    "organico", "organic", "criatura", "creature", "personagem", "character",
+    "humanoid", "humanoide", "boss", "monstro", "monster", "animal", "dino",
+    "pluma", "pelagem", "fur", "pele", "skin",
+)
+_TAGS_EXATAS_CHAR_TEX_CFG = frozenset({"pet", "pets", "pena", "penas", "asa", "asas", "npc", "hero"})
 PYTORCH_ALLOC_CONF_PADRAO = "expandable_segments:True,max_split_size_mb:512"
 _DIAGNOSTICO_TRELLIS2: dict[tuple[str, str, str], dict[str, Any]] = {}
 _WARM_WORKER_LOCK = threading.RLock()
@@ -255,6 +277,19 @@ def pin_memory_trellis2() -> str:
     return norm
 
 
+def multiview_back_trellis2(env: dict[str, str] | None = None) -> str:
+    """Resolve ``FORGE3D_TRELLIS2_MULTIVIEW_BACK`` (``auto`` | ``on`` | ``off``)."""
+    if env is not None and "FORGE3D_TRELLIS2_MULTIVIEW_BACK" in env:
+        bruto = env.get("FORGE3D_TRELLIS2_MULTIVIEW_BACK")
+    else:
+        bruto = os.environ.get("FORGE3D_TRELLIS2_MULTIVIEW_BACK", "")
+    raw = str(bruto or "").strip().lower()
+    norm = _MULTIVIEW_BACK_MODOS.get(raw)
+    if norm is None:
+        raise ValueError(f"FORGE3D_TRELLIS2_MULTIVIEW_BACK invalido: {raw!r} (aceitos: auto, on, off)")
+    return norm
+
+
 def compile_trellis2() -> str:
     """Resolve ``FORGE3D_TRELLIS2_COMPILE`` (``0`` | ``default`` | ``reduce-overhead``)."""
     raw = os.environ.get("FORGE3D_TRELLIS2_COMPILE", "0").strip().lower() or "0"
@@ -262,6 +297,28 @@ def compile_trellis2() -> str:
     if norm is None:
         raise ValueError(f"FORGE3D_TRELLIS2_COMPILE invalido: {raw!r}")
     return norm
+
+
+def sdnq_trellis2(env: dict[str, str] | None = None) -> str:
+    """Resolve ``FORGE3D_TRELLIS2_SDNQ`` (``auto`` | ``hybrid`` | ``off``)."""
+    bruto = env.get("FORGE3D_TRELLIS2_SDNQ") if (env is not None and "FORGE3D_TRELLIS2_SDNQ" in env) else os.environ.get("FORGE3D_TRELLIS2_SDNQ", "auto")
+    raw = str(bruto or "auto").strip().lower() or "auto"
+    if raw not in _SDNQ_MODOS:
+        raise ValueError(f"FORGE3D_TRELLIS2_SDNQ invalido: {raw!r} (aceitos: {', '.join(_SDNQ_MODOS)})")
+    return raw
+
+
+def perfil_to_glb_trellis2(env: dict[str, str] | None = None) -> str:
+    """Resolve ``FORGE3D_TRELLIS2_TO_GLB_PERFIL`` (``standard`` | ``p5b``)."""
+    bruto = (
+        env.get("FORGE3D_TRELLIS2_TO_GLB_PERFIL")
+        if (env is not None and "FORGE3D_TRELLIS2_TO_GLB_PERFIL" in env)
+        else os.environ.get("FORGE3D_TRELLIS2_TO_GLB_PERFIL", "standard")
+    )
+    raw = str(bruto or "standard").strip().lower() or "standard"
+    if raw not in _TO_GLB_PERFIS:
+        raise ValueError(f"FORGE3D_TRELLIS2_TO_GLB_PERFIL invalido: {raw!r} (aceitos: {', '.join(_TO_GLB_PERFIS)})")
+    return raw
 
 
 def attn_backend_trellis2() -> str:
@@ -280,12 +337,40 @@ def shape_guidance_trellis2() -> float:
     return val
 
 
-def tex_guidance_trellis2() -> float:
-    raw = os.environ.get("FORGE3D_TRELLIS2_TEX_GUIDANCE", "3.0").strip() or "3.0"
-    val = float(raw)
-    if not math.isfinite(val) or val < 0.0:
-        raise ValueError(f"FORGE3D_TRELLIS2_TEX_GUIDANCE deve ser >= 0: {raw!r}")
-    return val
+def tex_guidance_trellis2(item: dict[str, Any] | None = None) -> float:
+    """Resolve CFG de textura: override de env, ``1.0`` em props lisos/estaticos, ``3.0`` em organicos/personagens/None."""
+    raw = os.environ.get("FORGE3D_TRELLIS2_TEX_GUIDANCE", "").strip()
+    if raw:
+        val = float(raw)
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError(f"FORGE3D_TRELLIS2_TEX_GUIDANCE deve ser >= 0: {raw!r}")
+        return val
+    if not isinstance(item, dict) or not item:
+        return 3.0
+    suav = item.get("suavizacao_normais")
+    if isinstance(suav, dict) and str(suav.get("modo") or "").strip().lower() == "organico":
+        return 3.0
+    if item.get("auto_rig") is True or bool(item.get("rig")) or bool(item.get("esqueleto")):
+        return 3.0
+    tipo = str(item.get("tipo") or "").strip().lower()
+    cat = str(item.get("categoria") or "").strip().lower()
+    if (
+        tipo in _TIPOS_ORG_CHAR_TEX_CFG
+        or cat in _TIPOS_ORG_CHAR_TEX_CFG
+        or any(c in tipo or c in cat for c in _CUES_ORG_CHAR_TEX_CFG)
+    ):
+        return 3.0
+    tags = item.get("tags") or ()
+    if isinstance(tags, (list, tuple, set)):
+        for tag in tags:
+            tl = str(tag or "").strip().lower()
+            if any(c in tl for c in _CUES_ORG_CHAR_TEX_CFG):
+                return 3.0
+            if set(re.split(r"[^a-z0-9]+", tl)) & _TAGS_EXATAS_CHAR_TEX_CFG:
+                return 3.0
+    if tipo in _TIPOS_PROP_SUAVE_TEX_CFG or cat in _TIPOS_PROP_SUAVE_TEX_CFG:
+        return 1.0
+    return 3.0
 
 
 def remesh_project_trellis2() -> float:
@@ -324,6 +409,7 @@ def cache_tag_trellis2() -> str:
     script = script_trellis2_infer()
     script_hash = _hash_arquivo_curto(script)
     optim_hash = _hash_arquivo_curto(script.with_name("trellis2_optim.py"))
+    sdnq_hash = _hash_arquivo_curto(script.with_name("trellis2_sdnq.py"))
     step_cache_hash = _hash_arquivo_curto(script.with_name("trellis2_step_cache.py"))
     sc = os.environ.get("FORGE3D_TRELLIS2_STEP_CACHE", "auto").strip().lower() or "auto"
     sc_ativo_d6 = sc not in ("none", "auto") or (
@@ -334,6 +420,11 @@ def cache_tag_trellis2() -> str:
     comp_raw = os.environ.get("FORGE3D_TRELLIS2_COMPILE", "0").strip().lower() or "0"
     comp = _COMPILE_MODOS.get(comp_raw, comp_raw)
     attn = os.environ.get("ATTN_BACKEND", "flash_attn").strip().lower() or "flash_attn"
+    mvb_raw = os.environ.get("FORGE3D_TRELLIS2_MULTIVIEW_BACK", "").strip().lower()
+    mvb = _MULTIVIEW_BACK_MODOS.get(mvb_raw, mvb_raw)
+    sdnq_raw = os.environ.get("FORGE3D_TRELLIS2_SDNQ", "auto").strip().lower() or "auto"
+    sdnq_dir_raw = os.environ.get("FORGE3D_TRELLIS2_SDNQ_DIR", "").strip()
+    to_glb_p = os.environ.get("FORGE3D_TRELLIS2_TO_GLB_PERFIL", "standard").strip().lower() or "standard"
     partes = [
         mod,
         os.environ.get("FORGE3D_TRELLIS2_QUANT", "BF16").strip().upper() or "BF16",
@@ -342,28 +433,64 @@ def cache_tag_trellis2() -> str:
         os.environ.get("FORGE3D_TRELLIS2_SS_STEPS", "").strip() or "auto_ss",
         os.environ.get("FORGE3D_TRELLIS2_SHAPE_STEPS", "").strip() or "auto_shape",
         os.environ.get("FORGE3D_TRELLIS2_TEX_STEPS", "").strip() or "auto_tex",
-        sc, sc_thresh, sc_force, "" if comp == "0" else comp, attn,
+        sc, sc_thresh, sc_force, "" if comp == "0" else comp, attn, f"mvb={mvb}",
+        f"sdnq={sdnq_raw}", sdnq_dir_raw, f"glb={to_glb_p}",
         os.environ.get("FORGE3D_TRELLIS2_SHAPE_GUIDANCE", "7.5").strip() or "7.5",
-        os.environ.get("FORGE3D_TRELLIS2_TEX_GUIDANCE", "3.0").strip() or "3.0",
+        os.environ.get("FORGE3D_TRELLIS2_TEX_GUIDANCE", "").strip() or "auto1_3",
         os.environ.get("FORGE3D_TRELLIS2_REMESH_PROJECT", "0.9").strip() or "0.9",
+        os.environ.get("FORGE3D_TRELLIS2_DECIMATION", "").strip(),
+        os.environ.get("FORGE3D_TRELLIS2_TEXTURE_SIZE", "").strip(),
         os.environ.get("FORGE3D_I23D_DECIMATION_TARGET", "").strip(),
-        str(dir_repo_trellis2()), str(dir_models_trellis2()), str(script), script_hash, optim_hash, step_cache_hash,
+        str(dir_repo_trellis2()), str(dir_models_trellis2()), str(script),
+        script_hash, optim_hash, sdnq_hash, step_cache_hash,
     ]
     sha8 = hashlib.sha256("|".join(partes).encode("utf-8")).hexdigest()[:8]
     return f"tr2{sha8}"
 
 
-def calcular_decimation_target(item: dict[str, Any]) -> int:
+def calcular_decimation_target(item: dict[str, Any], env: dict[str, str] | None = None) -> int:
     """Calcula ``decimation_target`` para ``o_voxel.postprocess.to_glb`` no TRELLIS.2."""
-    env_raw = os.environ.get("FORGE3D_I23D_DECIMATION_TARGET", "").strip()
+    env_t2 = (
+        env.get("FORGE3D_TRELLIS2_DECIMATION", "").strip()
+        if (env is not None and "FORGE3D_TRELLIS2_DECIMATION" in env)
+        else os.environ.get("FORGE3D_TRELLIS2_DECIMATION", "").strip()
+    )
+    env_i23d = (
+        env.get("FORGE3D_I23D_DECIMATION_TARGET", "").strip()
+        if (env is not None and "FORGE3D_I23D_DECIMATION_TARGET" in env)
+        else os.environ.get("FORGE3D_I23D_DECIMATION_TARGET", "").strip()
+    )
+    env_raw = env_t2 or env_i23d
     if env_raw:
         val = int(env_raw)
         if val <= 0:
-            raise ValueError(f"FORGE3D_I23D_DECIMATION_TARGET deve ser > 0: {env_raw!r}")
+            nome_v = "FORGE3D_TRELLIS2_DECIMATION" if env_t2 else "FORGE3D_I23D_DECIMATION_TARGET"
+            raise ValueError(f"{nome_v} deve ser > 0: {env_raw!r}")
         return max(8_000, min(300_000, val))
-    lim_item = int(item.get("limite_triangulos") or 0)
-    alvo = min(max(int(item.get("limite_triangulos") or 16_000) * 4, 48_000), 100_000)
+    lim_item = int((item or {}).get("limite_triangulos") or 0)
+    qual = str(_diag.facade_attr("_qualidade", _diag._qualidade)(item) or "").strip().lower()
+    if perfil_to_glb_trellis2(env) == "p5b" and qual in ("hero", "ultra"):
+        return max(160_000, lim_item)
+    alvo = min(max(int((item or {}).get("limite_triangulos") or 16_000) * 4, 48_000), 100_000)
     return max(alvo, lim_item)
+
+
+def texture_size_trellis2(item: dict[str, Any] | None = None, env: dict[str, str] | None = None) -> int:
+    """Resolve ``texture_size`` do ``o_voxel.to_glb`` (4096 em ``p5b`` hero/ultra, desacoplado de ``FORGE3D_TEX_PX``)."""
+    raw_t2 = (
+        env.get("FORGE3D_TRELLIS2_TEXTURE_SIZE", "").strip()
+        if (env is not None and "FORGE3D_TRELLIS2_TEXTURE_SIZE" in env)
+        else os.environ.get("FORGE3D_TRELLIS2_TEXTURE_SIZE", "").strip()
+    )
+    if raw_t2:
+        val = int(raw_t2)
+        if not (256 <= val <= 4096):
+            raise ValueError(f"FORGE3D_TRELLIS2_TEXTURE_SIZE deve estar em [256, 4096]: {raw_t2!r}")
+        return val
+    qual = str(_diag.facade_attr("_qualidade", _diag._qualidade)(item) or "").strip().lower()
+    if perfil_to_glb_trellis2(env) == "p5b" and qual in ("hero", "ultra"):
+        return 4096
+    return int(os.environ.get("FORGE3D_TEX_PX", "2048" if qual in ("hero", "ultra") else "1024"))
 
 
 def validar_modelo_trellis_licenca(modelo: str | None = None) -> str:
@@ -498,12 +625,16 @@ def preflight_trellis2() -> tuple[bool, str]:
         step_cache_thresh_trellis2()
         keep_loaded_trellis2()
         pin_memory_trellis2()
+        multiview_back_trellis2()
         compile_trellis2()
+        sdnq_trellis2()
+        perfil_to_glb_trellis2()
         attn_backend_trellis2()
         shape_guidance_trellis2()
         tex_guidance_trellis2()
         remesh_project_trellis2()
         calcular_decimation_target({})
+        texture_size_trellis2()
         if warm_worker_ativo():
             _worker.max_jobs_worker()
     except ForgeError as exc:
@@ -525,34 +656,147 @@ def preflight_trellis2() -> tuple[bool, str]:
     return True, f"pronto (TRELLIS.2 local {quant}/{pipe_type}, torch {diag.get('torch', '?')}, venv {dir_venv_trellis2().name})"
 
 
-def _preparar_inputs_locais(imagem: Path, destino: Path, env: dict[str, str]) -> tuple[Path, Path | None]:
-    input_png = destino / "input.png"
-    if imagem.resolve() != input_png.resolve():
-        shutil.copyfile(imagem, input_png)
-    input_rgba = destino / "input_rgba.png"
+def _carregar_cutout_clean(pg_script: Path | None = None) -> Any:
+    """Carrega ``tools/cutout_clean.py`` sem acoplar ``src/`` ao layout do repositorio."""
+    candidatos: list[Path] = []
+    if pg_script is not None:
+        candidatos.append(pg_script.parent / "cutout_clean.py")
+    candidatos.extend([
+        paths.raiz_dados() / "tools" / "cutout_clean.py",
+        Path(__file__).resolve().parents[3] / "tools" / "cutout_clean.py",
+    ])
+    caminho = next((c for c in candidatos if c.is_file()), None)
+    if caminho is None:
+        raise FileNotFoundError(f"cutout_clean.py ausente ({candidatos[0]})")
+    spec = importlib.util.spec_from_file_location("forge3d_cutout_clean", caminho)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"falha ao carregar {caminho}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _recorte_emergencia_pil_em_disco(
+    imagem: Path,
+    rgba_destino: Path,
+    json_destino: Path,
+    pg_script: Path,
+    label: str,
+    motivo: str,
+) -> Path:
+    """Fallback em processo zero-ONNX para garantir RGBA valido quando subprocesso de recorte falha."""
+    from PIL import Image
+
+    cc = _carregar_cutout_clean(pg_script)
+    with Image.open(imagem) as im:
+        recorte = cc.recorte_estudio_emergencia_pil(im.convert("RGBA"))
+    rgba_destino.parent.mkdir(parents=True, exist_ok=True)
+    recorte.save(rgba_destino, format="PNG")
+    alfa_bytes = recorte.getchannel("A").tobytes()
+    total = max(len(alfa_bytes), 1)
+    opacos = sum(1 for a in alfa_bytes if a >= 160)
+    json_destino.parent.mkdir(parents=True, exist_ok=True)
+    json_destino.write_text(
+        json.dumps(
+            {
+                "ok": True,
+                "acao": "decompor",
+                "imagem": str(rgba_destino),
+                "origem": str(imagem),
+                "largura": recorte.width,
+                "altura": recorte.height,
+                "area_fg": round(opacos / total, 4),
+                "metodo": "emergencia_pil_pos_falha",
+                "motivo_falha": motivo,
+                "bbox_guard_ativado": False,
+            },
+            sort_keys=True,
+            indent=1,
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    sys.stderr.write(
+        f"[mesh_trellis] aviso recorte 2D {label} falhou ({motivo}); "
+        f"aplicado recorte_estudio_emergencia_pil -> {rgba_destino.name}\n"
+    )
+    return rgba_destino
+
+
+def _rgba_tem_fg(caminho: Path) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(caminho) as im:
+            alphas = im.convert("RGBA").getchannel("A").tobytes()
+            return bool(alphas) and max(alphas) >= 24
+    except (OSError, ValueError):
+        return False
+
+
+def _recortar_rgba_se_opaco(
+    imagem: Path, rgba_destino: Path, json_destino: Path, env: dict[str, str], label: str,
+) -> Path | None:
     if _diag.facade_attr("_alfa_util", _diag._alfa_util)(imagem)[0]:
-        if imagem.resolve() != input_rgba.resolve():
-            shutil.copyfile(imagem, input_rgba)
-        return input_png, input_rgba
+        if imagem.resolve() != rgba_destino.resolve():
+            shutil.copyfile(imagem, rgba_destino)
+        return rgba_destino
 
     pg_script = _diag.facade_attr("script_pose_guard", _diag.script_pose_guard)()
     py_img = _diag.facade_attr("_python_imagem", _diag._python_imagem)()
     if not py_img.is_file():
         py_img = Path(sys.executable)
-    if not pg_script.is_file():
-        sys.stderr.write(f"[mesh_trellis] aviso pose_guard.py ausente ({pg_script}); mantendo input opaco\n")
-        return input_png, None
-    try:
-        proc = _diag.subproc_run(
-            [str(py_img), str(pg_script), "--acao", "decompor", "--imagem", str(imagem), "--saida-png", str(input_rgba), "--resultado", str(destino / "cutout_front_resultado.json")],
-            capture_output=True, text=True, timeout=_diag.facade_attr("TIMEOUT_S", _diag.TIMEOUT_S), env=env,
-        )
-        if proc.returncode == 0 and input_rgba.is_file():
-            return input_png, input_rgba
-        sys.stderr.write(f"[mesh_trellis] aviso recorte 2D falhou (exit {proc.returncode}); mantendo input opaco\n")
-    except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
-        sys.stderr.write(f"[mesh_trellis] aviso recorte 2D indisponivel ({exc}); mantendo input opaco\n")
-    return input_png, None
+    motivo_falha = f"pose_guard.py ausente ({pg_script})"
+    if pg_script.is_file():
+        try:
+            proc = _diag.subproc_run(
+                [str(py_img), str(pg_script), "--acao", "decompor", "--imagem", str(imagem), "--saida-png", str(rgba_destino), "--resultado", str(json_destino)],
+                capture_output=True, text=True, timeout=_diag.facade_attr("TIMEOUT_S", _diag.TIMEOUT_S), env=env,
+            )
+            if proc.returncode == 0 and rgba_destino.is_file():
+                if _rgba_tem_fg(rgba_destino):
+                    return rgba_destino
+                rgba_destino.unlink(missing_ok=True)
+                sys.stderr.write(f"[mesh_trellis] aviso recorte 2D {label} zerou silhueta; mantendo imagem opaca\n")
+                return None
+            motivo_falha = f"exit {proc.returncode}"
+        except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
+            motivo_falha = f"{type(exc).__name__}: {exc}"
+    cand = _recorte_emergencia_pil_em_disco(imagem, rgba_destino, json_destino, pg_script, label, motivo_falha)
+    if cand.is_file() and not _rgba_tem_fg(cand):
+        cand.unlink(missing_ok=True)
+        return None
+    return cand
+
+
+def _preparar_inputs_locais(imagem: Path, destino: Path, env: dict[str, str]) -> tuple[Path, Path | None]:
+    input_png = destino / "input.png"
+    if imagem.resolve() != input_png.resolve():
+        shutil.copyfile(imagem, input_png)
+    input_rgba = _recortar_rgba_se_opaco(
+        imagem, destino / "input_rgba.png", destino / "cutout_front_resultado.json", env, "input"
+    )
+    return input_png, input_rgba
+
+
+def _preparar_back_local(
+    imagem_back: Path | None, destino: Path, env: dict[str, str], mvb_mode: str,
+) -> Path | None:
+    if imagem_back is None or mvb_mode == "off":
+        return None
+    back_path = Path(imagem_back).expanduser()
+    if not back_path.is_file():
+        return None
+    back_rgba = _recortar_rgba_se_opaco(
+        back_path, destino / "input_back_rgba.png", destino / "cutout_back_resultado.json", env, "back"
+    )
+    if back_rgba is not None and back_rgba.is_file():
+        return back_rgba
+    input_back = destino / "input_back.png"
+    if back_path.resolve() != input_back.resolve():
+        shutil.copyfile(back_path, input_back)
+    return input_back
 
 
 def executar_i23d_trellis2_local(
@@ -561,6 +805,7 @@ def executar_i23d_trellis2_local(
     imagem: Path,
     env: dict[str, str],
     gpu_lock_factory: Callable[[], Any] | None = None,
+    imagem_back: Path | None = None,
 ) -> dict[str, Any]:
     """Executa TRELLIS.2-4B local em subprocesso isolado via ``tools/trellis2_infer.py`` (I9)."""
     from . import LICENCAS
@@ -582,18 +827,24 @@ def executar_i23d_trellis2_local(
         ss_steps, shape_steps, tex_steps = steps_por_estagio_trellis2(item)
         step_cache, step_cache_thresh = step_cache_trellis2(item), step_cache_thresh_trellis2()
         keep_loaded, pin_memory = keep_loaded_trellis2(), pin_memory_trellis2()
+        mvb_mode = multiview_back_trellis2(env)
         compile_mode, attn_backend = compile_trellis2(), attn_backend_trellis2()
-        shape_cfg, tex_cfg, remesh_proj = shape_guidance_trellis2(), tex_guidance_trellis2(), remesh_project_trellis2()
-        decimation_target = calcular_decimation_target(item)
+        sdnq_mode, to_glb_perfil = sdnq_trellis2(env), perfil_to_glb_trellis2(env)
+        shape_cfg, tex_cfg, remesh_proj = shape_guidance_trellis2(), tex_guidance_trellis2(item), remesh_project_trellis2()
+        decimation_target = calcular_decimation_target(item, env)
         seed = int(item["seed"]) if item.get("seed") is not None else 1
-        qual = _diag.facade_attr("_qualidade", _diag._qualidade)(item)
-        tex_size = int(os.environ.get("FORGE3D_TEX_PX", "2048" if qual in ("hero", "ultra") else "1024"))
+        tex_size = texture_size_trellis2(item, env)
         timeout_s = max(1, int(os.environ.get("FORGE3D_I23D_TIMEOUT", "1200")))
         env_script = (env.get("FORGE3D_TRELLIS2_SCRIPT") or os.environ.get("FORGE3D_TRELLIS2_SCRIPT") or "").strip()
         env_worker = (env.get("FORGE3D_TRELLIS2_WORKER_SCRIPT") or os.environ.get("FORGE3D_TRELLIS2_WORKER_SCRIPT") or "").strip()
-        env_warm = (env.get("FORGE3D_TRELLIS2_WARM_WORKER") or os.environ.get("FORGE3D_TRELLIS2_WARM_WORKER") or "").strip().lower()
+        raw_warm = (
+            env.get("FORGE3D_TRELLIS2_WARM_WORKER")
+            if "FORGE3D_TRELLIS2_WARM_WORKER" in env
+            else os.environ.get("FORGE3D_TRELLIS2_WARM_WORKER")
+        )
+        env_warm = str(raw_warm or "").strip().lower()
         subproc_stub = getattr(_diag.facade_attr("subprocess", subprocess), "run", None) is not _ORIG_SUBPROCESS_RUN
-        warm_forcado = env_warm in ("1", "true", "sim", "on") or _WARM_WORKER_OVERRIDE is True
+        warm_forcado = env_warm in ("1", "true", "sim", "on")
         usar_worker_exec = warm_worker_ativo() and not (
             (subproc_stub or (env_script and not env_worker)) and not warm_forcado
         )
@@ -615,6 +866,7 @@ def executar_i23d_trellis2_local(
         raise erro_provider_run(f"preflight 2D reprovou concept ({erros_pf})", id=item.get("id"), modelo="trellis", preflight_2d=preflight_2d)
     if preflight_2d.get("auto_padded") and input_rgba is not None and front_src.is_file() and front_src.resolve() != input_rgba.resolve():
         shutil.copyfile(front_src, input_rgba)
+    back_src = _preparar_back_local(imagem_back, destino, env, mvb_mode)
 
     resultado_path = destino / "i23d_resultado.json"
     if resultado_path.exists():
@@ -627,12 +879,17 @@ def executar_i23d_trellis2_local(
         "shape_guidance": shape_cfg, "tex_guidance": tex_cfg, "texture_size": tex_size,
         "decimation_target": decimation_target, "remesh_project": remesh_proj,
     }
+    if back_src is not None:
+        cli_req["imagem_back"] = str(back_src)
+        fa_mv = str(env.get("FORGE3D_TRELLIS2_FRONT_AXIS") or "-y").strip().lower()
+        cli_req["front_axis"] = fa_mv if fa_mv in {"z", "x", "y", "-z", "-x", "-y"} else "-y"
     req: dict[str, Any] = {
         **cli_req,
         "ss_steps": ss_steps, "shape_steps": shape_steps, "tex_steps": tex_steps,
         "step_cache": step_cache, "step_cache_thresh": step_cache_thresh,
         "keep_loaded": keep_loaded, "pin_memory": pin_memory,
         "compile": compile_mode, "attn_backend": attn_backend,
+        "sdnq_mode": sdnq_mode, "to_glb_perfil": to_glb_perfil,
     }
     comando = [str(venv_py), str(script), *(arg for k, v in cli_req.items() for arg in (f"--{k.replace('_', '-')}", str(v)))]
     env_sub = env_subprocesso_trellis2(env)
@@ -645,6 +902,8 @@ def executar_i23d_trellis2_local(
         "FORGE3D_TRELLIS2_KEEP_LOADED": keep_loaded,
         "FORGE3D_TRELLIS2_PIN_MEMORY": pin_memory,
         "FORGE3D_TRELLIS2_COMPILE": compile_mode,
+        "FORGE3D_TRELLIS2_SDNQ": sdnq_mode,
+        "FORGE3D_TRELLIS2_TO_GLB_PERFIL": to_glb_perfil,
         "ATTN_BACKEND": attn_backend,
     })
     lock_fn = gpu_lock_factory if gpu_lock_factory is not None else contextlib.nullcontext

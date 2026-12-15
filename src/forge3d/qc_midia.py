@@ -8,6 +8,7 @@ import logging
 import math
 import struct
 import zlib
+from collections.abc import Mapping
 from pathlib import Path
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
@@ -270,7 +271,12 @@ def _norm_quat(q: tuple) -> tuple[float, float, float, float]:
     return (qf[0] / n, qf[1] / n, qf[2] / n, qf[3] / n) if n > 1e-12 else (0.0, 0.0, 0.0, 1.0)
 
 
-def animacoes(gltf: dict, binario: bytes) -> list[dict]:
+def animacoes(
+    gltf: dict,
+    binario: bytes,
+    *,
+    loop_por_nome: Mapping[str, bool] | None = None,
+) -> list[dict]:
     """Le os clipes do glTF: nome, duracao em segundos, ossos animados e continuidade de loop."""
     raw_acc = gltf.get("accessors", [])
     acessores = raw_acc if isinstance(raw_acc, list) else []
@@ -390,13 +396,18 @@ def animacoes(gltf: dict, binario: bytes) -> list[dict]:
                             p0, p1 = pts[0], pts[-1]
                             dist_se = math.sqrt((p0[0] - p1[0]) ** 2 + (p0[1] - p1[1]) ** 2 + (p0[2] - p1[2]) ** 2)
                             max_loop_delta_pos = max(max_loop_delta_pos, dist_se)
-        eh_ciclico = nome_clipe in _CLIPES_CICLICOS
+        eh_ciclico = (
+            bool(loop_por_nome[nome_clipe])
+            if (loop_por_nome is not None and nome_clipe in loop_por_nome)
+            else (nome_clipe in _CLIPES_CICLICOS)
+        )
         loop_fechado = True
         if eh_ciclico:
             loop_fechado = max_loop_delta_rot <= math.radians(3.0) + 1e-6 and max_loop_delta_pos <= 0.15
         clipe_info: dict[str, object] = {
             "nome": nome_clipe,
             "duracao_s": round(duracao, 3),
+            "loop": eh_ciclico,
             "ossos": sorted(ossos),
             "movendo": sorted(movendo),
             "canais": canais,

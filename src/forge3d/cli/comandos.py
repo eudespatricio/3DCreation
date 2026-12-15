@@ -1,8 +1,8 @@
 """Implementacao dos subcomandos (argparse, sem dependencia extra).
 
 Contrato unico: ``doctor`` ``validate`` ``plan`` ``run`` ``verify`` ``query`` ``migrate``
-``allowlist`` ``gc`` ``sync`` ``export-anim`` ``export-r15`` ``export-surface``
-``export-acessorio`` ``upload-model`` ``upload-image`` ``upload-animation`` ``mcp`` ``ui``.
+``allowlist`` ``gc`` ``sync`` ``export-anim`` ``import-anim`` ``capture-anim`` ``export-r15``
+``export-surface`` ``export-acessorio`` ``upload-model`` ``upload-image`` ``upload-animation`` ``mcp`` ``ui``.
 """
 
 from __future__ import annotations
@@ -12,10 +12,12 @@ from pathlib import Path
 
 from .. import config, doctor, paths, pipeline, publish
 from .handlers_export import (
+    capture_anim,
     export_acessorio,
     export_anim,
     export_r15,
     export_surface,
+    import_anim,
     sync_cmd,
     upload_animation,
     upload_asset,
@@ -34,6 +36,8 @@ _upload_model = upload_model
 _upload_image = upload_image
 _upload_animation = upload_animation
 _export_anim = export_anim
+_import_anim = import_anim
+_capture_anim = capture_anim
 _export_r15 = export_r15
 _export_surface = export_surface
 _export_acessorio = export_acessorio
@@ -97,6 +101,10 @@ def _executar(args) -> int:
         return _export_r15(args)
     if args.cmd == "export-anim":
         return _export_anim(args)
+    if args.cmd == "import-anim":
+        return _import_anim(args)
+    if args.cmd == "capture-anim":
+        return _capture_anim(args)
     if args.cmd == "export-surface":
         return _export_surface(args)
     if args.cmd == "export-acessorio":

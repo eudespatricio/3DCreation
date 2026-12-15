@@ -80,7 +80,14 @@ CAMPOS_CANONICOS_ITEM = (
     "render_fidelity_roblox",
     "alpha_cards",
     "permitir_vazado",
+    "alinhamento_textura",
     "smart_fit",
+    "frente_origem",
+    "origem_textura",
+    "vista_back",
+    "emissive_hint",
+    "vistas_ortograficas",
+    "closeups",
 )
 
 
@@ -226,4 +233,43 @@ def resolver_item(item: dict) -> dict:
             resolvido["referencia_estilo_hash"] = sha256_arquivo(p_ref)
         except OSError:
             resolvido["referencia_estilo_hash"] = "indisponivel"
+    for campo_aux, chave_hash in (
+        ("origem_textura", "origem_textura_hash"),
+        ("vista_back", "vista_back_hash"),
+        ("emissive_hint", "emissive_hint_hash"),
+    ):
+        raw_aux = item.get(campo_aux)
+        if isinstance(raw_aux, str) and raw_aux.strip():
+            try:
+                resolvido[chave_hash] = sha256_arquivo(Path(raw_aux.strip()).expanduser())
+            except OSError:
+                resolvido[chave_hash] = "indisponivel"
+    for campo_map, chave_map in (
+        ("vistas_ortograficas", "vistas_ortograficas_hashes"),
+        ("closeups", "closeups_hashes"),
+    ):
+        raw_map = item.get(campo_map)
+        if isinstance(raw_map, dict) and raw_map:
+            hashes_map: dict[str, str] = {}
+            for k_m, v_m in raw_map.items():
+                if isinstance(v_m, str) and v_m.strip():
+                    try:
+                        hashes_map[str(k_m)] = sha256_arquivo(Path(v_m.strip()).expanduser())
+                    except OSError:
+                        hashes_map[str(k_m)] = "indisponivel"
+            if hashes_map:
+                resolvido[chave_map] = hashes_map
+    anim_hashes: dict[str, str] = {}
+    for anim in item.get("animacoes") or []:
+        if isinstance(anim, dict) and anim.get("origem"):
+            raw_anim = str(anim["origem"]).strip()
+            if raw_anim:
+                chave_a = str(anim.get("nome") or raw_anim)
+                p_a = Path(raw_anim).expanduser()
+                try:
+                    anim_hashes[chave_a] = sha256_arquivo(p_a)
+                except OSError:
+                    anim_hashes[chave_a] = "indisponivel"
+    if anim_hashes:
+        resolvido["animacoes_hashes"] = anim_hashes
     return resolvido

@@ -21,6 +21,12 @@ LIMIAR_G16_MIN_ARESTAS_FRAC = 500
 LIMIAR_G16_RIGIDO_MAX = 1.05
 
 
+def numero_amostras_deformacao(duracao_s: float) -> int:
+    """Quantidade de amostras temporais G16 escalada pela duracao: `max(9, min(65, ceil(dur*6)+1))`."""
+    dur = float(duracao_s) if math.isfinite(float(duracao_s)) else 0.0
+    return max(9, min(65, math.ceil(max(0.0, dur) * 6.0) + 1))
+
+
 def _trs_para_mat4(t: tuple[float, ...], r: tuple[float, ...], s: tuple[float, ...]) -> list[float]:
     qx, qy, qz, qw = r[0], r[1], r[2], r[3]
     norm = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
@@ -253,7 +259,10 @@ def _medir_deformacao_glb_lbs(gltf: dict, binario: bytes) -> dict[str, Any]:
         if not ch_ok or t_min == float("inf"):
             clipes_res.append({"nome": nome, **_resumir_ratios([])})
             continue
-        tempos = [t_min + (t_max - t_min) * k / 8.0 for k in range(9)] if t_max > t_min else [t_min]
+        duracao_s = max(0.0, t_max - t_min)
+        n_amostras = numero_amostras_deformacao(duracao_s)
+        denom = float(max(1, n_amostras - 1))
+        tempos = [t_min + duracao_s * k / denom for k in range(n_amostras)] if t_max > t_min else [t_min]
         clip_max_e, posed = [1.0] * len(edges_validas), list(rest_pos)
         for t_cur in tempos:
             local_mats = list(base_mats)

@@ -486,7 +486,9 @@ def _eh_casca_dupla_fina_bm(bm_w, bvh, diag: float) -> bool:
     return bool(opp_dists[len(opp_dists) // 2] < 0.008 * diag)
 
 
-def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
+def remover_espuma_interna_malha(
+    obj, suavizar_fn=None, *, preservar_casca_fina: bool = True
+) -> dict:
     """Remove espuma/casca interna presa por visibilidade de 9 raios hemisfericos em espaco local."""
     if (
         bmesh is None or obj is None or getattr(obj, "type", None) != "MESH"
@@ -525,7 +527,7 @@ def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
         vol_before = bm_w.calc_volume(signed=True)
         comps = _componentes_faces_bmesh(bm_w)
         bvh = BVHTree.FromBMesh(bm_w)
-        if _eh_casca_dupla_fina_bm(bm_w, bvh, diag):
+        if preservar_casca_fina and _eh_casca_dupla_fina_bm(bm_w, bvh, diag):
             return {
                 "aplicado": False,
                 "faces_removidas": 0,
@@ -555,7 +557,8 @@ def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
         # Espuma volumetrica densa soldada a casca externa em malha i23d aberta (55%..90% das faces presas):
         # a solda de costuras UV funde a espuma interna em main_comp e a remocao expooe apenas as costuras de encaixe.
         espuma_densa_soldada = (open_before > 0) and (0.55 <= frac_bruta <= 0.90)
-        if espuma_densa_soldada:
+        casca_interna_solida = (not preservar_casca_fina) and (0.35 <= frac_bruta <= 0.90)
+        if espuma_densa_soldada or casca_interna_solida:
             rem = len(presas)
             frac = frac_bruta
         elif len(comps) > 1:
@@ -577,7 +580,7 @@ def remover_espuma_interna_malha(obj, suavizar_fn=None) -> dict:
         bm_w.normal_update()
         open_after = sum(1 for e in bm_w.edges if e.is_boundary)
         tol_open = max(8, int(0.002 * n_edges_before))
-        if (not espuma_densa_soldada) and (
+        if (not espuma_densa_soldada and not casca_interna_solida) and (
             open_after > open_before + tol_open
             or (len(comps) == 1 and open_before == 0 and open_after > 0)
             or (len(comps) > 1 and frac < 0.15 and open_after > open_before)

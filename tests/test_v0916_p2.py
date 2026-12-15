@@ -298,8 +298,8 @@ def test_qc_and_manifest_promote_bake_pbr_telemetry_valid_v7_and_verify(tmp_path
     assert "477" in bp_dump and "312" in bp_dump, bp
     assert "vista_front" in bp_dump and "vista_back" in bp_dump and "ray_miss_heal" in bp_dump, bp
 
-    schema_v7 = json.loads(_MANIFEST_V7_SCHEMA.read_text(encoding="utf-8"))
-    jsonschema.validate(instance=manifesto, schema=schema_v7)
+    schema_v8 = json.loads((RAIZ / "schemas" / "manifest.v8.schema.json").read_text(encoding="utf-8"))
+    jsonschema.validate(instance=manifesto, schema=schema_v8)
 
     publish.publicar(staging, destino, manifesto, "run-p2-bake")
     rel_verify = publish.verificar(destino)

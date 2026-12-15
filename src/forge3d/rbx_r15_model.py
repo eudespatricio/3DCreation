@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from . import animacao, config, paths, upload
+from . import config, paths, upload
 from .errors import erro_spec
-from .rbx_anim import _sequencia_xml
+from .rbx_anim import _resolver_clipes_item_roblox, _sequencia_xml
 from .rbx_pbr import (
     _extrair_mapas_pbr_manifesto_dict,
     _normalizar_mapas_pbr,
@@ -392,12 +392,7 @@ def exportar_r15_model(
 ) -> dict[str, Any]:
     """Gera ``.rbxlx`` com ``KeyframeSequence`` + loader Server + player Client via ``model_id``."""
     model_id_num = resolver_model_id(model_id, item_id, ledger=ledger, modo_rig=modo_rig)
-    pedidos_anim = (
-        item.get("animacoes_base")
-        or item.get("clipes")
-        or ([str(a["nome"]) for a in (item.get("animacoes") or []) if isinstance(a, Mapping) and a.get("nome")] or None)
-    )
-    clipes = animacao.clipes(dict(perfil), str(esqueleto_item or "r15@1"), pedidos_anim)
+    clipes = _resolver_clipes_item_roblox(item, perfil, str(esqueleto_item or "r15@1"))
     nomes_clipes = [c["nome"] for c in clipes]
     clipe_padrao = "walk" if "walk" in nomes_clipes else (nomes_clipes[0] if nomes_clipes else "walk")
 

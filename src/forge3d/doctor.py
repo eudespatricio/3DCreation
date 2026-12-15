@@ -31,6 +31,7 @@ def _checar_schemas() -> dict:
         "spec.v4.schema.json",
         "spec.v5.schema.json",
         "spec.v6.schema.json",
+        "spec.v7.schema.json",
         "manifest.v1.schema.json",
         "manifest.v2.schema.json",
         "manifest.v3.schema.json",
@@ -38,6 +39,8 @@ def _checar_schemas() -> dict:
         "manifest.v5.schema.json",
         "manifest.v6.schema.json",
         "manifest.v7.schema.json",
+        "manifest.v8.schema.json",
+        "motion_clip.v1.schema.json",
     ):
         arq = paths.raiz_dados() / "schemas" / nome
         if not arq.is_file():
@@ -49,7 +52,7 @@ def _checar_schemas() -> dict:
             falhas.append(f"{nome}: {exc.message}")
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError, OSError) as exc:
             falhas.append(f"{nome}: {exc}")
-    return _item("schemas", not falhas, "; ".join(falhas) or "spec@1..@6 e manifest@1..@7 validos")
+    return _item("schemas", not falhas, "; ".join(falhas) or "spec@1..@7, manifest@1..@8 e motion_clip@1 validos")
 
 
 def _checar_perfis() -> dict:
@@ -117,7 +120,7 @@ def _checar_gpu() -> dict:
 
 
 def _diagnosticar_conectores_ia() -> dict[str, dict]:
-    from .providers import cloud_ai, concept, mesh
+    from .providers import cloud_ai, concept, mesh, mocap
 
     cloud_ai.registrar_licencas_cloud()
     sd15_ok, sd15_det = concept.preflight({"provider_conceito": "sd15"})
@@ -129,6 +132,7 @@ def _diagnosticar_conectores_ia() -> dict[str, dict]:
     tre_ok, tre_det = cloud_ai.trellis_disponivel()
     tre_ativo = bool(tre_ok and mesh.modelo_escolhido() == "trellis")
     rbx_ok, rbx_det = cloud_ai.roblox_open_cloud_disponivel()
+    mocap_ok, mocap_det = mocap.preflight()
 
     def _fmt(ok: bool, det: str) -> dict:
         return {
@@ -153,6 +157,7 @@ def _diagnosticar_conectores_ia() -> dict[str, dict]:
             "detalhe": tre_det,
         },
         "roblox_open_cloud": _fmt(rbx_ok, rbx_det),
+        "mocap": _fmt(mocap_ok, mocap_det),
     }
 
 

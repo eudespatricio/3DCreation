@@ -54,12 +54,14 @@ SF3D/TRELLIS se um dia forem necessários (é o dissenso X2).
 | **Hunyuan3D-2.x** | a licença Tencent **não se aplica na UE, Reino Unido e Coreia do Sul**; proíbe uso fora do "Territory"; exige licença acima de 1 M MAU | jogo vendido na Steam (UE) fica em zona de risco — **fora da allowlist** |
 | **SAM 3D Objects** | gated, uso comercial restrito `[não verificado em detalhe]` | fora da allowlist |
 | **SF3D / SPAR3D** | Stability Community License: comercial **até US$ 1 M** de receita anual, com **registro** e "Powered by Stability AI"; acima disso a licença **termina** | permitido **com obrigações** — `NOTICE` no manifesto (G8) |
+| **RTMW3D / RTMPose3D / Cocktail14 / Human3.6M** | pesos treinados em datasets com restrição acadêmica/não comercial (Human3.6M / Cocktail14) | **bloqueado** (`FORGE-E-LICENCA`, exit 5, I7/D18) em `capture-anim` e `spec@7` |
+| **SMPL / SMPL-X / GVHMR / WHAM** | licença acadêmica/restrita do modelo paramétrico corporal (Max Planck / derivados) | **bloqueado** (`FORGE-E-LICENCA`, exit 5, I7/D18); nunca entra no pipeline nem na venv `~/.venvs/mocap` |
 
 ## 4. Licenças sem fricção
 
 `MIT`: **TripoSR**, **TRELLIS/TRELLIS.2**, **CraftsMan3D**, **Pixal3D** (verificado em
 18/11/2026, D112).
-`Apache-2.0`: **InstantMesh**, **Z-Image-Turbo**, **FLUX.1-schnell**.
+`Apache-2.0`: **InstantMesh**, **Z-Image-Turbo**, **FLUX.1-schnell**, **MediaPipe Pose Landmarker** (código + pesos `pose_landmarker_full.task`, permitido em `providers.LICENCAS["mediapipe_pose"]`, D145).
 
 **Nuance que quase sempre se perde:** quase toda licença isenta os *outputs* ("claims no rights in
 Outputs"), mas a licença do **modelo** rege o **ato de gerar**. Gerar com Hunyuan3D na UE é o problema,

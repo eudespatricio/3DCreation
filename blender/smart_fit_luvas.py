@@ -407,14 +407,16 @@ def _relaxar_picos_bvh(peca_obj, corpo_obj, orig_mapped: Sequence[Any], folga_mi
         bm.verts.ensure_lookup_table()
         bm.faces.ensure_lookup_table()
         for _ in range(max_passes):
-            cands = [v for v in bm.verts if (v.co - orig_mapped[v.index]).length > limiar_pico and not any(e.is_boundary for e in v.link_edges)]
+            bm.normal_update()
+            cands = [v for v in bm.verts if not any(e.is_boundary for e in v.link_edges) and ((v.co - orig_mapped[v.index]).length > limiar_pico or any(f.normal.dot(f2.normal) < 0.15 for f in v.link_faces for e in f.edges for f2 in e.link_faces if f2 is not f))]
             if not cands:
                 break
             any_m = False
             for v in cands:
                 if not (nbs := [e.other_vert(v).co for e in v.link_edges]):
                     continue
-                target, old = (sum(nbs, Vector()) / float(len(nbs))).lerp(orig_mapped[v.index], 0.35), v.co.copy()
+                avg_nb = sum(nbs, Vector()) / float(len(nbs))
+                target, old = (avg_nb.lerp(orig_mapped[v.index], 0.35) if (v.co - orig_mapped[v.index]).length > limiar_pico else avg_nb), v.co.copy()
                 for frac in (0.65, 0.35, 0.15):
                     cand = old.lerp(target, frac)
                     loc, nrm, _, _ = bvh_c.find_nearest(cand)
@@ -459,38 +461,30 @@ def posicionar_luvas_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m: fl
     reconstruida = _tentar_extrair_casca_externa(peca_obj, limite_triangulos=limite_triangulos)
     lado_l, lado_r = _dividir_ilhas_lr(peca_obj, sign_l)
     verts, c_verts = peca_obj.data.vertices, info["c_verts"]
-    frames_by_side: dict[str, Any] = {}
-    for side, pfx, idxs, s_dir in (("L", "Left", lado_l, sign_l), ("R", "Right", lado_r, -sign_l)):
-        if idxs:
-            frames_by_side[side] = _mapear_lado_luva(verts, idxs, rig_obj, side, pfx, s_dir, c_verts, info, folga_eff)
+    frames_by_side = {side: _mapear_lado_luva(verts, idxs, rig_obj, side, pfx, s_dir, c_verts, info, folga_eff) for side, pfx, idxs, s_dir in (("L", "Left", lado_l, sign_l), ("R", "Right", lado_r, -sign_l)) if idxs}
     peca_obj.data.update()
     if not reconstruida:
         return _finalizar_armadura(peca_obj, corpo_obj, folga_eff, "luvas_anatomico", casca_oca_reconstruida=False)
-    orig_mapped = [v.co.copy() for v in verts]
-    push_kw = {"frames_by_side": frames_by_side, "cx": info["cx"], "sign_l": sign_l}
-    emp = _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0005, max_iters=40, max_step=0.0045, **push_kw)
+    _subdividir_arestas_longas_mao(peca_obj, None, frames_by_side, info["cx"], sign_l, folga_eff, limite_triangulos, thr_m=0.024, passes=5, budget_frac=0.96)
+    verts = peca_obj.data.vertices
+    orig_mapped, push_kw = [v.co.copy() for v in verts], {"frames_by_side": frames_by_side, "cx": info["cx"], "sign_l": sign_l}
+    emp = _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0006, max_iters=44, max_step=0.0045, **push_kw)
     _relaxar_picos_bvh(peca_obj, corpo_obj, orig_mapped, folga_eff)
     col_r, pen_r, sd_r, _ = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
-    if col_r > 0 or pen_r > 0 or sd_r < folga_eff + 0.0002:
-        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0005, max_iters=32, max_step=0.0045, **push_kw)
-    if _subdividir_arestas_longas_mao(peca_obj, corpo_obj, frames_by_side, info["cx"], sign_l, folga_eff, limite_triangulos) > 0:
-        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0005, max_iters=24, max_step=0.0045, **push_kw)
-    _solidificar_para_fora_com_uv(peca_obj, corpo_obj, thickness_m=0.0012)
+    if col_r > 0 or pen_r > 0 or sd_r < folga_eff + 0.0003:
+        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0006, max_iters=36, max_step=0.0045, **push_kw)
+        _relaxar_picos_bvh(peca_obj, corpo_obj, orig_mapped, folga_eff, max_passes=4)
+    _subdividir_arestas_longas_mao(peca_obj, None, frames_by_side, info["cx"], sign_l, folga_eff, limite_triangulos, thr_m=0.023, passes=6)
+    _solidificar_para_fora_com_uv(peca_obj, corpo_obj, thickness_m=0.0024)
     col_tri, pen_v, min_sd, dist_fin = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
-    if col_tri > 0 or pen_v > 0 or min_sd < folga_eff - 0.0001:
-        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0002, max_iters=32, max_step=0.0045, **push_kw)
+    if col_tri > 0 or pen_v > 0:
+        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff, max_iters=24, max_step=0.0045, **push_kw)
         col_tri, pen_v, min_sd, dist_fin = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
     nao_manifold = _limpar_topologia_smart_fit(peca_obj)
     _garantir_densidade_uv_limpa(peca_obj, grid=448)
     return {
-        "aplicado": True,
-        "metodo": "luvas_anatomico",
-        "folga_m": float(folga_eff),
-        "empurrados": int(emp),
-        "nao_manifold": int(nao_manifold),
-        "distancia_min_m": round(float(dist_fin), 6),
-        "signed_dist_min_m": round(float(min_sd), 6),
-        "colisoes_tri": int(col_tri),
-        "penetracoes_verts": int(pen_v),
-        "casca_oca_reconstruida": True,
+        "aplicado": True, "metodo": "luvas_anatomico", "folga_m": float(folga_eff),
+        "empurrados": int(emp), "nao_manifold": int(nao_manifold), "distancia_min_m": round(float(dist_fin), 6),
+        "signed_dist_min_m": round(float(min_sd), 6), "colisoes_tri": int(col_tri),
+        "penetracoes_verts": int(pen_v), "casca_oca_reconstruida": True,
     }

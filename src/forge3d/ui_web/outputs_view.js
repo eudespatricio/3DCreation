@@ -296,7 +296,7 @@ export class OutputsView {
         <div class="inspector-title-row">
           <h3><code>${esc(this.selected.asset_id)}</code></h3>
           <span class="badge ${qcOk ? 'badge-ok' : 'badge-err'}">${qcOk ? 'QC APROVADO' : 'QC REPROVADO'}</span>
-          <span class="badge">${esc(m.schema || 'forge3d/manifest@7')}</span>
+          <span class="badge">${esc(m.schema || 'forge3d/manifest@8')}</span>
           <span class="badge badge-info">${esc(m.perfil || '')} · ${esc(m.determinism || 'D1')}</span>
         </div>`;
     }
@@ -359,7 +359,7 @@ export class OutputsView {
           </div>
           <div class="card">
             <h4>Clipes de Animação (${(m.animacoes || []).length})</h4>
-            ${(m.animacoes || []).length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Clipe</th><th>Duração</th><th>FPS</th><th>Frames</th></tr></thead><tbody>${(m.animacoes || []).map((a) => `<tr><td><code>${esc(a.nome)}</code></td><td>${esc(a.duracao_s ?? '—')}s</td><td>${esc(a.fps ?? 24)}</td><td>${esc(a.frames ?? '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Sem animações no manifesto.</p>'}
+            ${(m.animacoes || []).length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Clipe</th><th>Duração</th><th>Origem</th><th>Loop</th></tr></thead><tbody>${(m.animacoes || []).map((a) => `<tr><td><code>${esc(a.nome)}</code></td><td>${esc(a.duracao_s ?? '—')}s</td><td>${esc(a.origem_animacao ?? 'procedural')}</td><td>${a.loop === undefined ? '—' : a.loop ? 'sim' : 'não'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Sem animações no manifesto.</p>'}
           </div>
         </div>
       </div>`;

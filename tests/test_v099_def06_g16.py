@@ -219,13 +219,13 @@ def test_c1_manifesto_v7_emissao_e_schema() -> None:
         relatorio_qc={"aprovado": True, "gates": [{"id": "G1", "status": "ok"}, {"id": "G16", "status": "ok", "medido": {"aplicavel": True, "modo": "motor6d_rigido", "max_stretch": 1.0}}],
                       "medidas": {"triangulos": 400, "vertices": 200, "bbox_m": [1.0, 2.0, 1.0], "materiais": 1, "esqueleto": "r15@1", "ossos": 16, "animacoes": []}},
     )
-    assert man["schema"] == "forge3d/manifest@7"
+    assert man["schema"] == "forge3d/manifest@8"
     assert man["rig"]["partes_combinadas"] == "hero_partes_combinadas.glb"
     assert man["partes"][0]["centro_bbox"] == [0.0, 0.5, 0.0]
     assert any(f["papel"] == "partes_combinadas" for f in man["files"])
     assert any(g["id"] == "G16" for g in man["qc"]["gates"])
 
-    val = jsonschema.Draft202012Validator(json.loads((RAIZ / "schemas" / "manifest.v7.schema.json").read_text(encoding="utf-8")))
+    val = jsonschema.Draft202012Validator(json.loads((RAIZ / "schemas" / "manifest.v8.schema.json").read_text(encoding="utf-8")))
     val.validate(man)
     bad_bbox = json.loads(json.dumps(man))
     bad_bbox["partes"][0]["centro_bbox"] = [0.0, 0.5]
@@ -308,7 +308,7 @@ def test_c1_verify_retrocompat_v6_e_integridade_v7(tmp_path: Path) -> None:
         perfil_nome="roblox-r15", perfil=perfil, provider={"nome": "blocky", "versao": "1.0", "determinism": "D1"},
         resultado=res_v7_in, relatorio_qc=rel_qc_v7, licenca=lic, run_id="20261121T000000Z-v7",
     )
-    assert man_v7["schema"] == "forge3d/manifest@7"
+    assert man_v7["schema"] == "forge3d/manifest@8"
     (dest_v7 / "hero.v7.01.manifest.json").write_text(json.dumps(man_v7, indent=1), encoding="utf-8")
     assert verify.verificar(dest_v7)["ok"] is True
 

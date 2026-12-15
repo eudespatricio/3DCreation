@@ -510,10 +510,11 @@ def aplicar_ground_clamp_fk(
     frame: int | None = None,
     tol: float = 1e-4,
     evitar_flutuacao: bool = False,
+    forcar: bool = False,
 ) -> float:
     """Impede que pes/dedos afundem abaixo de ``z_chao`` (e evita flutuacao em idle)."""
     nome = str(nome_clipe or "").strip().lower()
-    if nome not in _CLIPES_NO_CHAO:
+    if not forcar and nome not in _CLIPES_NO_CHAO:
         return 0.0
     if rig_obj is None or getattr(rig_obj, "type", None) != "ARMATURE":
         return 0.0

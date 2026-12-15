@@ -50,9 +50,11 @@ rig:
   # O mesmo clipe e materializado nos esqueletos por esta tabela, nunca por nome igual.
   retarget:
     "godot-humanoid@1":
+      raiz: Root
       quadril: Hips
       tronco: Chest
       coluna: Spine1
+      pescoco: Neck
       cabeca: Head
       ombro_e: Shoulder.L
       ombro_d: Shoulder.R
@@ -60,13 +62,18 @@ rig:
       braco_d: UpperArm.R
       antebraco_e: LowerArm.L
       antebraco_d: LowerArm.R
+      mao_e: Hand.L
+      mao_d: Hand.R
       perna_e: UpperLeg.L
       perna_d: UpperLeg.R
       canela_e: LowerLeg.L
       canela_d: LowerLeg.R
       pe_e: Foot.L
       pe_d: Foot.R
+      dedo_pe_e: Toe.L
+      dedo_pe_d: Toe.R
     "godot-humanoid-aa@1":
+      raiz: Root
       quadril: Hips
       coluna: Spine
       tronco: Chest

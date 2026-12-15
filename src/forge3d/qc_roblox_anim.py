@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from . import animacao, profiles, rbx_anim
+from . import profiles, rbx_anim
+from .qc_midia import _CLIPES_CICLICOS
 
 LIMIAR_AMPLITUDE_G14_GRAUS = 5.0
+_ORIGENS_MOCAP_G14 = frozenset({"bvh", "motion_clip", "glb_clip"})
 
 
 def _rot_pose_mat3(pose_el: ElementTree.Element) -> tuple[float, ...]:
@@ -112,8 +114,12 @@ def _validar_sinais_sequencia(
     seq: ElementTree.Element,
     nome_clipe: str,
     modo_rig: str,
+    *,
+    origem_animacao: str = "procedural",
 ) -> list[str]:
-    """Valida invariantes de sinal Z em ``walk``/``run``/``attack`` para ``motor6d``."""
+    """Valida invariantes de sinal Z em ``walk``/``run``/``attack`` procedural para ``motor6d``."""
+    if str(origem_animacao or "procedural").strip().lower() != "procedural":
+        return []
     if modo_rig != "motor6d":
         return []
     nome_low = nome_clipe.strip().lower()
@@ -198,6 +204,19 @@ def verificar_g14_animacao_roblox(
 
     clipes_medidos: list[dict[str, Any]] = []
     problemas: list[str] = []
+    loop_decl: dict[str, bool] = {}
+    origem_decl: dict[str, str] = {}
+    for a in anim_specs:
+        if not a.get("nome"):
+            continue
+        n_a = str(a["nome"]).strip()
+        fmt = str(a.get("formato") or "").strip().lower()
+        origem_decl[n_a] = str(
+            a.get("origem_animacao")
+            or (fmt if fmt in ("bvh", "motion_clip", "glb_clip", "keyframe", "procedural") else "procedural")
+        ).strip().lower()
+        if a.get("loop") is not None:
+            loop_decl[n_a] = bool(a["loop"])
 
     for arq in anim_arqs:
         caminho = pasta / str(arq.get("caminho") or "")
@@ -219,32 +238,55 @@ def verificar_g14_animacao_roblox(
             except (TypeError, ValueError) as exc:
                 problemas.append(f"animacao_xml_invalido:{arq.get('caminho')}:{exc}")
                 continue
+            nome_s = str(info_seq["nome"]).strip()
+            orig_s = origem_decl.get(nome_s) or str(
+                arq.get("origem_animacao") or arq.get("formato") or "procedural"
+            ).strip().lower()
             info_seq["fonte"] = str(arq.get("caminho"))
+            info_seq["origem_animacao"] = orig_s
             clipes_medidos.append(info_seq)
             if not info_seq["pose_aninhada"]:
                 problemas.append(f"arvore_pose_invalida:{info_seq['nome'] or arq.get('caminho')}")
-            problemas.extend(_validar_sinais_sequencia(seq, str(info_seq["nome"]), modo_eff))
+            problemas.extend(_validar_sinais_sequencia(seq, nome_s, modo_eff, origem_animacao=orig_s))
 
     if pedidos_anim and not anim_arqs:
         esq = profiles.esqueleto_para_item(perfil, item)
         mps = float((perfil.get("unidades") or {}).get("metros_por_stud", 0.28))
-        clipes_gerados = animacao.clipes(perfil, esq, pedidos_anim)
+        clipes_gerados = rbx_anim._resolver_clipes_item_roblox(item, perfil, esq, pedidos_anim)
         for idx, clipe in enumerate(clipes_gerados, start=1):
             linhas, _ = rbx_anim._sequencia_xml(
                 clipe, idx * 100, mps=mps, ancoras=ancoras, modo_rig=modo_eff
             )
             seq_el = ElementTree.fromstring("\n".join(linhas))
             info_seq = _inspecionar_keyframe_sequence(seq_el)
+            nome_s = str(info_seq["nome"]).strip()
+            orig_s = origem_decl.get(nome_s) or str(
+                clipe.get("origem_animacao") or ("motion_clip" if clipe.get("eh_mocap") else "procedural")
+            ).strip().lower()
             info_seq["fonte"] = f"gerado_{modo_eff}"
+            info_seq["origem_animacao"] = orig_s
             clipes_medidos.append(info_seq)
-            problemas.extend(_validar_sinais_sequencia(seq_el, str(info_seq["nome"]), modo_eff))
+            problemas.extend(_validar_sinais_sequencia(seq_el, nome_s, modo_eff, origem_animacao=orig_s))
+
+    for c in clipes_medidos:
+        nome_c = str(c["nome"]).strip()
+        orig_c = str(c.get("origem_animacao") or "procedural").strip().lower()
+        if orig_c not in _ORIGENS_MOCAP_G14 and nome_c.lower() in _CLIPES_CICLICOS and loop_decl.get(nome_c) is not False:
+            if not c["loop"]:
+                problemas.append(f"clipe_ciclico_sem_loop:{nome_c}")
+            if c["amplitude_max_graus"] < LIMIAR_AMPLITUDE_G14_GRAUS:
+                problemas.append(f"amplitude_insuficiente:{nome_c}")
 
     validos = [
         c
         for c in clipes_medidos
         if c["pose_aninhada"]
         and c["keyframes"] >= 2
-        and c["loop"]
+        and (
+            c["loop"]
+            or str(c.get("origem_animacao") or "procedural").strip().lower() in _ORIGENS_MOCAP_G14
+            or loop_decl.get(str(c["nome"]).strip()) is False
+        )
         and c["amplitude_max_graus"] >= LIMIAR_AMPLITUDE_G14_GRAUS
     ]
     if not validos:

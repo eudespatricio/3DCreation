@@ -1,5 +1,5 @@
 /**
- * Forge3D Studio Web — Cliente REST (/api/*), Serializador spec@6 e Utilitários UI.
+ * Forge3D Studio Web — Cliente REST (/api/*), Serializador spec@7 e Utilitários UI.
  * Puro ES2022, zero dependências externas, zero caminhos pessoais fixos (I15).
  */
 
@@ -48,11 +48,12 @@ export const STATIC_ENUMS = {
     'corpo', 'capa', 'arma', 'cabelo', 'elmo', 'ombreiras', 'peitoral',
     'luvas', 'calcas', 'botas', 'escudo', 'mochila', 'orbe', 'sela', 'asas',
   ],
+  animacoes_formatos: ['keyframe', 'glb_clip', 'bvh', 'motion_clip'],
 };
 
 export function createDefaultSpec() {
   return {
-    schema: 'forge3d/spec@6',
+    schema: 'forge3d/spec@7',
     projeto: 'estudio_demo',
     perfil: 'godot4',
     destino_exportacao: '~/.local/state/forge3d/saida/estudio_demo',
@@ -248,7 +249,7 @@ export const api = {
 };
 
 /**
- * Serializador YAML determinístico para documentos spec@6.
+ * Serializador YAML determinístico para documentos spec@7.
  */
 function yamlScalar(v) {
   if (v === null || v === undefined) return 'null';
@@ -331,7 +332,7 @@ function dumpKeyVal(k, v, indent) {
 
 export function specToYaml(doc) {
   const ordered = {
-    schema: doc.schema || 'forge3d/spec@6',
+    schema: doc.schema || 'forge3d/spec@7',
     projeto: doc.projeto || 'estudio_demo',
     perfil: doc.perfil || 'godot4',
     destino_exportacao: doc.destino_exportacao || '~/.local/state/forge3d/saida/estudio_demo',

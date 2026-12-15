@@ -1,5 +1,5 @@
 /**
- * Forge3D Studio Web — Workspace 1: Construtor Visual spec@6, Editor YAML, Plan G11 e Execução.
+ * Forge3D Studio Web — Workspace 1: Construtor Visual spec@7, Editor YAML, Plan G11 e Execução.
  */
 
 import { STATIC_ENUMS, api, createDefaultSpec, esc, fmtBytes, fmtNum, specToYaml, toast } from './api.js';
@@ -60,8 +60,8 @@ export class SpecBuilderView {
             </select>
           </label>
           <button class="btn btn-sec" id="sb-btn-load-ex">Carregar</button>
-          <button class="btn btn-sec" id="sb-btn-new">Novo spec@6</button>
-          <button class="btn btn-sec" id="sb-btn-migrate">Migrar p/ spec@6</button>
+          <button class="btn btn-sec" id="sb-btn-new">Novo spec@7</button>
+          <button class="btn btn-sec" id="sb-btn-migrate">Migrar p/ spec@7</button>
         </div>
         <div class="sb-toolbar-group">
           <input type="text" id="sb-save-name" class="input-sm" value="${esc(this.doc.projeto || 'lote_studio')}.yaml" />
@@ -76,7 +76,7 @@ export class SpecBuilderView {
         <div class="sb-visual-pane">
           <div class="card sb-global-card">
             <div class="card-header">
-              <h3>Cabeçalho do Lote (<code>forge3d/spec@6</code>)</h3>
+              <h3>Cabeçalho do Lote (<code>forge3d/spec@7</code>)</h3>
               <span class="badge badge-info">Perfil: ${esc(this.doc.perfil)} · Escala: ${esc(escLabel)} · Unid: ${esc(unidLabel)}</span>
             </div>
             <div class="form-grid-4">
@@ -122,7 +122,7 @@ export class SpecBuilderView {
         </div>
         <div class="sb-yaml-pane card">
           <div class="card-header">
-            <h3>Editor YAML (<code>spec@6</code>)</h3>
+            <h3>Editor YAML (<code>spec@7</code>)</h3>
             <button class="btn btn-xs btn-sec" id="sb-sync-yaml-to-vis">⇐ Aplicar YAML no Visual</button>
           </div>
           <textarea id="sb-yaml-editor" class="yaml-textarea" spellcheck="false">${esc(this.yamlText)}</textarea>
@@ -263,7 +263,7 @@ export class SpecBuilderView {
       const vRes = await api.validate(this.yamlText);
       if (vRes.ok && vRes.spec_canon) this.doc = vRes.spec_canon;
       this.render();
-      this._showDrawerHtml('Migração spec@6', `<p><b>${esc(res.de)} ⇒ ${esc(res.para)}</b></p><ul>${(res.mudancas || []).map((m) => `<li>${esc(m)}</li>`).join('') || '<li>Nenhuma alteração estrutural necessária.</li>'}</ul>`);
+      this._showDrawerHtml('Migração spec@7', `<p><b>${esc(res.de)} ⇒ ${esc(res.para)}</b></p><ul>${(res.mudancas || []).map((m) => `<li>${esc(m)}</li>`).join('') || '<li>Nenhuma alteração estrutural necessária.</li>'}</ul>`);
     });
     q('#sb-btn-save')?.addEventListener('click', async () => {
       const res = await api.saveSpec(q('#sb-save-name')?.value || 'lote_studio.yaml', this.getYaml());

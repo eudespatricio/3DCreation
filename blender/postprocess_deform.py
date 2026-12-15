@@ -8,6 +8,12 @@ from typing import Any
 import bpy
 
 
+def numero_amostras_deformacao(duracao_s: float) -> int:
+    """Quantidade de amostras temporais G16 escalada pela duracao: `max(9, min(65, ceil(dur*6)+1))`."""
+    dur = float(duracao_s) if math.isfinite(float(duracao_s)) else 0.0
+    return max(9, min(65, math.ceil(max(0.0, dur) * 6.0) + 1))
+
+
 def _action_fcurves(acao, anim_data=None) -> list:
     """Retorna lista de F-Curves compativel com Blender 4.2 (fcurves) e 5.x (Slotted Actions)."""
     if hasattr(acao, "fcurves"):
@@ -131,7 +137,15 @@ def medir_deformacao_animacao(
                 if _action_fcurves(acao)
                 else (1, max(2, int(item_anim.get("frames") or 24) if isinstance(item_anim, dict) else 24))
             )
-            frames = list(dict.fromkeys(f0 + int(round((f1 - f0) * k / 8.0)) for k in range(9)))
+            fps_eff = max(
+                1.0,
+                float((item_anim.get("fps") if isinstance(item_anim, dict) else None) or cena.render.fps or 24.0),
+            )
+            dur_raw = item_anim.get("duracao_s") if isinstance(item_anim, dict) else None
+            duracao_s = max(0.0, float(dur_raw or (f1 - f0) / fps_eff))
+            n_amostras = numero_amostras_deformacao(duracao_s)
+            denom = float(max(1, n_amostras - 1))
+            frames = list(dict.fromkeys(f0 + int(round((f1 - f0) * k / denom)) for k in range(n_amostras)))
             rig_obj.animation_data.action = acao
             if hasattr(rig_obj.animation_data, "action_slot") and getattr(acao, "slots", None):
                 rig_obj.animation_data.action_slot = acao.slots[0]

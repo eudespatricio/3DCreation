@@ -308,13 +308,24 @@ def _executar_worker_blender(job_in_path: Path, job_out_path: Path) -> int:
     obj_final.name = "kitbash_assembled"
     _aplicar_transformacao_malha(obj_final)
 
-    # Limpeza e garantia de topologia 100% manifold (nao_manifold == 0)
+    # Limpeza e garantia de topologia manifold preservando UV e aberturas (H4 kitbash weld)
+    weld_info: dict[str, Any] = {}
+    blender_dir = Path(__file__).resolve().parents[1] / "blender"
+    if str(blender_dir) not in sys.path:
+        sys.path.insert(0, str(blender_dir))
+    try:
+        import kitbash_weld_helper as _kbw
+
+        weld_info = _kbw.sellar_costuras_kitbash(obj_final, permitir_vazado=True)
+    except (ImportError, RuntimeError, ValueError, TypeError, AttributeError) as exc:
+        print(f"[kitbash_composer] aviso kitbash_weld_helper indisponivel ({exc}); usando fallback bmesh", file=sys.stderr)
     bm = bmesh.new()
     bm.from_mesh(obj_final.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    arestas_abertas = [e for e in bm.edges if not e.is_manifold]
-    if arestas_abertas:
-        bmesh.ops.holes_fill(bm, edges=arestas_abertas, sides=16)
+    if not weld_info.get("aplicado"):
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        arestas_abertas = [e for e in bm.edges if not e.is_manifold]
+        if arestas_abertas:
+            bmesh.ops.holes_fill(bm, edges=arestas_abertas, sides=16)
     bmesh.ops.triangulate(bm, faces=bm.faces)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     nao_manifold = sum(1 for e in bm.edges if not e.is_manifold)

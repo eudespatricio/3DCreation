@@ -18,7 +18,7 @@ if __package__:
     from . import autorig, bake_pbr, extrude_2d, organic_sculpt  # noqa: F401
     from . import postprocess_bruto as _br, postprocess_canon as _ca, postprocess_export_pipe as _ep
     from . import postprocess_lod_col as _lc, postprocess_normals_uv as _nuv
-    from . import postprocess_repair as _rp, postprocess_scene as _sc
+    from . import postprocess_repair as _rp, postprocess_scene as _sc, postprocess_uv_regioes as _uv_reg
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
@@ -34,6 +34,7 @@ else:
     import postprocess_normals_uv as _nuv
     import postprocess_repair as _rp
     import postprocess_scene as _sc
+    import postprocess_uv_regioes as _uv_reg
 
 TIPOS_ORGANICOS = _sc.TIPOS_ORGANICOS
 PARTES_RIGIDAS = _sc.PARTES_RIGIDAS
@@ -401,33 +402,33 @@ def processar(job: dict) -> dict:
         rough_hint = _resolver_opcional_bruto(bruto_dir, bruto.get("roughness_hint"))
         emissive_hint = _resolver_opcional_bruto(bruto_dir, bruto.get("emissive_hint"))
         vistas_orto = _sc._resolver_vistas_ortograficas(bruto_dir, bruto, job, item)
+        closeups_cfg = _sc._resolver_closeups(bruto_dir, bruto, job, item)
         multiview_back_nativo = _sc._resolver_multiview_back_nativo(bruto_dir, bruto)
-        mat_proc = ctx_bruto["mat_proc"]
+        mat_proc, uv_tipo = ctx_bruto["mat_proc"], ctx_bruto.get("tipo_item")
         uv_org = bool(cfg_suav["eh_organico"] if "eh_organico" in cfg_suav else ctx_bruto.get("proteger", False))
-        uv_tipo = ctx_bruto.get("tipo_item")
+        px_sub_eff = _uv_reg.preparar_uv_e_px_sub_bake(obj, item, qualidade_item, perfil, ctx_bruto, info_gerada)
         bake_ctx, decimar_cb, reparo_cb, suavizar_cb, uv_cb = _nuv._preparar_contexto_bake_pos_escala(
             obj, high_obj_src, pbr_zonas_cfg, info_gerada, alpha_cards_ativo, angulo_smooth_final,
             lambda o, *a, **kw: desdobrar_uv(o, *a, **{**kw, "eh_organico": uv_org, "tipo_item": uv_tipo}), bake_pbr,
         )
         try:
+            sem_vc = bool(
+                mat_proc or pbr_zonas_cfg or detalhe_alto_cfg or ctx_bruto["retopologia_pedida"] == "quadriflow"
+                or str(ctx_bruto["item_bake_check"].get("material") or "").strip().lower() == "pbr"
+            )
             res_bake = bake_pbr.executar_bake_high_low(
                 obj, saida_dir, nome_base, ctx_bruto["px"], ctx_bruto["limite_tris"],
                 reparo_cb, decimar_cb, suavizar_cb, uv_cb,
-                origem_textura=origem_tex, metallic_hint_png=met_hint,
-                roughness_hint_png=rough_hint, emissive_hint=emissive_hint,
-                proteger_superficie=ctx_bruto["proteger"],
+                origem_textura=origem_tex, metallic_hint_png=met_hint, roughness_hint_png=rough_hint,
+                emissive_hint=emissive_hint, proteger_superficie=ctx_bruto["proteger"],
                 perfil_nome=str(perfil.get("perfil") or item.get("perfil") or ""),
-                material_procedural=mat_proc or None,
-                permitir_sem_cor_vertice=bool(
-                    mat_proc or pbr_zonas_cfg or detalhe_alto_cfg
-                    or str(ctx_bruto["item_bake_check"].get("material") or "").strip().lower() == "pbr"
-                    or ctx_bruto["retopologia_pedida"] == "quadriflow"
-                ),
+                material_procedural=mat_proc or None, permitir_sem_cor_vertice=sem_vc,
                 detalhe_alto=detalhe_alto_cfg if isinstance(detalhe_alto_cfg, dict) else None,
                 pbr_zonas=list(pbr_zonas_cfg) if isinstance(pbr_zonas_cfg, list) else None,
-                px_sub=ctx_bruto["px_sub"], qualidade=qualidade_item or None, vistas_ortograficas=vistas_orto,
-                tipo_item=str(item.get("tipo") or ""),
-                multiview_back_nativo=multiview_back_nativo,
+                px_sub=px_sub_eff, qualidade=qualidade_item or None, vistas_ortograficas=vistas_orto,
+                tipo_item=str(item.get("tipo") or ""), multiview_back_nativo=multiview_back_nativo,
+                alinhamento_textura=str(job.get("alinhamento_textura") or item.get("alinhamento_textura") or "auto"),
+                closeups=closeups_cfg, rig_obj=rig_obj,
             )
         finally:
             _nuv._finalizar_contexto_bake_pos_escala(bake_ctx)

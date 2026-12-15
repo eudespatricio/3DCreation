@@ -449,3 +449,46 @@ def assentar_par_deltoide_bvh(
         for i in idxs:
             verts[i].co = ((piv + rot_w @ (verts[i].co - piv)) if rot_w is not None else verts[i].co) + dv
     return True
+
+
+def empurrar_par_ombreiras_simetrico_bvh(
+    verts, idx_neg: Sequence[int], idx_pos: Sequence[int], bvh_alvo, *,
+    cx: float, folga_eff: float, s_corpo: float, z_teto_max: float, z_piso_min: float,
+    max_iters: int = 8, max_step: float = 0.015, tol_pen_frac: float = 0.02,
+) -> int:
+    """Empurra par L/R de ombreiras simetricamente fora do BVH mantendo alinhamento X/Y."""
+    lados = [(-1.0, idx_neg), (1.0, idx_pos)]
+    total_v = sum(len(idxs) for _, idxs in lados)
+    if total_v == 0:
+        return 0
+    movidos, cum_dy, max_dy = 0, 0.0, 0.015 * s_corpo
+    for _ in range(max_iters):
+        ax = ay = az = wtot = 0.0
+        pen, z_lo, z_hi = 0, float("inf"), float("-inf")
+        for s_dir, idxs in lados:
+            for i in idxs:
+                p = verts[i].co
+                z_lo, z_hi = min(z_lo, float(p.z)), max(z_hi, float(p.z))
+                loc, norm, _f, _d = bvh_alvo.find_nearest(p)
+                if loc is not None and norm is not None and (sd := float((p - loc).dot(norm))) < folga_eff:
+                    w = folga_eff - sd
+                    ax += w * (s_dir * float(norm.x))
+                    ay += w * float(norm.y)
+                    az += w * float(norm.z)
+                    wtot += w
+                    pen += 1
+        if (pen / float(total_v)) <= tol_pen_frac or wtot <= 1e-9:
+            break
+        dx_out = max(0.0, ax / wtot)
+        dy = max(-max_dy - cum_dy, min(max_dy - cum_dy, ay / wtot))
+        dz = max((z_piso_min + 0.001) - z_lo, min((z_teto_max - 0.001) - z_hi, az / wtot))
+        step_v = Vector((dx_out, dy, dz))
+        if step_v.length > max_step:
+            step_v *= max_step / step_v.length
+        cum_dy += float(step_v.y)
+        for s_dir, idxs in lados:
+            dv = Vector((s_dir * float(step_v.x), float(step_v.y), float(step_v.z)))
+            for i in idxs:
+                verts[i].co += dv
+            movidos += len(idxs)
+    return movidos

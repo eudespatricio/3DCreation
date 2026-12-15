@@ -1,4 +1,4 @@
-"""Contrato de entrada: carregar, normalizar, validar (spec@1 a spec@6).
+"""Contrato de entrada: carregar, normalizar, validar (spec@1 a spec@7).
 
 Ordem obrigatoria — e ela que o contrato promete:
 
@@ -41,7 +41,7 @@ __all__ = [
 
 _RE_I14 = RE_I14
 
-#: contratos de entrada aceitos. spec@2..@6 sao supersets retrocompativeis de spec@1.
+#: contratos de entrada aceitos. spec@2..@7 sao supersets retrocompativeis de spec@1.
 SPEC_SCHEMAS = {
     "forge3d/spec@1": "spec.v1.schema.json",
     "forge3d/spec@2": "spec.v2.schema.json",
@@ -49,6 +49,7 @@ SPEC_SCHEMAS = {
     "forge3d/spec@4": "spec.v4.schema.json",
     "forge3d/spec@5": "spec.v5.schema.json",
     "forge3d/spec@6": "spec.v6.schema.json",
+    "forge3d/spec@7": "spec.v7.schema.json",
 }
 _SPEC_SCHEMA_CACHE: dict[str, dict] = {}
 

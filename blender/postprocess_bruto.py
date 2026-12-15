@@ -15,6 +15,8 @@ from mathutils import Matrix, Vector
 if __package__:
     from . import autorig, bake_pbr, extrude_2d, organic_sculpt
     from . import bake_pbr_config as _bake_cfg
+    from . import kitbash_weld_helper as _kbw
+    from . import postprocess_canon as _pc
     from . import postprocess_normals_uv as _nuv
     from . import postprocess_repair as _rp
     from . import postprocess_uv_boost as _uvb
@@ -34,7 +36,9 @@ else:
     import bake_pbr
     import bake_pbr_config as _bake_cfg
     import extrude_2d
+    import kitbash_weld_helper as _kbw
     import organic_sculpt
+    import postprocess_canon as _pc
     import postprocess_normals_uv as _nuv
     import postprocess_repair as _rp
     import postprocess_uv_boost as _uvb
@@ -304,9 +308,21 @@ def _preparar_bruto_arquivo(
         grupos = {vg.name: vg for vg in obj.vertex_groups}
     if bruto.get("canonicalizar"):
         origem_ref = _resolver_opcional_bruto(bruto_dir, bruto.get("origem_textura"))
-        info_gerada["canonicalizacao"] = canonicalizar(
-            obj, item.get("tipo"), frente_origem=bruto.get("frente_origem"), concept_path=origem_ref
+        info_gerada["canonicalizacao"] = _chamar_compat(
+            canonicalizar,
+            obj,
+            item.get("tipo"),
+            frente_origem=bruto.get("frente_origem"),
+            concept_path=origem_ref,
         )
+    elif (
+        bruto.get("rota_origem") == "import"
+        and item.get("tipo") == "personagem_humanoide"
+        and rig_obj is None
+        and callable(fn_verif := getattr(_pc, "verificar_frente_import_humanoide", None))
+    ):
+        origem_ref = _resolver_opcional_bruto(bruto_dir, bruto.get("origem_textura"))
+        info_gerada["verificacao_frente_import"] = fn_verif(obj, concept_path=origem_ref)
     eh_template_ou_armadura = bruto.get("arquivo") == "template_body.glb" or bool(bruto.get("armadura_modular"))
     if (
         str(item.get("parte") or "").strip().lower() == "capa"
@@ -349,6 +365,10 @@ def _preparar_bruto_arquivo(
         and malha_triangulada(obj) > int(item["limite_triangulos"])
     ):
         usar_bake_high_low = True
+    permitir_vazado_item = bool(item.get("permitir_vazado") or job.get("permitir_vazado"))
+    if permitir_vazado_item and rig_obj is None and getattr(obj, "type", None) == "MESH":
+        obj["_forge3d_permitir_vazado"] = 1
+        info_gerada["kitbash_weld"] = _kbw.sellar_costuras_kitbash(obj, permitir_vazado=True)
     adiar_reparo_high = (malha_triangulada(obj) > int(item["limite_triangulos"]) or frente_neg_y) and tem_pbr_nativo and usar_bake_high_low
     if adiar_reparo_high:
         info_gerada["reparo_inicial"] = {"adiado_high_pbr_nativo": True, "faces_antes": len(obj.data.polygons)}
@@ -414,6 +434,8 @@ def _preparar_bruto_arquivo(
         "px_sub": px_sub,
         "qualidade_item": str(qualidade_item or "").strip().lower(),
         "tipo_item": tipo_item,
+        "parte": str(item.get("parte") or "").strip().lower(),
+        "eh_armadura_modular": bool(bruto.get("armadura_modular")),
         "item_bake_check": item_bake_check,
         "usar_bake_high_low": usar_bake_high_low,
         "alpha_cards_ativo": bool(alpha_cards_ativo),
@@ -501,7 +523,7 @@ def _reduzir_e_suavizar_sem_bake(
         suavizar_por_angulo, obj, angulo_graus=angulo_smooth, marcar_sharp=marcar_sharp
     )
     weighted = False
-    if rig_obj is None and cfg_suav["weighted_normals"] and not bruto.get("armadura_modular"):
+    if rig_obj is None and (cfg_suav["weighted_normals"] or ctx.get("tipo_item") == "prop_equipavel") and not bruto.get("armadura_modular"):
         info_gerada["weighted_normal"] = aplicar_weighted_normal(obj)
         weighted = True
     info_gerada["triangulos_pos_decimate"] = malha_triangulada(obj)
@@ -555,13 +577,21 @@ def _preparar_low_antes_escala(
     rig_obj, cfg_suav: dict, retopo_fn, decimar_fn, uv_fn,
 ) -> tuple[bool, bool, bool]:
     info_gerada["triangulos_antes_decimate"] = malha_triangulada(obj)
+    info_espuma_low: dict = {}
     if (
         ctx.get("tem_pbr_nativo")
         and not ctx.get("tem_zonas")
         and os.environ.get("FORGE3D_POST_RETRY", "").strip() != "1"
         and os.environ.get("FORGE3D_SKIP_ESPUMA_INTERNA", "").strip() != "1"
     ):
-        info_espuma_low = _bake_cfg.remover_espuma_interna_malha(obj)
+        eh_corpo_solido = (
+            (ctx.get("tipo_item") in TIPOS_ORGANICOS)
+            and (ctx.get("parte", "") in ("", "corpo"))
+            and (not ctx.get("eh_armadura_modular"))
+        )
+        info_espuma_low = _bake_cfg.remover_espuma_interna_malha(
+            obj, preservar_casca_fina=not eh_corpo_solido
+        )
         info_gerada["casca_interna_low_removida"] = info_espuma_low
         if info_espuma_low.get("aplicado"):
             info_gerada["triangulos_antes_decimate"] = malha_triangulada(obj)
@@ -577,6 +607,27 @@ def _preparar_low_antes_escala(
             permitir_bordas_abertas=alpha_cards_ativo,
         )
         info_reparo = reparar_malha(obj, permitir_bordas_abertas=alpha_cards_ativo)
+    if (
+        info_espuma_low.get("aplicado")
+        and not alpha_cards_ativo
+        and eh_org
+        and any(x > 0 for x in _rp._contar_topo_bm(obj, weld_dist=0.0))
+    ):
+        if _rp._remesh_voxel_preservando_partes(obj, eh_organico=True):
+            _chamar_compat(
+                decimar_fn, obj, lim_t,
+                proteger_cabeca_maos=ctx["proteger"], eh_organico=eh_org,
+                angulo_sharp_graus=ang_sharp, permitir_bordas_abertas=False,
+            )
+            info_reparo = reparar_malha(obj, permitir_bordas_abertas=False)
+            if malha_triangulada(obj) > lim_t:
+                _chamar_compat(
+                    decimar_fn, obj, max(50, int(lim_t * 0.97)),
+                    proteger_cabeca_maos=ctx["proteger"], eh_organico=eh_org,
+                    angulo_sharp_graus=ang_sharp, permitir_bordas_abertas=False,
+                )
+                info_reparo = reparar_malha(obj, permitir_bordas_abertas=False)
+            info_gerada["reparo_pos_espuma_voxel"] = True
     info_gerada["reparo_pos_decimate"] = info_reparo
     info_gerada["triangulos_pos_decimate"] = malha_triangulada(obj)
     if ctx.get("usar_bake_high_low") and cfg_suav["corrective_smooth"] and malha_triangulada(obj) >= 120:
@@ -590,7 +641,7 @@ def _preparar_low_antes_escala(
     )
     info_gerada["uv"] = _chamar_compat(uv_fn, obj, eh_organico=eh_org, tipo_item=ctx.get("tipo_item"))
     weighted = False
-    if cfg_suav["weighted_normals"] and rig_obj is None and not bruto.get("armadura_modular"):
+    if rig_obj is None and (cfg_suav["weighted_normals"] or ctx.get("tipo_item") == "prop_equipavel") and not bruto.get("armadura_modular"):
         info_gerada["weighted_normal"] = aplicar_weighted_normal(obj)
         weighted = True
     return True, weighted, qf_ok
@@ -640,7 +691,7 @@ def _aplicar_rig_bruto_arquivo(
     if (
         bruto.get("canonicalizar")
         and item.get("tipo") == "personagem_humanoide"
-        and str(bruto.get("frente_origem") or "").strip().upper() != "-Y"
+        and str(bruto.get("frente_origem") or "").strip().upper() not in ("-Y", "+Y", "-Z", "+Z")
     ):
         info_gerada["alinhamento_frente_pos_decimate"] = _alinhar_frente_humanoide(obj)
     res_esq = _resolver_esqueleto_auto_rig(job, item, perfil)

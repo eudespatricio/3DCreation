@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import struct
 from pathlib import Path
@@ -316,36 +317,39 @@ def _avaliar_g9(
     }
 
 
-def _avaliar_g10(
-    gltf: dict, binario: bytes, item: dict, info: dict, exigir_orientacao: bool
-) -> tuple[dict, list[dict]]:
-    clipes = animacoes(gltf, binario)
-    pedidos = [str(a) for a in (item.get("animacoes_base") or [])]
+def _loop_de_anim_spec(a: dict, base_dir: object = None) -> bool | None:
+    if a.get("loop") is not None:
+        return bool(a["loop"])
+    fmt = str(a.get("formato") or "").strip().lower()
+    if fmt == "bvh":
+        return False
+    if fmt == "motion_clip" and a.get("origem"):
+        p = Path(str(a["origem"])).expanduser()
+        if not p.is_absolute() and not p.is_file() and base_dir and (cand := Path(str(base_dir)) / p).is_file():
+            p = cand
+        try:
+            if isinstance(dados := json.loads(p.read_text(encoding="utf-8")), dict) and dados.get("loop") is not None:
+                return bool(dados["loop"])
+        except (OSError, ValueError, TypeError) as exc:
+            logger.debug("falha ao ler loop de motion_clip '%s' em G10: %s", p, exc)
+    return None
+
+
+def _avaliar_g10(gltf: dict, binario: bytes, item: dict, info: dict, exigir_orientacao: bool) -> tuple[dict, list[dict]]:
+    anim_specs = [a for a in (item.get("animacoes") or []) if isinstance(a, dict) and a.get("nome")]
+    loop_map = {str(a["nome"]).strip(): lv for a in anim_specs if (lv := _loop_de_anim_spec(a, item.get("_base_dir"))) is not None}
+    orig_map = {str(a["nome"]).strip(): str(a.get("origem_animacao") or a.get("formato") or "procedural") for a in anim_specs}
+    clipes = [{**c, "origem_animacao": orig_map.get(str(c["nome"]), "procedural")} for c in animacoes(gltf, binario, loop_por_nome=loop_map or None)]
+    pedidos = list(dict.fromkeys([*(str(a) for a in (item.get("animacoes_base") or []) if a), *(str(a["nome"]).strip() for a in anim_specs)]))
     por_nome = {c["nome"]: c for c in clipes}
     faltando = [n for n in pedidos if n not in por_nome]
     invalidos = [
-        c["nome"]
-        for c in clipes
-        if c["duracao_s"] <= 0.2
-        or c["canais"] < 1
-        or not c["movendo"]
-        or (
-            exigir_orientacao
-            and (
-                not bool(c.get("loop_fechado", True))
-                or (info["ossos"] >= 6 and len(c["movendo"]) < 2)
-            )
-        )
+        c["nome"] for c in clipes
+        if c["duracao_s"] <= 0.2 or c["canais"] < 1 or not c["movendo"]
+        or (exigir_orientacao and (not bool(c.get("loop_fechado", True)) or (info["ossos"] >= 6 and len(c["movendo"]) < 2)))
     ]
     anim_ok = not faltando and not invalidos
-    gate = {
-        "id": "G10",
-        "status": "ok" if anim_ok else "falhou",
-        "medido": {"clipes": clipes, "pedidos": pedidos, "faltando": faltando, "invalidos": invalidos},
-        "limite": {"duracao_min_s": 0.2, "canais_min": 1},
-        "codigo": None if anim_ok else "FORGE-E-QC",
-    }
-    return gate, clipes
+    return {"id": "G10", "status": "ok" if anim_ok else "falhou", "medido": {"clipes": clipes, "pedidos": pedidos, "faltando": faltando, "invalidos": invalidos}, "limite": {"duracao_min_s": 0.2, "canais_min": 1}, "codigo": None if anim_ok else "FORGE-E-QC"}, clipes
 
 
 def _resolver_arquivo_rel(raw: object, base: Path, bruto: Path | None = None) -> Path | None:

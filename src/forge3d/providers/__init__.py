@@ -70,6 +70,11 @@ LICENCAS: dict[str, dict] = {
             "em subprocesso isolado (uso comercial permitido)."
         ),
     },
+    "mediapipe_pose": {
+        "modelo": "MediaPipe Pose Landmarker (Apache-2.0)",
+        "uso_comercial": True,
+        "notice": "MediaPipe Pose Landmarker (Apache-2.0) local inference.",
+    },
 }
 
 #: rotas conhecidas e o provider que as atende nesta fase

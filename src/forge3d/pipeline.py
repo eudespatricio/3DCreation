@@ -274,7 +274,9 @@ def _executar(
     isolamento = req.get("isolamento", "padrao")
     ignorar_cache = no_cache or (isolamento == "estrito")
     deve_limpar = clean_dest or bool(req.get("limpar_destino", False))
-    aplicar_g11 = ("orcamento_cena" in spec_doc) or (spec_doc.get("schema") == "forge3d/spec@6")
+    aplicar_g11 = ("orcamento_cena" in spec_doc) or (
+        spec_doc.get("schema") in ("forge3d/spec@6", "forge3d/spec@7")
+    )
 
     tarefas = plan.montar(
         spec_doc,

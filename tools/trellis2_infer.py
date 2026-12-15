@@ -77,7 +77,7 @@ def _construir_parser() -> argparse.ArgumentParser:
     p.add_argument("--modelo", default="microsoft/TRELLIS.2-4B", help="Identificador MIT do modelo")
     p.add_argument("--seed", type=int, default=1, help="Seed deterministica")
     p.add_argument("--quant", choices=("BF16", "Q8_0", "Q4_K_M"), default="BF16", help="Precisao dos DiTs")
-    p.add_argument("--pipeline-type", choices=("512", "1024_cascade"), default="512", help="Modo de resolucao")
+    p.add_argument("--pipeline-type", choices=("512", "1024_cascade", "1024_cascade_chunked"), default="512", help="Modo de resolucao")
     p.add_argument("--steps", type=int, default=25, help="Passos do sampler")
     p.add_argument("--shape-guidance", type=float, default=7.5, help="CFG da geometria")
     p.add_argument("--tex-guidance", type=float, default=3.0, help="CFG da textura")
@@ -598,6 +598,7 @@ def _executar_to_glb_seguro(
         meta["frac_bordas_abertas"] = round(bo_c / float(tot_c), 6) if tot_c > 0 else 0.0
         return bo_c, tot_c
 
+    glb_obj: Any = None
     try:
         try:
             glb_obj = _rodar(bool(remesh))
@@ -618,14 +619,26 @@ def _executar_to_glb_seguro(
                 if torch_mod is not None and torch_mod.cuda.is_available():
                     torch_mod.cuda.synchronize()
                     torch_mod.cuda.empty_cache()
-                glb_fb = _rodar(True)
-                bo_fb, ar_fb = _optim.medir_bordas_glb(glb_fb)
-                if bo_fb < bo:
-                    glb_obj = glb_fb
-                    _registrar_bordas(glb_obj)
-                    meta["remove_inner_faces_fallback"] = True
-                    meta["remove_inner_faces_aplicado"] = False
-                else:
+                usou_fb = False
+                try:
+                    glb_fb = _rodar(True)
+                    bo_fb, _ar_fb = _optim.medir_bordas_glb(glb_fb)
+                    if bo_fb < bo:
+                        glb_obj = glb_fb
+                        _registrar_bordas(glb_obj)
+                        meta["remove_inner_faces_fallback"] = True
+                        meta["remove_inner_faces_aplicado"] = False
+                        usou_fb = True
+                except (TimeoutError, RuntimeError) as exc_fb:
+                    sys.stderr.write(
+                        f"[trellis2_infer] aviso fallback sem remove_inner_faces falhou ({type(exc_fb).__name__}: {exc_fb}); mantendo resultado com remove_inner_faces\n"
+                    )
+                    meta["remove_inner_faces_fallback_erro"] = str(exc_fb)
+                    gc.collect()
+                    if torch_mod is not None and torch_mod.cuda.is_available():
+                        torch_mod.cuda.synchronize()
+                        torch_mod.cuda.empty_cache()
+                if not usou_fb:
                     injetar_remove_inner[0] = True
                     meta["pre_uv_limpezas"] = pre_uv_orig
                     meta["bordas_abertas"] = bo
@@ -634,6 +647,7 @@ def _executar_to_glb_seguro(
         except (TimeoutError, RuntimeError) as exc:
             if not remesh:
                 raise
+            glb_obj = None
             sys.stderr.write(
                 f"[trellis2_infer] to_glb(remesh=True) falhou ({type(exc).__name__}: {exc}); tentando remesh=False\n"
             )
@@ -791,6 +805,41 @@ def _executar_inferencia(
     saida_dir: Path,
     resultado: dict[str, Any],
 ) -> None:
+    if args.pipeline_type == "1024_cascade_chunked":
+        import trellis2_chunked_1024 as _chunked
+
+        saida_dir.mkdir(parents=True, exist_ok=True)
+        _copiar_se_diferente(imagem_path, saida_dir / "input.png")
+        if _tem_alfa_transparente(img_pil):
+            _copiar_se_diferente(imagem_path, saida_dir / "input_rgba.png")
+        destino_glb = saida_dir / "modelo.glb"
+        res_c = _chunked.executar_chunked_1024(
+            imagem_path,
+            destino_glb,
+            models_dir=models_dir,
+            repo_dir=repo_dir,
+            run_dir=saida_dir / "_chunked_1024_work",
+            seed=int(args.seed),
+            max_tokens=int(min(args.max_tokens, 20000)),
+            decimation_target=int(args.decimation_target),
+            keep_intermediates=False,
+        )
+        resultado.update(
+            {
+                "ok": True,
+                "arquivo": "modelo.glb",
+                "glb": str(destino_glb),
+                "glb_bytes": int(res_c.get("glb_bytes") or destino_glb.stat().st_size),
+                "faces": int(res_c.get("faces") or 0),
+                "texture_size": int(res_c.get("texture_size") or args.texture_size),
+                "multiview_back": False,
+                "vram_pico_mb": float(res_c.get("peak_vram_mib") or 0.0),
+                "tempos_s": {"total": float(res_c.get("total_wall_s") or 0.0)},
+                "chunked_1024": res_c,
+            }
+        )
+        return
+
     import torch
 
     resultado["torch"] = torch.__version__

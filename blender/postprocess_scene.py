@@ -378,9 +378,34 @@ def medir_geometria(obj, *, permitir_bordas_abertas: bool = False) -> dict:
     }
 
 
-def animar(rig_obj, clipes: list[dict]) -> list[dict]:
-    """Aplica as chaves dos clipes que vieram no job. O movimento nao e decidido aqui."""
-    return autorig.aplicar_animacoes_multi(rig_obj, clipes)
+def animar(rig_obj, clipes: list[dict], perfil: dict | None = None) -> list[dict]:
+    """Aplica clipes procedurais (`autorig`) e MoCap (`mocap_retarget`) preservando ordem e metadados."""
+    if not clipes:
+        return []
+    proc_clipes = [c for c in clipes if not c.get("eh_mocap")]
+    mocap_clipes = [c for c in clipes if c.get("eh_mocap")]
+
+    por_nome: dict[str, dict] = {}
+    if proc_clipes:
+        for g in autorig.aplicar_animacoes_multi(rig_obj, proc_clipes):
+            por_nome[str(g["nome"])] = dict(g)
+    if mocap_clipes:
+        if __package__:
+            from . import mocap_retarget
+        else:
+            import mocap_retarget
+        for g in mocap_retarget.retarget_clipes_mocap(rig_obj, mocap_clipes, perfil=perfil):
+            por_nome[str(g["nome"])] = dict(g)
+
+    saida: list[dict] = []
+    for clipe in clipes:
+        nome = str(clipe.get("nome") or "")
+        info = dict(por_nome.get(nome) or {"nome": nome, "duracao_s": float(clipe.get("duracao_s") or 0.0), "ossos": list(clipe.get("ossos") or [])})
+        if "loop" in clipe and "loop" not in info:
+            info["loop"] = bool(clipe["loop"])
+        info.setdefault("origem_animacao", str(clipe.get("origem_animacao") or ("motion_clip" if clipe.get("eh_mocap") else "procedural")))
+        saida.append(info)
+    return saida
 
 
 def _resolver_opcional_bruto(bruto_dir: str, relativo: str | None) -> str | None:
@@ -417,6 +442,31 @@ def _resolver_vistas_ortograficas(
         if caminho:
             resolvidas[str(chave).strip()] = caminho
     return resolvidas or None
+
+
+def _resolver_closeups(
+    bruto_dir: str,
+    bruto: dict,
+    job: dict,
+    item: dict,
+) -> dict[str, str] | None:
+    """Resolve caminhos de ``closeups`` (rosto, torso_frente, torso_costas) relativos a ``bruto_dir``."""
+    candidatos = (
+        bruto.get("closeups"),
+        job.get("closeups"),
+        item.get("closeups"),
+    )
+    bruto_closeups = next((c for c in candidatos if isinstance(c, dict) and c), None)
+    if not bruto_closeups:
+        return None
+    resolvidos: dict[str, str] = {}
+    for chave, val in bruto_closeups.items():
+        if not isinstance(val, str) or not val.strip():
+            continue
+        caminho = _resolver_opcional_bruto(bruto_dir, val.strip())
+        if caminho:
+            resolvidos[str(chave).strip()] = caminho
+    return resolvidos or None
 
 
 def _resolver_multiview_back_nativo(bruto_dir: str, bruto: dict) -> bool:

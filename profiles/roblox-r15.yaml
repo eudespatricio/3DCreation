@@ -49,6 +49,7 @@ rig:
     variacao_seed: true
   retarget:
     "r15@1":
+      raiz: HumanoidRootPart
       quadril: LowerTorso
       tronco: UpperTorso
       coluna: UpperTorso
@@ -59,6 +60,8 @@ rig:
       braco_d: RightUpperArm
       antebraco_e: LeftLowerArm
       antebraco_d: RightLowerArm
+      mao_e: LeftHand
+      mao_d: RightHand
       perna_e: LeftUpperLeg
       perna_d: RightUpperLeg
       canela_e: LeftLowerLeg

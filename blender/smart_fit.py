@@ -396,7 +396,9 @@ def aplicar_smart_fit_job(obj, job: dict[str, Any], corpo_obj=None, rig_obj=None
         elif parte in _POSICIONADORES_ARMADURA and obj is not None and corpo_ref is not None and cfg.get("posicionar", True):
             op_nome, fn_pos, folga_def = _POSICIONADORES_ARMADURA[parte]
             lim_l = cfg.get("limite_triangulos") or item_cfg.get("limite_triangulos") or job.get("limite_triangulos")
-            kw_extra = {"sob_glbs": [p for r in (cfg.get("sob_glbs") or ()) if (p := _resolver_caminho_corpo_glb(r, job))], "folga_sob_m": float(cfg.get("folga_sob_m", 0.0025))} if parte == "calcas" else ({"limite_triangulos": int(lim_l)} if parte == "luvas" and lim_l else {})
+            sobre_p = [p for r in (cfg.get("sobre_glbs") or ()) if (p := _resolver_caminho_corpo_glb(r, job))]
+            sob_p = [p for r in (cfg.get("sob_glbs") or ()) if (p := _resolver_caminho_corpo_glb(r, job))]
+            kw_extra = {"sob_glbs": sob_p, "folga_sob_m": float(cfg.get("folga_sob_m", 0.0025))} if parte == "calcas" else ({"sobre_glbs": sobre_p, "folga_sobre_m": float(cfg.get("folga_sobre_m", 0.0025)), **({"limite_triangulos": int(lim_l)} if lim_l else {})} if parte == "botas" else ({"limite_triangulos": int(lim_l)} if parte == "luvas" and lim_l else {}))
             _registrar_op(resultados, op_nome, fn_pos(
                 obj, corpo_ref, rig_obj=rig_ref,
                 folga_m=float(raw_folga) if raw_folga is not None else folga_def, **kw_extra,

@@ -254,6 +254,7 @@ def mediar_costuras_distantes(
                     pares.append((vi, vj, med))
     if not pares:
         _suavizar_costura_axila(ilha_set, adj, pesos_por_vertice, dist_hier, max_k=max_k, coords_xyz=coords_xyz, x_tol=x_tol)
+        _suavizar_costura_cotovelo(ilha_set, adj, pesos_por_vertice, dist_hier, max_k=max_k, coords_xyz=coords_xyz, x_tol=x_tol)
         return
 
     n_distal = sum(1 for d in dom.values() if d in _OSSOS_EXTREMIDADE_BRACO)
@@ -279,6 +280,7 @@ def mediar_costuras_distantes(
     ]
     if not pares_ok:
         _suavizar_costura_axila(ilha_set, adj, pesos_por_vertice, dist_hier, max_k=max_k, coords_xyz=coords_xyz, x_tol=x_tol)
+        _suavizar_costura_cotovelo(ilha_set, adj, pesos_por_vertice, dist_hier, max_k=max_k, coords_xyz=coords_xyz, x_tol=x_tol)
         return
 
     anc_v: dict[int, str] = {}
@@ -316,6 +318,7 @@ def mediar_costuras_distantes(
             novos[vi] = normalizar_top_k(pares_wn, max_k=max_k) if vi in anc_v else filtrar_pesos_coerentes(pares_wn, dist_hier, max_k=max_k)
         pesos_por_vertice.update(novos)
     _suavizar_costura_axila(ilha_set, adj, pesos_por_vertice, dist_hier, max_k=max_k, coords_xyz=coords_xyz, x_tol=x_tol)
+    _suavizar_costura_cotovelo(ilha_set, adj, pesos_por_vertice, dist_hier, max_k=max_k, coords_xyz=coords_xyz, x_tol=x_tol)
 
 
 def _suavizar_costura_axila(
@@ -426,3 +429,65 @@ def _suavizar_costura_axila(
             if escolhidos:
                 novos[vi] = normalizar_top_k(escolhidos, max_k=max_k)
         pesos_por_vertice.update(novos)
+
+
+_OSSOS_UPPER_ARM = frozenset({"UpperArm.L", "UpperArm.R", "LeftUpperArm", "RightUpperArm"})
+_OSSOS_LOWER_ARM = frozenset({"LowerArm.L", "LowerArm.R", "LeftLowerArm", "RightLowerArm"})
+_OSSOS_COTOVELO = _OSSOS_UPPER_ARM | _OSSOS_LOWER_ARM
+
+
+def _suavizar_costura_cotovelo(
+    ilha_set: set[int], adj: list[list[tuple[int, float]]],
+    pesos_por_vertice: dict[int, list[tuple[str, float]]], dist_hier: dict[str, dict[str, int]],
+    max_k: int = MAX_INFLUENCIAS_VERTICE, coords_xyz: list[tuple[float, float, float]] | None = None,
+    x_tol: float = 0.0,
+) -> None:
+    """Suaviza 1-anel (0.65/0.35) apenas em saltos abruptos (>0.55) na fronteira UpperArm<->LowerArm."""
+    dom = {vi: pesos_por_vertice[vi][0][0] for vi in ilha_set if pesos_por_vertice.get(vi)}
+    w_ua = {vi: sum(w for n, w in pesos_por_vertice[vi] if n in _OSSOS_UPPER_ARM) for vi in dom}
+    costura: dict[int, str] = {}
+    for vi, di in dom.items():
+        li = _lado_osso(di) if di in _OSSOS_COTOVELO else None
+        if li not in ("L", "R"):
+            continue
+        for vj, _comp in adj[vi]:
+            if vj <= vi or vj not in dom:
+                continue
+            dj = dom[vj]
+            if dj in _OSSOS_COTOVELO and _lado_osso(dj) == li and (di in _OSSOS_UPPER_ARM) != (dj in _OSSOS_UPPER_ARM):
+                if abs(w_ua.get(vi, 0.0) - w_ua.get(vj, 0.0)) > 0.55:
+                    costura[vi] = costura[vj] = li
+    if not costura:
+        return
+    novos: dict[int, list[tuple[str, float]]] = {}
+    for vi, lado in costura.items():
+        ws_i = pesos_por_vertice.get(vi)
+        if not ws_i:
+            continue
+        viz_ok = [vj for vj, _ in adj[vi] if vj in dom and dom[vj] in _OSSOS_COTOVELO and _lado_osso(dom[vj]) == lado]
+        cot_i = {n: w for n, w in ws_i if n in _OSSOS_COTOVELO and _lado_osso(n) == lado}
+        s_cot_i = sum(cot_i.values())
+        if not viz_ok or s_cot_i <= 1e-6:
+            continue
+        viz_cot: dict[str, float] = {}
+        n_val = 0
+        for vj in viz_ok:
+            par_v = [
+                (n, w) for n, w in pesos_por_vertice.get(vj, ())
+                if n in _OSSOS_COTOVELO and _lado_osso(n) == lado and _braco_permitido_x(n, vi, coords_xyz, x_tol)
+            ]
+            if (s_v := sum(w for _, w in par_v)) > 1e-6:
+                n_val += 1
+                for n, w in par_v:
+                    viz_cot[n] = viz_cot.get(n, 0.0) + w / s_v
+        if not n_val:
+            continue
+        acum = {n: w for n, w in ws_i if not (n in _OSSOS_COTOVELO and _lado_osso(n) == lado)}
+        for n, w in cot_i.items():
+            acum[n] = acum.get(n, 0.0) + w * 0.65
+        fator = 0.35 * s_cot_i / float(n_val)
+        for n, w_sum in viz_cot.items():
+            acum[n] = acum.get(n, 0.0) + w_sum * fator
+        if (pares_wn := [(w, n) for n, w in acum.items() if w > 1e-6]):
+            novos[vi] = filtrar_pesos_coerentes(pares_wn, dist_hier, max_k=max_k)
+    pesos_por_vertice.update(novos)

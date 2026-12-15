@@ -44,7 +44,7 @@ MODELOS_TRELLIS_MIT: dict[str, str] = {
 
 _MAPA_MIT_NORM: dict[str, str] = {k.lower(): v for k, v in MODELOS_TRELLIS_MIT.items()}
 _QUANTS_VALIDAS = ("BF16", "Q8_0", "Q4_K_M")
-_PIPELINE_TYPES_VALIDOS = ("512", "1024_cascade")
+_PIPELINE_TYPES_VALIDOS = ("512", "1024_cascade", "1024_cascade_chunked")
 _STEP_CACHE_MODOS = ("auto", "none", "magcache", "taylorseer")
 _TIPOS_ORGANICOS_STEP_CACHE = frozenset({
     "personagem_humanoide",
@@ -338,7 +338,7 @@ def shape_guidance_trellis2() -> float:
 
 
 def tex_guidance_trellis2(item: dict[str, Any] | None = None) -> float:
-    """Resolve CFG de textura: override de env, ``1.0`` em props lisos/estaticos, ``3.0`` em organicos/personagens/None."""
+    """Resolve CFG de textura: override de env, ``alinhamento_textura``, ``1.0`` em props lisos, ``3.0`` em organicos/personagens/None."""
     raw = os.environ.get("FORGE3D_TRELLIS2_TEX_GUIDANCE", "").strip()
     if raw:
         val = float(raw)
@@ -347,6 +347,11 @@ def tex_guidance_trellis2(item: dict[str, Any] | None = None) -> float:
         return val
     if not isinstance(item, dict) or not item:
         return 3.0
+    alinh = str(item.get("alinhamento_textura") or "").strip().lower()
+    if alinh == "imagem":
+        return 3.0
+    if alinh == "geometria":
+        return 1.0
     suav = item.get("suavizacao_normais")
     if isinstance(suav, dict) and str(suav.get("modo") or "").strip().lower() == "organico":
         return 3.0
@@ -425,10 +430,11 @@ def cache_tag_trellis2() -> str:
     sdnq_raw = os.environ.get("FORGE3D_TRELLIS2_SDNQ", "auto").strip().lower() or "auto"
     sdnq_dir_raw = os.environ.get("FORGE3D_TRELLIS2_SDNQ_DIR", "").strip()
     to_glb_p = os.environ.get("FORGE3D_TRELLIS2_TO_GLB_PERFIL", "standard").strip().lower() or "standard"
+    pipe_raw = os.environ.get("FORGE3D_TRELLIS2_PIPELINE_TYPE", "512").strip().lower() or "512"
     partes = [
         mod,
         os.environ.get("FORGE3D_TRELLIS2_QUANT", "BF16").strip().upper() or "BF16",
-        os.environ.get("FORGE3D_TRELLIS2_PIPELINE_TYPE", "512").strip().lower() or "512",
+        pipe_raw,
         os.environ.get("FORGE3D_TRELLIS2_STEPS", "").strip() or "auto12_25",
         os.environ.get("FORGE3D_TRELLIS2_SS_STEPS", "").strip() or "auto_ss",
         os.environ.get("FORGE3D_TRELLIS2_SHAPE_STEPS", "").strip() or "auto_shape",
@@ -444,6 +450,8 @@ def cache_tag_trellis2() -> str:
         str(dir_repo_trellis2()), str(dir_models_trellis2()), str(script),
         script_hash, optim_hash, sdnq_hash, step_cache_hash,
     ]
+    if pipe_raw == "1024_cascade_chunked":
+        partes.append(_hash_arquivo_curto(script.with_name("trellis2_chunked_1024.py")))
     sha8 = hashlib.sha256("|".join(partes).encode("utf-8")).hexdigest()[:8]
     return f"tr2{sha8}"
 
@@ -533,7 +541,7 @@ def pesos_trellis2_ok(
         raiz / "Trellis2" / "shape" / f"slat_flow_img2shape_dit_1_3B_512_bf16{ext}",
         raiz / "Trellis2" / "texture" / f"slat_flow_imgshape2tex_dit_1_3B_512_bf16{ext}",
     ]
-    if pt == "1024_cascade":
+    if pt in ("1024_cascade", "1024_cascade_chunked"):
         obrigatorios.extend([
             raiz / "Trellis2" / "shape" / f"slat_flow_img2shape_dit_1_3B_1024_bf16{ext}",
             raiz / "Trellis2" / "texture" / f"slat_flow_imgshape2tex_dit_1_3B_1024_bf16{ext}",
@@ -845,8 +853,10 @@ def executar_i23d_trellis2_local(
         env_warm = str(raw_warm or "").strip().lower()
         subproc_stub = getattr(_diag.facade_attr("subprocess", subprocess), "run", None) is not _ORIG_SUBPROCESS_RUN
         warm_forcado = env_warm in ("1", "true", "sim", "on")
-        usar_worker_exec = warm_worker_ativo() and not (
-            (subproc_stub or (env_script and not env_worker)) and not warm_forcado
+        usar_worker_exec = (
+            pipe_type != "1024_cascade_chunked"
+            and warm_worker_ativo()
+            and not ((subproc_stub or (env_script and not env_worker)) and not warm_forcado)
         )
         if usar_worker_exec:
             _worker.max_jobs_worker()

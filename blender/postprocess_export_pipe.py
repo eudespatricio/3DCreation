@@ -244,7 +244,7 @@ def _pos_escala_rig_e_animacao(
 
     animacoes_geradas: list[dict] = []
     if rig_obj is not None and job.get("clipes"):
-        animacoes_geradas = animar(rig_obj, job["clipes"])
+        animacoes_geradas = animar(rig_obj, job["clipes"], perfil=perfil_eff)
 
     sockets_extraidos: list[dict] = []
     if rig_obj is not None:

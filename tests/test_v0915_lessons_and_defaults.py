@@ -106,7 +106,7 @@ def _validar_manifesto_v7(item: dict, perfil_nome: str, perfil: dict, res: dict,
         perfil_nome=perfil_nome, perfil=perfil, provider={"nome": "trellis2", "versao": "1.0", "determinism": "D2"},
         resultado=res, relatorio_qc=rel_qc, licenca={"modelo": "CC0", "uso_comercial": True, "notice": "CC0"}, run_id="run_v0915_01",
     )
-    jsonschema.validate(man, json.loads((RAIZ / "schemas" / "manifest.v7.schema.json").read_text(encoding="utf-8")))
+    jsonschema.validate(man, json.loads((RAIZ / "schemas" / "manifest.v8.schema.json").read_text(encoding="utf-8")))
     return man
 
 

@@ -10,7 +10,7 @@ from typing import Any, Sequence
 if __package__:
     from .smart_fit_armadura import (
         _bone_world_pos, _clamp, _finalizar_armadura, _garantir_zero_colisao_bvh,
-        _get_bone, _limites_banda_xy, _medir_peca_pctl, _preparar_armadura, _suavizar_curva,
+        _get_bone, _limites_banda_xy, _medir_peca_pctl, _normalizar_densidade_uv_armadura, _preparar_armadura, _suavizar_curva,
     )
     from .smart_fit_casca import desencruzar_casca_dupla
     from .smart_fit_contato import bmesh, bpy
@@ -24,7 +24,7 @@ else:
         sys.path.insert(0, _BLENDER_DIR)
     from smart_fit_armadura import (  # type: ignore[import-not-found]
         _bone_world_pos, _clamp, _finalizar_armadura, _garantir_zero_colisao_bvh,
-        _get_bone, _limites_banda_xy, _medir_peca_pctl, _preparar_armadura, _suavizar_curva,
+        _get_bone, _limites_banda_xy, _medir_peca_pctl, _normalizar_densidade_uv_armadura, _preparar_armadura, _suavizar_curva,
     )
     from smart_fit_casca import desencruzar_casca_dupla  # type: ignore[import-not-found]
     from smart_fit_contato import bmesh, bpy  # type: ignore[import-not-found]
@@ -346,6 +346,7 @@ def posicionar_calcas_anatomico(
             "colisoes_tri": int(col_t), "penetracoes_verts": int(pen_v),
             "signed_dist_min_m": round(float(min_sd), 6), "distancia_min_m": round(float(dist_final), 6),
         })
+        _normalizar_densidade_uv_armadura(peca_obj)
         return res
     finally:
         _limpar_temp_sobre(peca_obj, None, snap_sob)

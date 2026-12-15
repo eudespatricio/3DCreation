@@ -23,7 +23,7 @@ __all__ = [
 
 MANIFEST_SCHEMA_CACHE: dict[str, dict] = {}
 
-#: versao do contrato por `schema`; `manifest@1..@6` continuam aceitos na leitura (D62)
+#: versao do contrato por `schema`; `manifest@1..@7` continuam aceitos na leitura (D62)
 _VERSAO_POR_SCHEMA = {
     "forge3d/manifest@1": "1",
     "forge3d/manifest@2": "2",
@@ -32,6 +32,7 @@ _VERSAO_POR_SCHEMA = {
     "forge3d/manifest@5": "5",
     "forge3d/manifest@6": "6",
     "forge3d/manifest@7": "7",
+    "forge3d/manifest@8": "8",
 }
 
 #: aspectos que o `verify --only` sabe recortar (I8/I10)
@@ -226,7 +227,7 @@ def verificar(destino: Path, only: str | None = None) -> dict:
             continue
         # D62: manifest@1 nao declara unidade — o arquivo dele esta em metros (escala 1.0).
         escala = 1.0
-        if versao in ("2", "3", "4", "5", "6", "7"):
+        if versao in ("2", "3", "4", "5", "6", "7", "8"):
             unidades = man["unidades_export"]
             escala = float(unidades["escala_saida"])
             metros = float(unidades["metros_por_unidade"])
@@ -266,7 +267,7 @@ def verificar(destino: Path, only: str | None = None) -> dict:
                 tipo_inferido = "criatura_quadrupede"
             else:
                 tipo_inferido = "personagem_humanoide"
-        exigir_orientacao = (versao in ("5", "6", "7")) or (
+        exigir_orientacao = (versao in ("5", "6", "7", "8")) or (
             versao == "4" and _versao_maior_igual(man.get("pipeline_version"), "0.6.1")
         )
         medido_g3 = (gates_antigos.get("G3") or {}).get("medido") or {}
@@ -284,11 +285,34 @@ def verificar(destino: Path, only: str | None = None) -> dict:
                 "montaria",
             )
         )
+        anims_man = [
+            a for a in (man.get("animacoes") or []) if isinstance(a, dict) and a.get("nome")
+        ]
+        anims_base_verify = [
+            str(a["nome"])
+            for a in anims_man
+            if str(a.get("origem_animacao") or "procedural") == "procedural"
+        ]
+        anims_meta_verify = [
+            {
+                "nome": str(a["nome"]),
+                **({"loop": bool(a["loop"])} if "loop" in a else {}),
+                **(
+                    {"formato": str(a["origem_animacao"])}
+                    if a.get("origem_animacao") in ("keyframe", "glb_clip", "bvh", "motion_clip")
+                    else {}
+                ),
+            }
+            for a in anims_man
+            if ("loop" in a)
+            or (a.get("origem_animacao") and a.get("origem_animacao") != "procedural")
+        ]
         item = {
             "id": man["asset_id"],
             "altura_metros": medido_g2.get("esperado_m"),
             # D66: os clipes declarados no manifesto sao os que o verify exige de novo no glb
-            "animacoes_base": [a.get("nome") for a in man.get("animacoes") or []],
+            "animacoes_base": anims_base_verify,
+            **({"animacoes": anims_meta_verify} if anims_meta_verify else {}),
             "pivot": medido_g2.get("pivo_regra"),
             "limite_triangulos": medido_g9.get("limite"),
             "auto_rig": bool(man.get("rig")) and not eh_peca_anexo_skinned,
@@ -386,9 +410,9 @@ def verificar(destino: Path, only: str | None = None) -> dict:
                 destino,
                 resultado,
                 escala_saida=escala,
-                exigir_tangent_normal=(versao in ("4", "5", "6", "7")),
+                exigir_tangent_normal=(versao in ("4", "5", "6", "7", "8")),
                 exigir_orientacao=exigir_orientacao,
-                exigir_g16=(versao == "7"),
+                exigir_g16=(versao in ("7", "8")),
             )
         except Exception as exc:  # noqa: BLE001 - diagnostico vira erro do manifesto
             erros.append({"manifesto": caminho.name, "erro": f"QC reexecutado falhou: {exc}"})

@@ -1,0 +1,46 @@
+# Showcase spec@7 MoCap (BVH + motion_clip@1, licenca CC0-1.0, hashes B22)
+schema: forge3d/spec@7
+projeto: mocap_showcase
+perfil: godot4-aa
+destino_exportacao: ~/.local/state/forge3d/saida/lote_16_mocap
+estilo_global: blocky_voxel
+
+politica:
+  falha: continuar
+  custo_max_min: 30
+  seed_base: 20261210
+
+lote:
+  - id: hero.mocap.godot.01
+    tipo: personagem_humanoide
+    rota: blocky
+    prompt: Stylized arcane scout humanoid for MoCap walk retarget validation
+    altura_metros: 1.80
+    pivot: base
+    limite_triangulos: 8000
+    material: opaque
+    colisao: convex
+    auto_rig: true
+    esqueleto: godot-humanoid@1
+    animacoes:
+      - nome: walk_bvh
+        formato: bvh
+        origem: examples/clip_walk.bvh
+        sha256: "sha256:8ee6db2a7e54bedb2fe9d4417676e56415bde0c9f9a3109ae38fa474a236424c"
+        loop: true
+        in_place: true
+        licenca: CC0-1.0
+      - nome: walk_clip
+        formato: motion_clip
+        origem: examples/clip_walk.motion.json
+        sha256: "sha256:9da6bd7f5c64a93988cf95425d4513c9d7323b48c83fdd4765ef9bfa43b3c48c"
+        loop: true
+        in_place: true
+        faixa_s: [0.0, 1.0]
+        licenca:
+          modelo: CC0-1.0
+          uso_comercial: true
+          notice: Clipe sintetico de exemplo Forge3D em dominio publico (CC0-1.0).
+    quantidade_cena: 1
+    lod: [100]
+    tags: [hero, mocap, spec7]

@@ -75,7 +75,7 @@ def obter_doctor() -> dict[str, Any]:
 
 
 def obter_meta() -> dict[str, Any]:
-    schema_doc = _ler_json_opcional(paths.raiz_dados() / "schemas" / "spec.v6.schema.json") or {}
+    schema_doc = _ler_json_opcional(paths.raiz_dados() / "schemas" / "spec.v7.schema.json") or {}
     top_props = schema_doc.get("properties") or {}
     item_props = ((schema_doc.get("$defs") or {}).get("item") or {}).get("properties") or {}
     sockets_enum = list(
@@ -89,6 +89,7 @@ def obter_meta() -> dict[str, Any]:
     req_p = (top_props.get("requisicao") or {}).get("properties") or {}
     rbx_p = (top_props.get("roblox_render") or {}).get("properties") or {}
     rig_p_s = (item_props.get("rig") or {}).get("properties") or {}
+    anim_p_s = ((item_props.get("animacoes") or {}).get("items") or {}).get("properties") or {}
     schema_enums: dict[str, Any] = {
         "tipos": _enum(item_props, "tipo"), "rotas": _enum(item_props, "rota"),
         "estilos": _enum(top_props, "estilo_global"), "pivots": _enum(item_props, "pivot"),
@@ -96,6 +97,7 @@ def obter_meta() -> dict[str, Any]:
         "providers_conceito": _enum(item_props, "provider_conceito"), "vistas": _enum(item_props, "vistas", [1, 4]),
         "colisoes": _enum(item_props, "colisao"), "qualidades": _enum(item_props, "qualidade", ["standard", "hero", "ultra"]),
         "clipes": clipes_lista, "sockets": sockets_enum, "pecas_kit": _enum(item_props, "parte"),
+        "animacoes_formatos": _enum(anim_p_s, "formato", ["keyframe", "glb_clip", "bvh", "motion_clip"]),
         "rig_modos": _enum(rig_p_s, "modo", ["motor6d", "skinned", "none"]),
         "modos_rig_roblox": _enum(item_props, "modo_rig_roblox", ["motor6d", "bone"]),
         "politica_falha": _enum(pol_p, "falha", ["continuar", "abortar"]),
@@ -142,7 +144,7 @@ def obter_meta() -> dict[str, Any]:
             })
 
     return {
-        "ok": True, "schema_atual": "forge3d/spec@6", "schema": schema_doc, "schema_enums": schema_enums,
+        "ok": True, "schema_atual": "forge3d/spec@7", "schema": schema_doc, "schema_enums": schema_enums,
         "perfis": perfis_out, "clipes": clipes_lista, "sockets": sockets_enum, "partes_r15": partes_r15, "exemplos": exemplos,
     }
 

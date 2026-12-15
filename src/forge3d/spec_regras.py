@@ -7,7 +7,12 @@ from pathlib import Path
 
 from . import profiles
 from .errors import erro_spec
-from .spec_regras_origem import validar_makehuman_item, validar_requisicao_externa
+from .spec_regras_origem import (
+    validar_animacoes_item,
+    validar_makehuman_item,
+    validar_requisicao_externa,
+    validar_texturas_auxiliares_item,
+)
 
 #: I14: nomes de franquia proibidos em id/tags/prompt de ativos de contrato (evita bare 'halo')
 RE_I14 = re.compile(
@@ -362,6 +367,8 @@ def regras_negocio(doc: dict, perfil: dict) -> None:
             )
 
         validar_makehuman_item(item, iid, parte, perfil, erros)
+        validar_animacoes_item(item, iid, doc, erros)
+        validar_texturas_auxiliares_item(item, iid, erros)
 
     validar_requisicao_externa(doc, erros)
 

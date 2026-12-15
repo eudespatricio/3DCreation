@@ -1,4 +1,4 @@
-"""Migracao de lote entre versoes do contrato de entrada (`spec@1`..`@5` -> `spec@6`).
+"""Migracao de lote entre versoes do contrato de entrada (`spec@1`..`@6` -> `spec@7`).
 
 A migracao e **textual** de proposito: lote e documento de gente, com comentarios, e um
 ``yaml.safe_dump`` os apagaria. O que muda entre versoes:
@@ -35,6 +35,7 @@ ORDEM = (
     "forge3d/spec@4",
     "forge3d/spec@5",
     "forge3d/spec@6",
+    "forge3d/spec@7",
 )
 ALVO = ORDEM[-1]
 

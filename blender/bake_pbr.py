@@ -29,7 +29,7 @@ else:
     import bake_pbr_proj as _proj
 
 _SUBMODULOS_BPY = (
-    _cfg, _proj, _proj._sh, _maps, _exec, _exec._passes, _exec._nat, _exec._nat_back, _exec._nat_blend, _exec._emissive, _exec._heal
+    _cfg, _proj, _proj._sh, _maps, _exec, _exec._passes, _exec._nat, _exec._nat_back, _exec._nat_blend, _exec._emissive, _exec._heal, _exec._proj_reg, _exec._sem
 )
 
 
@@ -178,6 +178,9 @@ def executar_bake_high_low(
     vistas_ortograficas: dict[str, str] | None = None,
     tipo_item: str | None = None,
     multiview_back_nativo: bool = False,
+    alinhamento_textura: str = "auto",
+    closeups: dict[str, str] | None = None,
+    rig_obj=None,
 ) -> dict:
     """Executa bake PBR High->Low (BaseColor, Normal, ORM) e atribui material glTF PBR em ``obj``."""
     _sync_bpy()
@@ -207,6 +210,9 @@ def executar_bake_high_low(
         vistas_ortograficas=vistas_ortograficas,
         tipo_item=tipo_item,
         multiview_back_nativo=multiview_back_nativo,
+        alinhamento_textura=alinhamento_textura,
+        closeups=closeups,
+        rig_obj=rig_obj,
         criar_mat_pbr_fn=_criar_material_pbr_gltf,
     )
 

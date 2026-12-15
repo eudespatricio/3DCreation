@@ -467,7 +467,9 @@ def test_profiles_and_sync_rojo_metadata(tmp_path: Path) -> None:
     p_r15 = profiles.carregar("roblox-r15")
     assert p_r15["rig"]["max_ossos"] == 64
     ret_r15, map_r15 = p_r15["rig"]["retarget"], p_r15["rig"]["mapas"]
-    assert "mao_e" not in ret_r15["r15@1"] and "mao_d" not in ret_r15["r15@1"] and len(ret_r15["r15@1"]) == 16
+    assert ret_r15["r15@1"]["raiz"] == "HumanoidRootPart"
+    assert ret_r15["r15@1"]["mao_e"] == "LeftHand" and ret_r15["r15@1"]["mao_d"] == "RightHand"
+    assert len(ret_r15["r15@1"]) == 19
     for esq in ("quadruped@1", "winged_mount@1"):
         assert ret_r15[esq] and map_r15[esq] and set(ret_r15[esq].values()) <= set(map_r15[esq])
     assert {"pata_dianteira_e", "pata_traseira_d", "sela"} <= set(ret_r15["quadruped@1"])

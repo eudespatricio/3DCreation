@@ -156,7 +156,7 @@ def montar_manifesto(
     run_id: str,
     created_at: str | None = None,
 ) -> dict:
-    """Monta o dicionario canonico de manifesto@6 a partir de item, resultado e QC."""
+    """Monta o dicionario canonico de manifesto@8 a partir de item, resultado e QC."""
     arquivos = [
         {
             "caminho": arq["caminho"],
@@ -277,8 +277,31 @@ def montar_manifesto(
     )
     sombreamento = resultado.get("sombreamento") or medidas.get("sombreamento")
 
+    anims_item_por_nome = {
+        str(a.get("nome")): a
+        for a in (item.get("animacoes") or [])
+        if isinstance(a, dict) and a.get("nome")
+    }
+    animacoes_manifesto: list[dict[str, Any]] = []
+    for c in medidas.get("animacoes") or []:
+        nome_c = str(c["nome"])
+        ent_c: dict[str, Any] = {
+            "nome": nome_c,
+            "duracao_s": float(c["duracao_s"]),
+            "ossos": [str(o) for o in c.get("ossos") or []],
+        }
+        spec_a = anims_item_por_nome.get(nome_c) or {}
+        if "loop" in c:
+            ent_c["loop"] = bool(c["loop"])
+        elif "loop" in spec_a:
+            ent_c["loop"] = bool(spec_a["loop"])
+        orig_anim = c.get("origem_animacao") or spec_a.get("formato")
+        if orig_anim in ("procedural", "keyframe", "glb_clip", "bvh", "motion_clip"):
+            ent_c["origem_animacao"] = str(orig_anim)
+        animacoes_manifesto.append(ent_c)
+
     return {
-        "schema": "forge3d/manifest@7",
+        "schema": "forge3d/manifest@8",
         "asset_id": item["id"],
         "projeto": spec_doc["projeto"],
         "perfil": perfil_nome,
@@ -338,15 +361,8 @@ def montar_manifesto(
             if isinstance(sombreamento, dict) and sombreamento
             else {}
         ),
-        # D66: clipes embutidos no glb (nome, duracao, ossos animados)
-        "animacoes": [
-            {
-                "nome": str(c["nome"]),
-                "duracao_s": float(c["duracao_s"]),
-                "ossos": [str(o) for o in c.get("ossos") or []],
-            }
-            for c in medidas.get("animacoes") or []
-        ],
+        # D66: clipes embutidos no glb (nome, duracao, ossos animados + loop/origem_animacao em @8)
+        "animacoes": animacoes_manifesto,
         "rig": rig,
         **({"partes": list(resultado["partes"])} if resultado.get("partes") else {}),
         **({"anexo": anexo} if anexo is not None else {}),

@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from . import animacao, config, paths, spec
+from . import config, paths, spec
 from .errors import erro_spec
 from .rbx_acessorio import _normalizar_sockets_map
-from .rbx_anim import _sequencia_xml
+from .rbx_anim import _resolver_clipes_item_roblox, _sequencia_xml
 from .rbx_r15_model import exportar_r15_model
 from .rbx_pbr import (
     _extrair_mapas_pbr_manifesto_dict,
@@ -366,24 +366,11 @@ def exportar_r15(
         "</Item>",
     ]
 
-    pedidos_anim = (
-        item.get("animacoes_base")
-        or item.get("clipes")
-        or (
-            [
-                str(a["nome"])
-                for a in (item.get("animacoes") or [])
-                if isinstance(a, Mapping) and a.get("nome")
-            ]
-            or None
-        )
-    )
-    clipes = animacao.clipes(
+    clipes = _resolver_clipes_item_roblox(
+        item,
         perfil,
         str(esqueleto_item or "r15@1"),
-        pedidos_anim,
         seed=(item.get("seed") if not eh_blocky else None),
-        postura_preset=item.get("postura_preset"),
     )
     raw_rig = manifesto_eff.get("rig") if isinstance(manifesto_eff, Mapping) else None
     raw_anc = raw_rig.get("ancoras") if isinstance(raw_rig, Mapping) else None

@@ -100,10 +100,17 @@ def _detectar_chin_neck_z_3d(obj, min_v, max_v) -> tuple[float, float, float, fl
     mw = obj.matrix_world
     pts = np.array([(mw @ v.co)[:] for v in obj.data.vertices], dtype=np.float64)
     z_frac = (pts[:, 2] - float(min_v.z)) / dz
+    z_lo_n, z_hi_n = 0.815, 0.858
+    vg_head = getattr(obj, "vertex_groups", None)
+    if vg_head and "Head" in vg_head:
+        h_idx = vg_head["Head"].index
+        h_zs = [float(z_frac[v.index]) for v in obj.data.vertices if any(g.group == h_idx and g.weight >= 0.5 for g in v.groups)]
+        if len(h_zs) >= 8:
+            z_lo_n, z_hi_n = max(0.75, min(h_zs) - 0.025), min(0.90, min(h_zs) + 0.030)
 
-    neck_best = (1e9, 0.835)
+    neck_best = (1e9, 0.5 * (z_lo_n + z_hi_n))
     profile: list[tuple[float, float]] = []
-    for i in range(810, 906, 2):
+    for i in range(max(740, int(z_lo_n * 1000) - 10), 906, 2):
         f = i / 1000.0
         m = (np.abs(z_frac - f) <= 0.004) & (np.abs(pts[:, 0] - cx_mid) <= 0.14 * dz)
         if int(np.count_nonzero(m)) < 4:
@@ -111,7 +118,7 @@ def _detectar_chin_neck_z_3d(obj, min_v, max_v) -> tuple[float, float, float, fl
         w_n = float(pts[m, 0].max() - pts[m, 0].min())
         front_y = float(np.percentile(pts[m, 1], 98))
         profile.append((f, front_y))
-        if 0.815 <= f <= 0.858 and w_n < neck_best[0]:
+        if z_lo_n <= f <= z_hi_n and w_n < neck_best[0]:
             neck_best = (w_n, f)
 
     z_neck = float(neck_best[1])

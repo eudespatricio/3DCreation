@@ -40,7 +40,7 @@ def construir_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="diagnostico do ambiente")
     d.add_argument("--json", action="store_true")
 
-    v = sub.add_parser("validate", help="valida o lote contra spec@1..@6 + regras de negocio")
+    v = sub.add_parser("validate", help="valida o lote contra spec@1..@7 + regras de negocio")
     v.add_argument("lote")
     v.add_argument("--json", action="store_true")
 
@@ -120,7 +120,7 @@ def construir_parser() -> argparse.ArgumentParser:
     q.add_argument("--json", action="store_true")
 
     mi = sub.add_parser(
-        "migrate", help="sobe um lote para o contrato corrente (spec@6), sem inventar valor"
+        "migrate", help="sobe um lote para o contrato corrente (spec@7), sem inventar valor"
     )
     mi.add_argument("lote")
     mi.add_argument("--saida", help="grava o lote migrado neste arquivo")
@@ -164,6 +164,120 @@ def construir_parser() -> argparse.ArgumentParser:
     ea.add_argument("--manifesto", help="caminho .manifest.json com rig.ancoras para calibracao de pose")
     ea.add_argument("--saida")
     ea.add_argument("--json", action="store_true")
+
+    ia = sub.add_parser(
+        "import-anim",
+        help="importa/normaliza clipe MoCap (.bvh/.motion.json) para motion_clip@1, .rbxmx ou .glb (0 GPU)",
+    )
+    ia.add_argument("origem", help="arquivo de entrada (.bvh ou .motion.json/.json)")
+    ia.add_argument(
+        "--perfil",
+        required=True,
+        choices=["godot4", "godot4-aa", "roblox-r15", "roblox-aa-80"],
+        help="perfil alvo de exportacao",
+    )
+    ia.add_argument("--out", required=True, help="caminho de saida (.motion.json, .rbxmx ou .glb)")
+    ia.add_argument("--nome", help="nome do clipe (padrao: nome original ou stem do arquivo)")
+    ia.add_argument(
+        "--formato",
+        choices=["auto", "bvh", "motion_clip"],
+        default="auto",
+        help="formato do arquivo de origem (padrao: auto)",
+    )
+    ia.add_argument("--alvo", help="rig .glb alvo (obrigatorio quando --out termina em .glb)")
+    ia.add_argument("--modo-rig", choices=["motor6d", "bone"], default="motor6d")
+    ia.add_argument("--manifesto", help="caminho .manifest.json com rig.ancoras para calibracao Roblox")
+    ia.add_argument(
+        "--in-place",
+        dest="in_place",
+        action="store_true",
+        default=None,
+        help="remove deslocamento horizontal XY da raiz preservando bob vertical Z",
+    )
+    ia.add_argument(
+        "--no-in-place",
+        dest="in_place",
+        action="store_false",
+        help="preserva deslocamento horizontal XY original da raiz",
+    )
+    ia.add_argument(
+        "--loop",
+        dest="loop",
+        action="store_true",
+        default=None,
+        help="marca o clipe como ciclico",
+    )
+    ia.add_argument(
+        "--no-loop",
+        dest="loop",
+        action="store_false",
+        help="marca o clipe como nao-ciclico",
+    )
+    ia.add_argument("--faixa", help="recorte temporal INI,FIM em segundos (ex.: 0.2,1.8)")
+    ia.add_argument("--suavizar", action="store_true", help="aplica filtro One-Euro SLERP")
+    ia.add_argument("--licenca", default=None, help="licenca comercial do clipe (ex.: CC0-1.0)")
+    ia.add_argument("--json", action="store_true")
+
+    ca = sub.add_parser(
+        "capture-anim",
+        help="extrai clipe MoCap (motion_clip@1) offline a partir de video via MediaPipe",
+    )
+    ca.add_argument("video", help="video de entrada (.mp4, .mov, .mkv, .webm)")
+    ca.add_argument(
+        "--extrator",
+        default="mediapipe",
+        help="extrator de MoCap comercial (padrao: mediapipe)",
+    )
+    ca.add_argument("--out", required=True, help="arquivo de saida motion_clip@1 (.motion.json)")
+    ca.add_argument("--nome", help="nome do clipe (padrao: stem do video)")
+    ca.add_argument("--fps", type=float, default=None, help="FPS alvo do clipe (padrao: FPS do video)")
+    ca.add_argument("--faixa", help="recorte temporal INI,FIM em segundos (ex.: 0.2,1.8)")
+    ca.add_argument(
+        "--in-place",
+        dest="in_place",
+        action="store_true",
+        default=True,
+        help="remove deslocamento horizontal XY da raiz preservando bob vertical Z (padrao: ativo)",
+    )
+    ca.add_argument(
+        "--no-in-place",
+        dest="in_place",
+        action="store_false",
+        help="preserva deslocamento horizontal XY da raiz",
+    )
+    ca.add_argument(
+        "--loop",
+        dest="loop",
+        action="store_true",
+        default=False,
+        help="marca o clipe como ciclico",
+    )
+    ca.add_argument(
+        "--no-loop",
+        dest="loop",
+        action="store_false",
+        help="marca o clipe como nao-ciclico (padrao)",
+    )
+    ca.add_argument(
+        "--device",
+        choices=["auto", "cpu", "gpu"],
+        default="auto",
+        help="dispositivo de inferencia (padrao: auto; fallback limpo para cpu)",
+    )
+    ca.add_argument(
+        "--suavizar",
+        dest="suavizar",
+        action="store_true",
+        default=True,
+        help="aplica filtro temporal One-Euro SLERP (padrao: ativo)",
+    )
+    ca.add_argument(
+        "--no-suavizar",
+        dest="suavizar",
+        action="store_false",
+        help="desativa filtro temporal One-Euro SLERP",
+    )
+    ca.add_argument("--json", action="store_true")
 
     e = sub.add_parser("export-r15", help="gera .rbxlx R15 nativo (Parts+Motor6D ou Bone skinned) do blocky")
     e.add_argument("lote")

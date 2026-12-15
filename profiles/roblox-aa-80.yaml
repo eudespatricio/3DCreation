@@ -54,6 +54,7 @@ rig:
     variacao_seed: true
   retarget:
     "r15@1":
+      raiz: HumanoidRootPart
       quadril: LowerTorso
       tronco: UpperTorso
       coluna: UpperTorso
@@ -212,7 +213,10 @@ material:
   pot: true
   filtro: linear
 
+retopologia_padrao: padrao       # padrao (decimate+UV boost) vence G16 vs quadriflow em R15 A-pose
+
 i23d:
+  # recomendado: retopologia: padrao (G16 winner vs quadriflow)
   vistas_padrao: 1
   vistas_ortograficas_padrao: {}
 

@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from html import escape
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from . import animacao, animacao_pose, config, paths, spec
+from . import animacao, animacao_pose, config, motion_clip, paths, profiles, spec
 from .errors import erro_spec
 from .rbx_r15_rig import _carregar_manifesto_r15
 from .rbx_xml import (
     JOINT_R15_REV,
+    PARENT_R15,
     R15_FILHOS,
     _quat_de_eixo_graus,
     _quat_mul,
@@ -37,6 +39,95 @@ _PARTES_Z_INVERTIDO_MOTOR6D = frozenset({
     "LeftUpperLeg", "RightUpperLeg",
     "LeftLowerLeg", "RightLowerLeg",
 })
+_R15_SEMANTICO_DISTAL: dict[str, str] = {
+    "LowerTorso": "quadril", "UpperTorso": "tronco", "Head": "cabeca",
+    "LeftUpperArm": "braco_e", "LeftLowerArm": "antebraco_e", "LeftHand": "mao_e",
+    "RightUpperArm": "braco_d", "RightLowerArm": "antebraco_d", "RightHand": "mao_d",
+    "LeftUpperLeg": "perna_e", "LeftLowerLeg": "canela_e", "LeftFoot": "pe_e",
+    "RightUpperLeg": "perna_d", "RightLowerLeg": "canela_d", "RightFoot": "pe_d",
+}
+_R15_FILHO_CADEIA: dict[str, str] = {
+    "LeftUpperArm": "LeftLowerArm", "LeftLowerArm": "LeftHand",
+    "RightUpperArm": "RightLowerArm", "RightLowerArm": "RightHand",
+    "LeftUpperLeg": "LeftLowerLeg", "LeftLowerLeg": "LeftFoot",
+    "RightUpperLeg": "RightLowerLeg", "RightLowerLeg": "RightFoot",
+}
+_R15_BRACOS = frozenset({"LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand"})
+_R15_PERNAS = frozenset({"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"})
+
+
+def _v_norm3(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    n = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    return (v[0] / n, v[1] / n, v[2] / n) if n > 1e-12 else (0.0, 0.0, 0.0)
+
+
+def _v_cross3(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _quats_rest_r15_bone(
+    ancoras: Mapping[str, Sequence[float]] | None,
+) -> dict[str, tuple[float, float, float, float]]:
+    """Constroi quaternions de rest-pose local Blender (`autorig_ossos.py`) para `modo_rig='bone'`."""
+    u_canon = motion_clip.vetores_rest_canonicos("natural_14")
+    pts_bl: dict[str, tuple[float, float, float]] = {}
+    if isinstance(ancoras, Mapping):
+        for k, raw in ancoras.items():
+            if isinstance(raw, (list, tuple)) and len(raw) == 3:
+                # Roblox Y-up (rx, ry, rz) -> Blender canonico (+X dir, +Y frente, +Z cima): (rx, -rz, ry)
+                pts_bl[str(k)] = (float(raw[0]), -float(raw[2]), float(raw[1]))
+
+    y_por_parte: dict[str, tuple[float, float, float]] = {
+        parte: u_canon[sem] for parte, sem in _R15_SEMANTICO_DISTAL.items()
+    }
+    for parte, filho in _R15_FILHO_CADEIA.items():
+        if parte in pts_bl and filho in pts_bl:
+            p0, p1 = pts_bl[parte], pts_bl[filho]
+            dv = _v_norm3((p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]))
+            if dv != (0.0, 0.0, 0.0):
+                y_por_parte[parte] = dv
+    for low_arm, hand in (("LeftLowerArm", "LeftHand"), ("RightLowerArm", "RightHand")):
+        if low_arm in pts_bl and hand in pts_bl:
+            y_por_parte[hand] = y_por_parte[low_arm]
+
+    quats: dict[str, tuple[float, float, float, float]] = {}
+    for parte, y_ax in y_por_parte.items():
+        if parte in _R15_BRACOS:
+            cr = _v_cross3((1.0, 0.0, 0.0), y_ax)
+            alvo = _v_norm3(cr) if (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]) > 1e-8 else (0.0, 1.0, 0.0)
+        elif parte in _R15_PERNAS:
+            alvo = (0.0, 0.0, 1.0) if abs(y_ax[1]) > 0.85 else (0.0, 1.0, 0.0)
+        else:
+            alvo = (0.0, -1.0, 0.0)
+        dot = alvo[0] * y_ax[0] + alvo[1] * y_ax[1] + alvo[2] * y_ax[2]
+        zp = _v_norm3((alvo[0] - dot * y_ax[0], alvo[1] - dot * y_ax[1], alvo[2] - dot * y_ax[2]))
+        if zp == (0.0, 0.0, 0.0):
+            fb = (1.0, 0.0, 0.0) if abs(y_ax[0]) < 0.9 else (0.0, -1.0, 0.0)
+            d2 = fb[0] * y_ax[0] + fb[1] * y_ax[1] + fb[2] * y_ax[2]
+            zp = _v_norm3((fb[0] - d2 * y_ax[0], fb[1] - d2 * y_ax[1], fb[2] - d2 * y_ax[2]))
+        xp = _v_norm3(_v_cross3(y_ax, zp))
+        mat = (
+            (xp[0], y_ax[0], zp[0]),
+            (xp[1], y_ax[1], zp[1]),
+            (xp[2], y_ax[2], zp[2]),
+        )
+        quats[parte] = motion_clip.mat3_to_quat(mat)
+    return quats
+
+
+def _conjugar_delta_r15(
+    delta_arm: Sequence[float],
+    parte: str,
+    modo_rig: str,
+    q_rest_map: Mapping[str, tuple[float, float, float, float]],
+) -> tuple[float, float, float, float]:
+    w, x, y, z = motion_clip.quat_norm(delta_arm)
+    if modo_rig == "motor6d":
+        return (w, x, z, -y)
+    qr = q_rest_map.get(parte, (1.0, 0.0, 0.0, 0.0))
+    return motion_clip.quat_norm(
+        motion_clip.quat_mul(motion_clip.quat_conj(qr), motion_clip.quat_mul((w, x, y, z), qr))
+    )
 
 
 def _sequencia_xml(
@@ -55,12 +146,13 @@ def _sequencia_xml(
     """
     mps_eff = float(mps) if mps and mps > 0 else 0.28
     nome_clipe = str(clipe.get("nome") or "")
-    loop = bool(clipe.get("loop", nome_clipe not in _NAO_LOOP_CLIPES))
+    eh_mocap = bool(clipe.get("eh_mocap")) or isinstance(clipe.get("motion_clip"), Mapping)
+    loop = bool(clipe["loop"]) if "loop" in clipe else (False if eh_mocap else (nome_clipe not in _NAO_LOOP_CLIPES))
     prioridade = int(clipe.get("priority", _PRIORIDADE_CLIPE.get(nome_clipe, 2)))
     usar_ancoras = ancoras is not None
-    drop_base = animacao_pose.calcular_aducao_braco_ancoras(ancoras) if usar_ancoras else 0.0
-    base_leg = animacao_pose.aducao_base_marcha(nome_clipe)
-    eh_marcha = base_leg > 0.0
+    drop_base = 0.0 if eh_mocap else (animacao_pose.calcular_aducao_braco_ancoras(ancoras) if usar_ancoras else 0.0)
+    base_leg = 0.0 if eh_mocap else animacao_pose.aducao_base_marcha(nome_clipe)
+    eh_marcha = (not eh_mocap) and (base_leg > 0.0)
     extra_leg = (
         animacao_pose.calcular_aducao_perna_ancoras(ancoras, aducao_base_graus=base_leg)
         if (usar_ancoras and eh_marcha)
@@ -127,6 +219,43 @@ def _sequencia_xml(
         linhas_out.append("</Item>")
         return ref_idx
 
+    mc_doc = clipe.get("motion_clip") if isinstance(clipe.get("motion_clip"), Mapping) else None
+    if eh_mocap and mc_doc is not None:
+        q_rest_bone = _quats_rest_r15_bone(ancoras) if modo_rig == "bone" else {}
+        q_anterior: dict[str, tuple[float, float, float, float]] = {}
+        for f_mc in mc_doc.get("frames") or []:
+            linhas += [
+                f'<Item class="Keyframe" referent="RBX{referent}">',
+                "<Properties>",
+                '<string name="Name">Keyframe</string>',
+                f'<float name="Time">{float(f_mc.get("t_s", 0.0)):.4f}</float>',
+                "</Properties>",
+            ]
+            referent += 1
+            d_src = motion_clip.compor_deltas_armadura(f_mc.get("rotacoes_quat_wxyz") or {})
+            dadas_q_mc: dict[str, tuple[float, float, float, float]] = {}
+            dadas_pos_mc: dict[str, list[float]] = {}
+            for parte, sem_dist in _R15_SEMANTICO_DISTAL.items():
+                pai_p = PARENT_R15.get(parte)
+                d_pai = d_src[_R15_SEMANTICO_DISTAL[pai_p]] if (pai_p and pai_p in _R15_SEMANTICO_DISTAL) else (1.0, 0.0, 0.0, 0.0)
+                d_cur = d_src.get(sem_dist, (1.0, 0.0, 0.0, 0.0))
+                delta_arm = motion_clip.quat_norm(motion_clip.quat_mul(motion_clip.quat_conj(d_pai), d_cur))
+                q_out = _conjugar_delta_r15(delta_arm, parte, modo_rig, q_rest_bone)
+                if parte in q_anterior and sum(q_anterior[parte][i] * q_out[i] for i in range(4)) < 0.0:
+                    q_out = (-q_out[0], -q_out[1], -q_out[2], -q_out[3])
+                q_anterior[parte] = q_out
+                dadas_q_mc[parte] = q_out
+            desl_r = f_mc.get("deslocamento_raiz_m")
+            if isinstance(desl_r, (list, tuple)) and len(desl_r) == 3:
+                dx_r = float(desl_r[0]) * fator_altura / mps_eff
+                dy_r = float(desl_r[2]) * fator_altura / mps_eff
+                dz_r = -float(desl_r[1]) * fator_altura / mps_eff
+                dadas_pos_mc["LowerTorso"] = [dx_r, dy_r, dz_r]
+            referent = _emit_pose("HumanoidRootPart", dadas_q_mc, dadas_pos_mc, linhas, referent)
+            linhas.append("</Item>")
+        linhas.append("</Item>")
+        return linhas, referent
+
     chaves = clipe.get("chaves") or []
     for idx_ch, chave in enumerate(chaves):
         linhas += [
@@ -143,7 +272,7 @@ def _sequencia_xml(
         for p in chave.get("poses") or []:
             raw_osso = str(p.get("osso", "")).strip()
             parte = JOINT_R15_REV.get(raw_osso, raw_osso)
-            raw_quat = p.get("rotacao_quat_wxyz")
+            raw_quat = p.get("rotacao_quat_wxyz") or p.get("quat_wxyz")
             if isinstance(raw_quat, (list, tuple)) and len(raw_quat) == 4:
                 q_p = _quat_normalizar([float(v) for v in raw_quat])
             else:
@@ -166,7 +295,7 @@ def _sequencia_xml(
                 acc[1] += dz / mps_eff
                 acc[2] += -dy / mps_eff
 
-        if usar_ancoras:
+        if usar_ancoras and not eh_mocap:
             if nome_clipe == "death" and "LowerTorso" in dadas_pos:
                 dadas_pos["LowerTorso"][1] = max(dadas_pos["LowerTorso"][1], min_y_quadril_studs)
             if drop_base > 0.0:
@@ -245,6 +374,101 @@ def _resolver_ancoras_anim(
     return None
 
 
+def _resolver_clipes_item_roblox(
+    item: Mapping[str, Any],
+    perfil: Mapping[str, Any],
+    esqueleto: str,
+    pedidos: Sequence[str] | None = None,
+    *,
+    seed: int | None = None,
+) -> list[dict]:
+    """Resolve clipes procedurais e entradas MoCap (`bvh`/`motion_clip` em `item['animacoes']`) em CPU (0 GPU)."""
+    entries = [a for a in (item.get("animacoes") or []) if isinstance(a, Mapping) and a.get("nome")]
+    mocap_map = {
+        str(a["nome"]).strip(): a
+        for a in entries
+        if str(a.get("formato") or "").strip().lower() in ("bvh", "motion_clip")
+    }
+    decl_map = {str(a["nome"]).strip(): a for a in entries if str(a["nome"]).strip() not in mocap_map}
+    if pedidos is None:
+        nomes = list(
+            dict.fromkeys(
+                [
+                    *(str(c) for c in (item.get("animacoes_base") or []) if c),
+                    *(str(c) for c in (item.get("clipes") or []) if c),
+                    *(str(a["nome"]).strip() for a in entries),
+                ]
+            )
+        )
+    else:
+        nomes = list(dict.fromkeys(str(p).strip() for p in pedidos if str(p).strip()))
+    if not nomes:
+        return []
+
+    perfil_d = dict(perfil)
+    saida: list[dict] = []
+    for nome in nomes:
+        if nome in mocap_map:
+            saida.append(motion_clip.carregar_clipe_animacao_item(mocap_map[nome], perfil_d, esqueleto))
+            continue
+        gerados = animacao.clipes(
+            perfil_d, esqueleto, [nome], seed=seed, postura_preset=item.get("postura_preset")
+        )
+        for g in gerados:
+            g_out = dict(g)
+            if nome in decl_map:
+                decl = decl_map[nome]
+                if "loop" in decl and decl["loop"] is not None:
+                    g_out["loop"] = bool(decl["loop"])
+                g_out["origem_animacao"] = str(decl.get("formato") or "keyframe")
+            else:
+                g_out.setdefault("origem_animacao", "procedural")
+            saida.append(g_out)
+    return saida
+
+
+def exportar_motion_clip_rbxmx(
+    clip: dict,
+    saida: str | Path,
+    *,
+    modo_rig: str = "motor6d",
+    ancoras: Mapping[str, Sequence[float]] | None = None,
+    mps: float = 0.28,
+) -> dict:
+    """Exporta `motion_clip@1` diretamente para `.rbxmx` (`KeyframeSequence` R15, 0 GPU)."""
+    if modo_rig not in ("motor6d", "bone"):
+        raise erro_spec(f"exportar_motion_clip_rbxmx: modo_rig invalido '{modo_rig}' (use motor6d ou bone)")
+    motion_clip.validar_motion_clip(clip)
+    prov = clip["proveniencia"]
+    motion_clip.validar_licenca_animacao(prov.get("licenca"), extrator=prov.get("extrator"))
+
+    raw_p = Path(str(saida)).expanduser()
+    config.validar_caminho(raw_p, campo="saida")
+    destino = config.normalizar(raw_p)
+    config.validar_caminho(destino, campo="saida")
+
+    clipe_pipe = motion_clip.converter_para_clipe_pipeline(clip, profiles.carregar("roblox-r15"), "r15@1")
+    seq, _ = _sequencia_xml(clipe_pipe, 0, mps=mps, ancoras=ancoras, modo_rig=modo_rig)
+    xml = "\n".join(['<?xml version="1.0" encoding="utf-8"?>', '<roblox version="4">', *seq, "</roblox>"]) + "\n"
+    ElementTree.fromstring(xml)
+
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(destino.name + ".tmp")
+    tmp.write_text(xml, encoding="utf-8")
+    tmp.replace(destino)
+    return {
+        "ok": True,
+        "saida": str(destino),
+        "bytes": destino.stat().st_size,
+        "clipe": clipe_pipe["nome"],
+        "duracao_s": clipe_pipe["duracao_s"],
+        "keyframes": len(clip["frames"]),
+        "loop": bool(clipe_pipe["loop"]),
+        "modo_rig": modo_rig,
+        "ancoras_aplicadas": bool(ancoras),
+    }
+
+
 def _gerar_rbxmx_animacoes(
     lote: str | Path,
     item_id: str,
@@ -265,13 +489,13 @@ def _gerar_rbxmx_animacoes(
     if item is None:
         raise erro_spec(f"export-anim: item '{item_id}' nao existe no lote")
     seed_eff = seed if seed is not None else (item.get("seed") if item.get("rota") != "blocky" else None)
-    clipes = animacao.clipes(
-        perfil, item.get("esqueleto") or "r15@1", pedidos,
-        seed=seed_eff, postura_preset=item.get("postura_preset"),
-    )
-    if not clipes:
+    esq = str(item.get("esqueleto") or (item.get("rig") or {}).get("esqueleto") or "r15@1")
+    clipes = _resolver_clipes_item_roblox(item, perfil, esq, pedidos, seed=seed_eff)
+    gerados_nomes = {str(c["nome"]) for c in clipes}
+    faltantes = [p for p in pedidos if p not in gerados_nomes]
+    if not clipes or faltantes:
         raise erro_spec(
-            f"export-anim: '{', '.join(pedidos)}' nao tem gerador ou o item nao pede animacao "
+            f"export-anim: '{', '.join(faltantes or pedidos)}' nao tem gerador ou o item nao pede animacao "
             f"(animacoes_base={item.get('animacoes_base')})"
         )
     ancoras_eff = _resolver_ancoras_anim(ancoras, manifesto, doc, item, item_id)
@@ -364,7 +588,21 @@ def exportar_animacoes(
     item = next((i for i in doc["lote"] if i.get("id") == item_id), None)
     if item is None:
         raise erro_spec(f"export-anim: item '{item_id}' nao existe no lote")
-    pedidos = [str(c) for c in (clipes or item.get("animacoes_base") or ["idle", "walk", "run", "jump"])]
+    nomes_item_anim = [
+        str(a["nome"]).strip()
+        for a in (item.get("animacoes") or [])
+        if isinstance(a, Mapping) and a.get("nome")
+    ]
+    padrao_item = list(
+        dict.fromkeys(
+            [
+                *(str(c) for c in (item.get("animacoes_base") or []) if c),
+                *(str(c) for c in (item.get("clipes") or []) if c),
+                *nomes_item_anim,
+            ]
+        )
+    )
+    pedidos = [str(c) for c in (clipes or padrao_item or ["idle", "walk", "run", "jump"])]
     destino, gerados, anc_ok = _gerar_rbxmx_animacoes(
         lote, item_id, pedidos, saida, "anims",
         ancoras=ancoras, manifesto=manifesto, modo_rig=modo_rig, seed=seed,

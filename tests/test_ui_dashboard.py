@@ -278,7 +278,7 @@ def test_validate_and_plan_endpoints(test_server):
 
     spec_v1 = "schema: forge3d/spec@1\nprojeto: demo\nperfil: godot4\ndestino_exportacao: ~/.local/state/forge3d/saida/t\nlote:\n  - id: prop.l.01\n    tipo: prop_estatico\n    rota: blocky\n    altura_metros: 0.4\n    pivot: base\n"
     st_mig, resp_mig, _ = http_req(f"{base}/api/migrate", method="POST", body={"yaml": spec_v1})
-    assert st_mig == 200 and resp_mig["ok"] is True and resp_mig["para"] == "forge3d/spec@6" and len(resp_mig["mudancas"]) > 0
+    assert st_mig == 200 and resp_mig["ok"] is True and resp_mig["para"] == "forge3d/spec@7" and len(resp_mig["mudancas"]) > 0
 
     spec_plan = SPEC_VALIDO.replace("destino_exportacao: ~/.local/state/forge3d/saida/teste", f"destino_exportacao: {paths.dir_saida()}/teste")
     st_plan, resp_plan, _ = http_req(f"{base}/api/plan", method="POST", body={"yaml": spec_plan, "scene_budget": True})

@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge3d.local/schemas/motion_clip.v1.schema.json",
+  "title": "forge3d/motion_clip@1",
+  "description": "Formato intermediario canonico de clipe de movimento (MoCap / BVH / video-to-3D) no referencial +Z cima, +Y frente, +X direita (mao direita).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "nome",
+    "espaco_coordenadas",
+    "pose_rest_referencia",
+    "fps",
+    "duracao_s",
+    "loop",
+    "in_place",
+    "ossos_semanticos",
+    "frames",
+    "confianca",
+    "proveniencia"
+  ],
+  "properties": {
+    "schema": {
+      "const": "forge3d/motion_clip@1"
+    },
+    "nome": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "espaco_coordenadas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "up",
+        "frente",
+        "direita",
+        "mao"
+      ],
+      "properties": {
+        "up": {
+          "const": "+Z"
+        },
+        "frente": {
+          "const": "+Y"
+        },
+        "direita": {
+          "const": "+X"
+        },
+        "mao": {
+          "const": "right"
+        }
+      }
+    },
+    "pose_rest_referencia": {
+      "enum": [
+        "apose_45",
+        "tpose",
+        "natural_14",
+        "custom"
+      ]
+    },
+    "fps": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "duracao_s": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "loop": {
+      "type": "boolean"
+    },
+    "in_place": {
+      "type": "boolean"
+    },
+    "ossos_semanticos": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "frames": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t_s",
+          "rotacoes_quat_wxyz",
+          "deslocamento_raiz_m"
+        ],
+        "properties": {
+          "t_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rotacoes_quat_wxyz": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "deslocamento_raiz_m": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "confianca": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "contato_pe": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "e",
+              "d"
+            ],
+            "properties": {
+              "e": {
+                "type": "boolean"
+              },
+              "d": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "confianca": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "media",
+        "minima"
+      ],
+      "properties": {
+        "media": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minima": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "por_osso": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "proveniencia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origem_sha256",
+        "extrator",
+        "licenca"
+      ],
+      "properties": {
+        "origem_sha256": {
+          "type": "string",
+          "pattern": "^(sha256:)?[0-9a-fA-F]{64}$"
+        },
+        "extrator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "licenca": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "modelo",
+            "uso_comercial",
+            "notice"
+          ],
+          "properties": {
+            "modelo": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uso_comercial": {
+              "type": "boolean"
+            },
+            "notice": {
+              "type": "string"
+            }
+          }
+        },
+        "origem_arquivo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "faixa_s": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "vetores_rest_referencia": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "escala_altura_origem_m": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

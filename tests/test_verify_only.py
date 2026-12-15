@@ -96,7 +96,7 @@ def test_doctor_valida_schemas_v1_a_v6():
     resultado = doctor.checar()
     checks = {c["nome"]: c for c in resultado["checks"]}
     assert checks["schemas"]["ok"] is True
-    assert checks["schemas"]["detalhe"] == "spec@1..@6 e manifest@1..@7 validos"
+    assert checks["schemas"]["detalhe"] == "spec@1..@7, manifest@1..@8 e motion_clip@1 validos"
 
 
 def test_sem_blender_o_doctor_responde_em_vez_de_derrubar(monkeypatch):
@@ -485,7 +485,7 @@ def test_verify_parte_accessor_invalido_reprova_sem_crash(tmp_path: Path) -> Non
     ):
         dest = tmp_path / nome_caso
         part_glb, man = _montar_dest_partes_v6(dest)
-        assert man["schema"] == "forge3d/manifest@7"
+        assert man["schema"] == "forge3d/manifest@8"
         part_glb.write_bytes(_editar_gltf_glb(_box_glb(), mut))
         man["files"][1].update({"sha256": sha256_arquivo(part_glb), "bytes": part_glb.stat().st_size})
         (dest / "char.01.manifest.json").write_text(json.dumps(man), encoding="utf-8")

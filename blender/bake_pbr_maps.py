@@ -132,12 +132,28 @@ def _obter_emissive_mod():
 
 
 def _obter_grupo_gltf_occlusion():
-    """Obtem ou cria o node group ``glTF Material Output`` com socket ``Occlusion``."""
-    ng = bpy.data.node_groups.get("glTF Material Output") or bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
-    existe = any(getattr(it, "in_out", None) == "INPUT" and it.name == "Occlusion" for it in ng.interface.items_tree)
-    if not existe:
-        sock = ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
-        sock.default_value = 1.0
+    """Obtem ou cria ``glTF Material Output`` com os 5 sockets do Blender 5.2.5."""
+    ng = bpy.data.node_groups.get("glTF Material Output")
+    if ng is None:
+        try:
+            from io_scene_gltf2.blender.com.material_helpers import create_settings_group
+            ng = create_settings_group("glTF Material Output")
+        except ImportError:
+            ng = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+    if not ng.nodes:
+        ng.nodes.new("NodeGroupOutput")
+        ng.nodes.new("NodeGroupInput").location = (-200, 0)
+    existentes = {it.name: it for it in ng.interface.items_tree if getattr(it, "in_out", None) == "INPUT"}
+    for name, default_val in (
+        ("Occlusion", 1.0), ("Thickness", 0.0), ("Dispersion", 0.0),
+        ("Iridescence Factor", 0.0), ("Iridescence Thickness Minimum", 100.0),
+    ):
+        sock = existentes.get(name)
+        if sock is None:
+            sock = ng.interface.new_socket(name=name, in_out="INPUT", socket_type="NodeSocketFloat")
+            sock.default_value = default_val
+        elif name == "Occlusion":
+            sock.default_value = 1.0
     return ng
 
 

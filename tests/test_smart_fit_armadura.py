@@ -945,3 +945,40 @@ def test_blender_limpar_topologia_smart_fit_genus3_inverted_hollow_cuirass(tmp_p
     assert topo_pos["invertidas"] == 0, topo_pos
     assert topo_pos["volume_total"] > 0.0, topo_pos
     assert topo_pos["genus"] >= 2, topo_pos
+
+
+@pytest.mark.blender
+def test_smart_fit_peitoral_normalizes_post_fit_uv_density(tmp_path: Path) -> None:
+    corpo_glb, pre_glb, post_glb = tmp_path / "corpo.glb", tmp_path / "pre.glb", tmp_path / "post.glb"
+    cfg_path = tmp_path / "cfg_uv.json"
+    cfg_path.write_text(json.dumps({"corpo_glb": str(corpo_glb), "pre_glb": str(pre_glb), "post_glb": str(post_glb)}), encoding="utf-8")
+    prefix = _BLENDER_CUIRASS_CAPE_SCRIPT.split("corpo_meta =", 1)[0]
+    tail = """
+_build_corpo_with_back_hair_glb(CFG["corpo_glb"])
+bpy.ops.wm.read_factory_settings(use_empty=True)
+peca = _make_cuirass_textured("Peitoral_UVOutlier", [1.0, 1.0, 1.0], [0.0, 0.0, 0.0])
+bm = bmesh.new(); bm.from_mesh(peca.data); bmesh.ops.triangulate(bm, faces=list(bm.faces))
+uv_lay = bm.loops.layers.uv.active
+for i, f in enumerate(bm.faces):
+    for j, lp in enumerate(f.loops):
+        if i < 2:
+            lp[uv_lay].uv = ((0.90, 0.90), (0.9002, 0.90), (0.90, 0.9002))[j % 3]
+        else:
+            uv = lp[uv_lay].uv
+            lp[uv_lay].uv = (0.06 + 0.58 * float(uv.x), 0.06 + 0.58 * float(uv.y))
+bm.to_mesh(peca.data); bm.free(); peca.data.update()
+postprocess.exportar(CFG["pre_glb"], [peca], com_rig=False, com_animacao=False, export_tangents=False, export_image_format="AUTO")
+corpo_obj, rig_obj, _ = smart_fit_contato._importar_corpo_glb(CFG["corpo_glb"])
+bpy.context.view_layer.update()
+res = smart_fit_armadura.posicionar_peitoral_anatomico(peca, corpo_obj, rig_obj=rig_obj, folga_m=0.005)
+postprocess.exportar(CFG["post_glb"], [peca], com_rig=False, com_animacao=False, export_tangents=False, export_image_format="AUTO")
+Path(sys.argv[-1]).write_text(json.dumps({"res": res}), encoding="utf-8")
+"""
+    script = (prefix + tail).replace("__BLENDER_DIR__", repr(str(BLENDER_DIR))).replace("__CFG_PATH__", repr(str(cfg_path)))
+    data = _rodar_blender_script(tmp_path, script, tag="peitoral_uv_norm")
+    assert data["res"]["aplicado"] is True
+    pre_uv = qc_uv._uv_status(*qc.ler_glb_bin(pre_glb))
+    assert pre_uv["densidade_extrema"] >= 1, pre_uv
+    post_uv = qc_uv._uv_status(*qc.ler_glb_bin(post_glb))
+    assert post_uv["total_uv"] > 0 and post_uv["densidade_extrema"] == 0, post_uv
+    assert post_uv["uv_sobreposta"] == 0 and post_uv["uv_colapsada"] == 0 and post_uv["fora_intervalo"] == 0, post_uv

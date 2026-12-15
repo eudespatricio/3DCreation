@@ -115,7 +115,7 @@ class Forge3DStudioApp {
   _updateHeaderStatus(health, doctorRes, jobsRes) {
     const vBadge = document.getElementById('badge-versao');
     if (vBadge && health?.ok) {
-      vBadge.textContent = `v${health.versao || '0.9.5'} · pipe ${health.pipeline_version || '0.9.5'} · spec@6`;
+      vBadge.textContent = `v${health.versao || '0.9.17'} · pipe ${health.pipeline_version || '0.9.17'} · spec@7`;
     }
 
     const doc = doctorRes?.doctor || doctorRes || {};

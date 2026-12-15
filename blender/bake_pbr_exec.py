@@ -21,6 +21,8 @@ if __package__:
     from . import bake_pbr_nativo_blend as _nat_blend
     from . import bake_pbr_passes as _passes
     from . import bake_pbr_proj as _proj
+    from . import bake_pbr_proj_regioes as _proj_reg
+    from . import bake_pbr_semantico as _sem
     from . import bake_pbr_sss as _sss_mod
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,11 +38,14 @@ else:
     import bake_pbr_nativo_blend as _nat_blend
     import bake_pbr_passes as _passes
     import bake_pbr_proj as _proj
+    import bake_pbr_proj_regioes as _proj_reg
+    import bake_pbr_semantico as _sem
     import bake_pbr_sss as _sss_mod
 
 _TIPOS_PROJ_FRONTAL_NATIVO = frozenset({
     "personagem_humanoide", "criatura", "criatura_quadrupede", "criatura_alada", "montaria"
 })
+_TIPOS_CORPO_SOLIDO_BAKE = _TIPOS_PROJ_FRONTAL_NATIVO
 
 
 def _resolver_dimensoes_bake(px: int, px_sub: int | None, qualidade: str | None) -> tuple[int, int]:
@@ -138,6 +143,7 @@ def _preparar_malha_low(obj, limite_triangulos: int, reparo_fn, decimar_fn, suav
 def _executar_retorno_multimaterial(
     obj, px: int, px_sub: int, limite_triangulos: int,
     reparo_fn, decimar_fn, suavizar_fn, uv_fn, preset_proc: str,
+    alinh_tex: str = "auto",
 ) -> dict:
     tris_high = _cfg._contar_triangulos(obj)
     info_reparo, info_smooth, info_uv, tris_low = _preparar_malha_low(
@@ -150,9 +156,11 @@ def _executar_retorno_multimaterial(
     bpy.context.view_layer.objects.active = obj
     return {
         "textura_px": px, "normal_px": px_sub, "orm_px": px_sub,
+        "alinhamento_textura": alinh_tex,
         "bake": {
             "textura_px": px, "normal_px": px_sub, "orm_px": px_sub,
             "cor_atributo": "multimaterial", "material_procedural": preset_proc or None,
+            "alinhamento_textura": alinh_tex,
             "dispositivo_cycles": "PRESERVADO_MULTIMATERIAL", "samples": 0,
             "bbox_diag": round(diag, 6), "cage_extrusion": 0.0,
             "triangulos_high": tris_high, "triangulos_low": tris_low,
@@ -191,9 +199,13 @@ def executar_bake_high_low(
     pbr_zonas: list[dict] | None = None, px_sub: int | None = None,
     qualidade: str | None = None, vistas_ortograficas: dict[str, str] | None = None,
     vistas_pbr_hints: dict | None = None, criar_mat_pbr_fn=None, tipo_item: str | None = None,
-    multiview_back_nativo: bool = False,
+    multiview_back_nativo: bool = False, alinhamento_textura: str = "auto",
+    closeups: dict[str, str] | None = None, rig_obj=None,
 ) -> dict:
     """Executa bake PBR High->Low (BaseColor, Normal, ORM) e atribui material glTF PBR em ``obj``."""
+    alinh_tex = str(alinhamento_textura or "auto").strip().lower() or "auto"
+    if alinh_tex not in ("auto", "imagem", "geometria"):
+        raise ValueError(f"alinhamento_textura invalido: {alinhamento_textura!r}")
     emissive_cam = _emissive._resolver_emissive_hint_alias(emissive_hint, emissive_hint_png)
     if criar_mat_pbr_fn is None:
         raise ValueError("criar_mat_pbr_fn obrigatorio")
@@ -220,7 +232,8 @@ def executar_bake_high_low(
 
     if len(obj.data.materials) > 1 and not (tem_cor_vertice or tem_zonas or tem_vistas_4v or str(perfil_nome or "").startswith("roblox")):
         return _executar_retorno_multimaterial(
-            obj, px, px_sub, limite_triangulos, reparo_fn, decimar_fn, suavizar_fn, uv_fn, preset_proc
+            obj, px, px_sub, limite_triangulos, reparo_fn, decimar_fn, suavizar_fn, uv_fn, preset_proc,
+            alinh_tex=alinh_tex,
         )
 
     if tem_cor_vertice:
@@ -244,7 +257,10 @@ def executar_bake_high_low(
     if pular_espuma:
         info_casca["motivo"] = "ignorado_retry"
     elif tem_pbr_nativo and not zonas_deslocadas:
-        info_casca = _cfg.remover_espuma_interna_malha(obj, suavizar_fn=None)
+        preservar_casca = str(tipo_item or "").strip().lower() not in _TIPOS_CORPO_SOLIDO_BAKE
+        info_casca = _cfg.remover_espuma_interna_malha(
+            obj, suavizar_fn=None, preservar_casca_fina=preservar_casca
+        )
     tris_high, diag_original = _cfg._contar_triangulos(obj), _cfg._bbox_diag(obj)
 
     high_mesh = obj.data.copy()
@@ -265,6 +281,8 @@ def executar_bake_high_low(
     info_detalhe_alto, info_back, info_front = {"aplicado": False}, {}, {}
     info_heal, stats_cage = {"aplicado": False}, {"aplicado": False}
     info_pele_met, info_bleed = {"aplicado": False}, {"aplicado": False}
+    info_proj_reg, info_pbr_sem = {"aplicado": False}, {"aplicado": False}
+    baked_masks_proj: dict | None = None
     info_solda_high = {"aplicado": False}
     delight_hints_aplicados = emissive_aplicado = False
     cena = bpy.context.scene
@@ -395,25 +413,46 @@ def executar_bake_high_low(
                 px, px_sub, diag, cage_extrusion, max_ray_dist, stats_cage, samples_bake, samples_ao,
                 _passes._margem_bake_px(px, submapa=False), _passes._margem_bake_px(px_sub, submapa=True),
             )
+        eh_humanoide = str(tipo_item or "").strip().lower() == "personagem_humanoide"
+        qualidade_low = str(qualidade or "").strip().lower()
         if usar_pbr_nativo and img_bc is not None:
-            eh_humanoide = str(tipo_item or "").strip().lower() == "personagem_humanoide"
-            if vistas_norm.get("back"):
-                if eh_humanoide and multiview_back_nativo:
-                    info_back = {"vista_back_aplicada": False, "motivo": "nativo_multiview_back_trellis"}
-                else:
-                    info_back = _nat_back.aplicar_vista_traseira_pbr_nativo(
-                        cena, obj, img_bc, path_bc, px, nome_base, vistas_norm["back"], img_hints_valid=img_hints_tmp
-                    )
             cam_front_nat = origem_textura if (origem_textura and os.path.isfile(origem_textura)) else vistas_norm.get("front")
-            if (tipo_item in _TIPOS_PROJ_FRONTAL_NATIVO) or (tipo_item is None and bool(proteger_superficie)):
-                if cam_front_nat:
-                    somente_rosto_hum = eh_humanoide and len(obj.data.polygons) >= 400
-                    info_front = _nat_back.aplicar_vista_frontal_pbr_nativo(
-                        cena, obj, img_bc, path_bc, px, nome_base, cam_front_nat,
-                        img_hints_valid=img_hints_tmp, tipo_item=tipo_item, somente_rosto=somente_rosto_hum,
-                    )
+            cam_back_nat = vistas_norm.get("back")
+            tem_cu_reg = isinstance(closeups, dict) and any(isinstance(v, str) and os.path.isfile(v) for v in closeups.values())
+            if alinh_tex == "geometria":
+                info_back = {"vista_back_aplicada": False, "motivo": "alinhamento_geometria"}
+                info_front = {"vista_front_aplicada": False, "motivo": "alinhamento_geometria"}
+            elif (
+                eh_humanoide
+                and qualidade_low in ("hero", "ultra")
+                and len(obj.data.polygons) >= 400
+                and (cam_front_nat or cam_back_nat or tem_cu_reg)
+            ):
+                img_bc, img_nm, info_proj_reg, baked_masks_proj = _proj_reg.aplicar_projecao_regioes_apose(
+                    cena, obj, img_bc, path_bc, img_nm, path_nm, px, px_sub, nome_base,
+                    front_path=cam_front_nat, back_path=cam_back_nat, closeups=closeups,
+                    rig_obj=rig_obj, multiview_back_nativo=multiview_back_nativo, img_hints_valid=img_hints_tmp,
+                )
+                cams_r = info_proj_reg.get("camadas") or {}
+                info_front = {"vista_front_aplicada": bool((cams_r.get("front") or {}).get("aceito")), "modo": "projecao_regioes_apose"}
+                info_back = {"vista_back_aplicada": bool((cams_r.get("back") or {}).get("aceito")), "modo": "projecao_regioes_apose"}
             else:
-                info_front = {"vista_front_aplicada": False, "motivo": "ignorado_hard_surface"}
+                if cam_back_nat:
+                    if eh_humanoide and multiview_back_nativo:
+                        info_back = {"vista_back_aplicada": False, "motivo": "nativo_multiview_back_trellis"}
+                    else:
+                        info_back = _nat_back.aplicar_vista_traseira_pbr_nativo(
+                            cena, obj, img_bc, path_bc, px, nome_base, cam_back_nat, img_hints_valid=img_hints_tmp
+                        )
+                if (alinh_tex == "imagem") or (tipo_item in _TIPOS_PROJ_FRONTAL_NATIVO) or (tipo_item is None and bool(proteger_superficie)):
+                    if cam_front_nat:
+                        somente_rosto_hum = eh_humanoide and len(obj.data.polygons) >= 400
+                        info_front = _nat_back.aplicar_vista_frontal_pbr_nativo(
+                            cena, obj, img_bc, path_bc, px, nome_base, cam_front_nat,
+                            img_hints_valid=img_hints_tmp, tipo_item=tipo_item, somente_rosto=somente_rosto_hum,
+                        )
+                else:
+                    info_front = {"vista_front_aplicada": False, "motivo": "ignorado_hard_surface"}
 
         if usar_pbr_nativo and img_hints_tmp is not None:
             img_nat_dl_tmp = _nat_blend.assar_hints_delight_uv0(cena, obj, px_sub, nome_base, img_origem, img_met, img_rough)
@@ -438,10 +477,6 @@ def executar_bake_high_low(
             path_nm=path_nm,
             img_ao_tmp=img_ao_tmp,
         )
-        if img_nat_dl_tmp is not None and img_nat_dl_tmp.name in bpy.data.images and img_nat_dl_tmp.users == 0:
-            bpy.data.images.remove(img_nat_dl_tmp)
-            img_nat_dl_tmp = None
-
         info_sss = _sss_mod.aplicar_orm_semantico_e_sss(
             cena,
             obj,
@@ -454,6 +489,22 @@ def executar_bake_high_low(
             elmo_fechado=bool(info_pele_met.get("elmo_metalico_fechado", False)),
             rosto_descoberto=bool(info_pele_met.get("rosto_descoberto", True)),
         )
+        if (
+            usar_pbr_nativo
+            and eh_humanoide
+            and qualidade_low in ("hero", "ultra")
+            and len(obj.data.polygons) >= 400
+            and not bool(info_pele_met.get("elmo_metalico_fechado", False))
+            and not tem_zonas
+            and not tem_procedural
+        ):
+            info_pbr_sem = _sem.aplicar_pbr_semantico(
+                cena, obj, img_hints_tmp, img_bc, px_sub, nome_base,
+                elmo_fechado=False, baked_masks=baked_masks_proj, img_dl_hints=img_nat_dl_tmp,
+            )
+        if img_nat_dl_tmp is not None and img_nat_dl_tmp.name in bpy.data.images and img_nat_dl_tmp.users == 0:
+            bpy.data.images.remove(img_nat_dl_tmp)
+            img_nat_dl_tmp = None
         extras_sss = (
             [{"caminho": info_sss["caminho"], "papel": "textura", "bytes": int(info_sss["bytes"])}]
             if (info_sss.get("sss_gerado") and info_sss.get("caminho") and int(info_sss.get("bytes", 0)) > 0)
@@ -542,8 +593,10 @@ def executar_bake_high_low(
     tem_rough_mv = any(r is not None for _, r in imgs_hints_vistas.values())
     return {
         "textura_px": px, "normal_px": px_sub, "orm_px": px_sub,
+        "alinhamento_textura": alinh_tex,
         "bake": {
             "textura_px": px, "normal_px": px_sub, "orm_px": px_sub, "cor_atributo": nome_cor,
+            "alinhamento_textura": alinh_tex,
             "material_procedural": preset_proc or None, "pbr_zonas": len(pbr_zonas) if tem_zonas else 0,
             "detalhe_alto": info_detalhe_alto, "dispositivo_cycles": dispositivo_cycles, "samples": samples_bake,
             "bbox_diag": round(diag, 6), "cage_extrusion": round(cage_extrusion, 6),
@@ -557,6 +610,7 @@ def executar_bake_high_low(
             "roughness_hint_aplicado": bool(img_rough is not None or tem_rough_mv or usar_emit_proc or usar_pbr_nativo),
             "delight_hints_aplicados": bool(delight_hints_aplicados), "emissive_aplicado": bool(emissive_aplicado),
             "rosto_pele_metalico": info_pele_met, "sss_semantico": info_sss, "dilatacao_fundo_basecolor": info_bleed,
+            "projecao_regioes": info_proj_reg, "pbr_semantico": info_pbr_sem,
             "png_bytes": bytes_bc, "baseColor_bytes": bytes_bc, "normal_bytes": bytes_nm, "orm_bytes": bytes_orm,
         },
         "arquivos_textura": [{"caminho": nome_bc, "papel": "textura", "bytes": bytes_bc}, {"caminho": nome_nm, "papel": "normal", "bytes": bytes_nm}, {"caminho": nome_orm, "papel": "orm", "bytes": bytes_orm}, *extras_sss, *extras_roblox],

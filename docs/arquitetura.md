@@ -122,6 +122,13 @@ Consequência honesta: **não se promete D1 para diffusion**. Driver, versão de
 o resultado. Prometer isso produz um CI que falha por motivo irrelevante — e um CI assim é desligado
 na segunda semana.
 
+### 6.1 Vídeo → MoCap desacoplado (`capture-anim` offline vs `run`/`import-anim` D1 CPU, D145)
+
+A extração de movimento a partir de vídeo fica **estritamente fora** de `forge3d run` (I1 / D33):
+
+1. **Etapa offline (`forge3d capture-anim`)**: roda em subprocesso isolado na venv `~/.venvs/mocap` (`tools/mocap_extract_infer.py`, MediaPipe Pose Landmarker Apache-2.0) e grava um artefato versionável `forge3d/motion_clip@1` com `origem_sha256` e `licenca`. Se `--device gpu` for solicitado, adquire `locks.lock_gpu` (`I6`) e degrada limpo para CPU fora do lock se indisponível.
+2. **Etapa determinística em CPU (`forge3d run` / `forge3d import-anim`)**: consome apenas arquivos locais `.bvh` ou `.motion.json` com `sha256` verificado (B22), executa retargeting + IK 2-ossos de travamento de pés + ground clamp no Blender 5.2.5 LTS (`blender/mocap_retarget.py`) ou exporta `.rbxmx` (`motor6d`/`bone`) sem GPU (`D1`, byte-idêntico).
+
 ## 7. Governança de recursos (o chão de 6 GB)
 
 Três restrições reais: **6.144 MiB de VRAM**, **15 GB de RAM**, **um usuário**.
@@ -200,37 +207,42 @@ mais é stdlib-leve. Isso mantém `forge3d plan` rodando em CI sem instalar meio
 3DCreation/
 ├── AGENTS.md  README.md  CONSELHOS.md  MAPA.md  DECISOES.md  INVARIANTES.md  CONTINUAR.md
 ├── docs/            # arquitetura, contratos, rotas, perfis, QC, dependências, riscos, roadmap, gaps
-├── schemas/         # spec.v1..v4.schema.json · manifest.v1..v4.schema.json  (fonte de verdade)
-├── profiles/        # godot4.yaml · roblox-r15.yaml
-├── examples/        # lote_01.yaml (fixture canônica)
+├── schemas/         # spec.v1..v7 · manifest.v1..v8 · motion_clip.v1  (fonte de verdade)
+├── profiles/        # godot4.yaml · godot4-aa.yaml · roblox-r15.yaml · roblox-aa-80.yaml
+├── examples/        # lote_01..lote_16_mocap.yaml · clip_walk.{bvh,motion.json}
 ├── skills/context-recovery/
 │
 ├── pyproject.toml
 ├── src/forge3d/
-│   ├── cli/            comandos.py (17 subcomandos: inclui migrate, gc, sync, mcp, export-*, upload-*) · main.py
+│   ├── cli/            comandos.py (inclui capture-anim, import-anim, migrate, gc, sync, mcp, export-*, upload-*) · main.py
 │   ├── paths.py        três raízes: dados, config, estado (D24)
 │   ├── config.py       allowlist de destino + guarda de caminho (D23)
 │   ├── spec.py         normalização, schema, regras B1–B25
+│   ├── motion_clip.py  contrato motion_clip@1, One-Euro SLERP, licença I7/D18, composição de cadeia
+│   ├── bvh_reader.py   leitor BVH puro stdlib (Mixamo/CMU -> motion_clip@1)
 │   ├── profiles.py     carregar perfil + consultas de default
 │   ├── plan.py         tarefas, chave de cache, resumo
 │   ├── post.py         subprocesso do Blender (canal JSON)
-│   ├── qc.py           parser GLB + gates G1–G10
+│   ├── qc.py           parser GLB + gates G1–G16
 │   ├── publish.py      manifesto, rename atômico (reexporta cache/index/verify)
-│   ├── verify.py       portão de CI pós-publicação (G1–G10 + hash + órfãos)
+│   ├── verify.py       portão de CI pós-publicação (G1–G16 + hash + órfãos)
 │   ├── sync.py         sincronização ext4 → destino + Forge3DAssets.gd / Assets.lua
 │   ├── pipeline.py     orquestração do lote
 │   ├── doctor.py       preflight
 │   ├── locks.py        lock de GPU
 │   ├── canonical.py    JSON canônico, sha256, chave de cache
-│   └── providers/      base.py · blocky.py · importer.py · mesh.py · modular.py
+│   └── providers/      base.py · blocky.py · importer.py · mesh.py · modular.py · mocap.py
 ├── blender/
-│   └── postprocess.py  construir, rig, normalizar, LOD, colisor, exportar, medir
+│   ├── postprocess.py  construir, rig, normalizar, LOD, colisor, exportar, medir
+│   └── mocap_retarget.py retarget MoCap determinístico + IK 2-ossos + Slotted Actions (I9)
 ├── tests/
 │   ├── test_unidade.py
 │   └── invariants/test_invariantes_e2e.py
 └── tools/
     ├── check-contexto.sh   tetos de contexto (sem dependência)
-    └── check-p0.py         portão dos documentos
+    ├── check-p0.py         portão dos documentos
+    ├── setup_mocap_venv.sh provisionamento da venv ~/.venvs/mocap (Apache-2.0)
+    └── mocap_extract_infer.py extrator MediaPipe Pose Landmarker offline (JSON I9)
 ```
 
 Nada de código de pipeline em `docs/`, nada de contrato em código. Schema em `schemas/` é a única

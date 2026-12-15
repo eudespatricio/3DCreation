@@ -17,7 +17,7 @@ from .errors import ForgeError, erro_ambiente, erro_bpy
 
 __all__ = ["binario", "versao", "script", "executar", "preflight", "PIPELINE_VERSION"]
 
-PIPELINE_VERSION = "0.9.16"
+PIPELINE_VERSION = "0.9.17"
 VERSAO_MIN = (5, 2)
 VERSAO_MAX = (5, 3)
 
@@ -93,6 +93,8 @@ def _preparar_job(job: dict) -> dict:
             "roblox_render",
             "vistas",
             "vistas_ortograficas",
+            "closeups",
+            "rig",
         ):
             if chave in item and chave not in preparado:
                 preparado[chave] = item[chave]

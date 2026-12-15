@@ -39,6 +39,8 @@ for rel in (
     "schemas/spec.v4.schema.json",
     "schemas/spec.v5.schema.json",
     "schemas/spec.v6.schema.json",
+    "schemas/spec.v7.schema.json",
+    "schemas/motion_clip.v1.schema.json",
     "schemas/manifest.v1.schema.json",
     "schemas/manifest.v2.schema.json",
     "schemas/manifest.v3.schema.json",
@@ -46,6 +48,7 @@ for rel in (
     "schemas/manifest.v5.schema.json",
     "schemas/manifest.v6.schema.json",
     "schemas/manifest.v7.schema.json",
+    "schemas/manifest.v8.schema.json",
 ):
     try:
         s = json.loads((ROOT / rel).read_text(encoding="utf-8"))
@@ -71,6 +74,7 @@ LOTES = (
     ("examples/lote_13_scene_budget_aa.yaml", "schemas/spec.v6.schema.json", "spec@6"),
     ("examples/lote_14_v09_aa_godot.yaml", "schemas/spec.v6.schema.json", "spec@6"),
     ("examples/lote_15_v09_aa_roblox.yaml", "schemas/spec.v6.schema.json", "spec@6"),
+    ("examples/lote_16_mocap.yaml", "schemas/spec.v7.schema.json", "spec@7"),
 )
 for rel, schema_rel, rotulo in LOTES:
     try:
@@ -151,6 +155,8 @@ for rel_man, rel_schema, rotulo in (
     ("examples/manifest.exemplo.v5.json", "schemas/manifest.v5.schema.json", "manifest@5"),
     ("examples/manifest.exemplo.v6.json", "schemas/manifest.v6.schema.json", "manifest@6"),
     ("examples/manifest.exemplo.v7.json", "schemas/manifest.v7.schema.json", "manifest@7"),
+    ("examples/manifest.exemplo.v8.json", "schemas/manifest.v8.schema.json", "manifest@8"),
+    ("examples/clip_walk.motion.json", "schemas/motion_clip.v1.schema.json", "motion_clip@1"),
 ):
     try:
         man = json.loads((ROOT / rel_man).read_text(encoding="utf-8"))

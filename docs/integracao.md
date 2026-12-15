@@ -20,8 +20,9 @@ do lado (`tools/ci_dist.sh` prova isso no CI). Alternativa dentro do venv do pr�
 | Comando | Blender 5.2.x | GPU |
 |---|---|---|
 | `validate` · `plan` · `query` · `migrate` · `verify` | **não** | não |
-| `export-r15` · `export-anim` | **não** | não |
-| `run` (rotas `blocky`/`import`/`modular`) | **sim** | não |
+| `export-r15` · `export-anim` · `import-anim` (`.motion.json`/`.rbxmx`) | **não** | não |
+| `capture-anim` (offline, `~/.venvs/mocap`) | **não** | opcional (`--device cpu\|auto\|gpu`, fallback CPU) |
+| `run` (`blocky`/`import`/`modular` + MoCap `spec@7`) · `import-anim` (`.glb`) | **sim** | não |
 | `run` (rota `mesh`) | **sim** | **sim** (6 GB, serializada por lock) |
 
 Medido em 11/11/2026: `validate`, `plan`, `verify` e `export-r15` rodaram com `PATH` sem Blender.
@@ -53,13 +54,13 @@ forge3d allowlist add "$PWD/assets/forge3d"
 
 > `plan` também resolve o destino: sem allowlist ele sai `2` (`FORGE-E-DESTINO`), não só o `run`.
 
-## 4. Escrever o lote (`spec@6`)
+## 4. Escrever o lote (`spec@7`)
 
 Topo obrigatório: `schema`, `projeto`, `perfil`, `destino_exportacao`, `lote`. Item obrigatório:
 `id`, `tipo`. Exemplo mínimo que passa em `validate`:
 
 ```yaml
-schema: forge3d/spec@6
+schema: forge3d/spec@7
 projeto: meu-jogo
 perfil: godot4                 # ou godot4-aa | roblox-r15 | roblox-aa-80
 destino_exportacao: /caminho/do/jogo/assets/forge3d
@@ -81,6 +82,42 @@ lote:
     tags: [props, madeira]
 ```
 
+### 4.1 Animação externa MoCap (`capture-anim`, `import-anim` e `spec@7` `animacoes[]`)
+
+A captura de vídeo para `motion_clip@1` roda **offline** (nunca dentro de `forge3d run`, preservando `I1`/`D33`):
+
+```bash
+bash tools/setup_mocap_venv.sh   # uma vez: provisiona ~/.venvs/mocap (MediaPipe Apache-2.0)
+forge3d capture-anim walk.mp4 --extrator mediapipe --out walk.motion.json --in-place --json
+forge3d import-anim walk.motion.json --perfil roblox-r15 --modo-rig motor6d --out walk.rbxmx --json
+forge3d import-anim examples/clip_walk.bvh --perfil godot4 --alvo hero.glb --loop --out hero_walk.glb --json
+```
+
+Para publicar em lote determinístico (CPU, 0 GPU), declare `animacoes[]` no `spec@7` (exemplo completo em `examples/lote_16_mocap.yaml`):
+
+```yaml
+    auto_rig: true
+    esqueleto: godot-humanoid@1
+    animacoes:
+      - nome: walk_bvh
+        formato: bvh
+        origem: examples/clip_walk.bvh
+        sha256: "sha256:8ee6db2a7e54bedb2fe9d4417676e56415bde0c9f9a3109ae38fa474a236424c"
+        loop: true
+        in_place: true
+        licenca: CC0-1.0
+      - nome: walk_cap
+        formato: motion_clip
+        origem: walk.motion.json
+        sha256: "sha256:<hash-do-clipe>"
+        loop: false
+        in_place: true
+        faixa_s: [0.0, 1.0]
+        licenca:
+          modelo: MediaPipe Pose Landmarker (Apache-2.0)
+          uso_comercial: true
+```
+
 Condicionais que o contrato aplica (schema + regras B em `src/forge3d/spec.py`):
 
 | Situação | Exige |
@@ -94,10 +131,10 @@ Condicionais que o contrato aplica (schema + regras B em `src/forge3d/spec.py`):
 | `parte` | rotas `blocky` ou `mesh` (B11–B13) |
 | `id` | único e no padrão `a.b.c` |
 
-Lote antigo (`spec@1`..`@5`) sobe sem reescrever à mão:
+Lote antigo (`spec@1`..`@6`) sobe sem reescrever à mão:
 
 ```bash
-forge3d migrate lote.yaml --saida lote.v6.yaml   # dry-run sem --saida/--em-lugar
+forge3d migrate lote.yaml --saida lote.v7.yaml   # dry-run sem --saida/--em-lugar
 ```
 
 Para projetar o orçamento de cena AA antes de gerar (`Gate G11`: `400k` tris, `400` draw calls, `200 MB` VRAM):
@@ -151,12 +188,12 @@ Quando nada publicou, vale a causa mais grave (`4 > 2 > 6 > 5 > 3`). `0` só qua
 
 ## 7. O que o jogo lê: o manifesto
 
-`<asset_id>.manifest.json` (`manifest@1`..`@6`; o corrente é `@6`). Campos que o consumidor usa:
+`<asset_id>.manifest.json` (`manifest@1`..`@8`; o corrente é `@8`). Campos que o consumidor usa:
 
 ```json
 {
   "asset_id": "weapon.caixa.demo.01",
-  "schema": "forge3d/manifest@6",
+  "schema": "forge3d/manifest@8",
   "perfil": "godot4",
   "determinism": "D1",
   "unidades_export": { "metros_por_unidade": 1.0, "escala_saida": 1.0 },
@@ -241,7 +278,7 @@ ele acusa em vez de confiar no manifesto antigo.
 
 ## 11. Onde está o contrato
 
-- `schemas/spec.v6.schema.json` (entrada) e `schemas/manifest.v6.schema.json` (saída)
+- `schemas/spec.v7.schema.json` (entrada), `schemas/motion_clip.v1.schema.json` (MoCap intermediário) e `schemas/manifest.v8.schema.json` (saída)
 - `docs/contratos.md` — regras, B1–B25, Gate G11, saída JSON, exit codes, códigos de erro
 - `profiles/godot4.yaml` · `profiles/godot4-aa.yaml` · `profiles/roblox-r15.yaml` · `profiles/roblox-aa-80.yaml` — unidade, eixos, pivô, colisão, tolerâncias e orçamento AA
 - `docs/perfis-export.md` — o que cada plataforma espera do arquivo

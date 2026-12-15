@@ -16,6 +16,7 @@ from . import (
     animacao,
     cache_diag,
     locks,
+    motion_clip,
     paths,
     post,
     profiles,
@@ -63,6 +64,41 @@ def _clipes_pedidos(item: dict) -> list[str] | None:
     return list(dict.fromkeys(str(c) for c in bruto))
 
 
+def _resolver_clipes_pos(item: dict, perfil: dict) -> list[dict]:
+    """Combina clipes procedurais (`animacoes_base`/`clipes`) e MoCap (`animacoes[]` bvh/motion_clip) em CPU."""
+    esq = profiles.esqueleto_para_item(perfil, item)
+    seed_eff = item.get("seed") if str(item.get("rota") or "") != "blocky" else None
+    entries = [a for a in (item.get("animacoes") or []) if isinstance(a, dict) and a.get("nome")]
+    mocap_por_nome = {
+        str(a["nome"]).strip(): a
+        for a in entries
+        if str(a.get("formato") or "").strip().lower() in ("bvh", "motion_clip")
+    }
+    decl_por_nome = {str(a["nome"]).strip(): a for a in entries if str(a["nome"]).strip() not in mocap_por_nome}
+    nomes_proc = [
+        n
+        for n in list(dict.fromkeys([*(_clipes_pedidos(item) or []), *decl_por_nome.keys()]))
+        if n not in mocap_por_nome
+    ]
+    saida: list[dict] = []
+    for g in animacao.clipes(perfil, esq, nomes_proc or None, seed=seed_eff, postura_preset=item.get("postura_preset")):
+        g_out = dict(g)
+        nome_g = str(g_out["nome"])
+        if nome_g in decl_por_nome:
+            decl = decl_por_nome[nome_g]
+            if "loop" in decl and decl["loop"] is not None:
+                g_out["loop"] = bool(decl["loop"])
+            g_out["origem_animacao"] = str(decl.get("formato") or "keyframe")
+        else:
+            g_out.setdefault("origem_animacao", "procedural")
+        saida.append(g_out)
+    for entry in entries:
+        nome_e = str(entry["nome"]).strip()
+        if nome_e in mocap_por_nome:
+            saida.append(motion_clip.carregar_clipe_animacao_item(entry, perfil, esq))
+    return saida
+
+
 def _pos_processar(
     item: dict,
     perfil: dict,
@@ -85,14 +121,8 @@ def _pos_processar(
         "item": {k: v for k, v in item.items() if not k.startswith("_")},
         "nome_base": item["id"],
         "nome_arquivo": f"{item['id']}.glb",
-        # D66/D69: o clipe viaja pronto (chaves em espaco semantico ja resolvidas para o esqueleto).
-        "clipes": animacao.clipes(
-            perfil,
-            profiles.esqueleto_para_item(perfil, item),
-            _clipes_pedidos(item),
-            seed=(item.get("seed") if str(item.get("rota") or "") != "blocky" else None),
-            postura_preset=item.get("postura_preset"),
-        ),
+        # D66/D69: clipes procedurais e MoCap (`bvh`/`motion_clip`, 0 GPU) viajam prontos para o Blender.
+        "clipes": _resolver_clipes_pos(item, perfil),
     }
     for chave_opt in (
         "material_procedural",
@@ -105,6 +135,7 @@ def _pos_processar(
         "quantidade_cena",
         "render_fidelity_roblox",
         "alpha_cards",
+        "alinhamento_textura",
         "smart_fit",
     ):
         if chave_opt in item:
@@ -113,6 +144,14 @@ def _pos_processar(
         job["clipes_pedidos"] = list(item["clipes"])
 
     resultado = post.executar(job, env_extra=env_extra) if env_extra is not None else post.executar(job)
+    medidas_res = resultado.get("medidas")
+    if isinstance(medidas_res, dict) and isinstance(medidas_res.get("animacoes"), list):
+        meta_clipes = {str(c.get("nome") or ""): c for c in (job.get("clipes") or []) if isinstance(c, dict)}
+        for anim_m in medidas_res["animacoes"]:
+            if isinstance(anim_m, dict) and (src_c := meta_clipes.get(str(anim_m.get("nome") or ""))) is not None:
+                if "loop" in src_c and "loop" not in anim_m:
+                    anim_m["loop"] = bool(src_c["loop"])
+                anim_m.setdefault("origem_animacao", str(src_c.get("origem_animacao") or "procedural"))
     for arq in resultado.get("arquivos", []):
         caminho = final / arq["caminho"]
         arq["bytes"] = caminho.stat().st_size if caminho.is_file() else 0

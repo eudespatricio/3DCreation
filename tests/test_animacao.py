@@ -43,7 +43,10 @@ CHAVES_RETARGET_ESPERADAS = {
 def test_retarget_cobre_os_dois_esqueletos():
     for perfil, esqueleto in ((GODOT, "godot-humanoid@1"), (ROBLOX, "r15@1")):
         mapa = profiles.retarget(perfil, esqueleto)
-        assert set(mapa) == CHAVES_RETARGET_ESPERADAS
+        assert CHAVES_RETARGET_ESPERADAS <= set(mapa)
+        assert {"raiz", "mao_e", "mao_d"} <= set(mapa)
+        if esqueleto == "godot-humanoid@1":
+            assert {"pescoco", "dedo_pe_e", "dedo_pe_d"} <= set(mapa)
         assert all(v in perfil["rig"]["mapas"][esqueleto] for v in mapa.values()), mapa
 
 
@@ -157,7 +160,7 @@ def test_multi_clipes_walk_run_jump_sao_deterministicos_e_movem_11_ossos():
         assert a == b
         assert [c["nome"] for c in a] == pedidos
         mapa = profiles.retarget(perfil, esqueleto)
-        todos_ossos = sorted(set(mapa.values()))
+        todos_ossos = sorted({v for k, v in mapa.items() if k != "raiz"})
 
         for clipe in a:
             assert clipe["duracao_s"] >= 1.6
@@ -358,7 +361,7 @@ CLIPES = [
 
 def test_manifesto_v3_declara_os_clipes():
     man = _manifesto(CLIPES)
-    assert man["schema"] == "forge3d/manifest@7"
+    assert man["schema"] == "forge3d/manifest@8"
     assert man["animacoes"] == [
         {
             "nome": "idle",
@@ -366,20 +369,20 @@ def test_manifesto_v3_declara_os_clipes():
             "ossos": ["Chest", "Head", "Spine1", "UpperArm.L", "UpperArm.R"],
         }
     ]
-    jsonschema.validate(man, _schema("7"))
+    jsonschema.validate(man, _schema("8"))
 
 
 def test_manifesto_v3_sem_animacoes_reprova():
     man = _manifesto(CLIPES)
     man.pop("animacoes")
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(man, _schema("7"))
+        jsonschema.validate(man, _schema("8"))
 
 
 def test_manifesto_v3_com_animacao_vazia_e_valido():
     man = _manifesto([])
     assert man["animacoes"] == []
-    jsonschema.validate(man, _schema("7"))
+    jsonschema.validate(man, _schema("8"))
 
 
 def test_jump_e_block_levantam_ombros_com_espelho_lr():

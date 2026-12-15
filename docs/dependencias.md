@@ -96,6 +96,17 @@ exige `>=4.44`. Não é uma segunda venv de i23d (GAP-031); é o segundo modelo.
 `tools/concept_infer.py` por subprocesso com JSON (I9). A primeira geração baixa os pesos; o teste
 `FORGE3D_CONCEPT_E2E=1 pytest tests/test_concept_gpu.py -q` cobre isso.
 
+### mocap — MediaPipe Pose Landmarker offline (`capture-anim`, D145)
+
+| Item | Valor medido |
+|---|---|
+| venv | `~/.venvs/mocap` · Python 3.12 · `mediapipe 1.3.0` + `opencv-python-headless 5.1.0` + `numpy 2.5.5` (Apache-2.0 / BSD) |
+| seleção | `FORGE3D_VENV_MOCAP` (default `~/.venvs/mocap`) · `FORGE3D_CACHE_MOCAP` (default `~/.cache/forge3d/mocap`) |
+| setup | `bash tools/setup_mocap_venv.sh` |
+| pesos | `~/.cache/forge3d/mocap/pose_landmarker_full.task` (~9,0 MB, **Apache-2.0**) |
+| isolamento | subprocesso `tools/mocap_extract_infer.py` com canal JSON (I9); **zero** `pip install` no Python 3.13 embutido do Blender 5.2 e zero `torch`/`mmpose`/`mmcv` |
+| execução | offline via `forge3d capture-anim <video> --extrator mediapipe --out <clip.motion.json>` (CPU ou `--device gpu` com lock `I6` e fallback automático para CPU); `forge3d run` nunca invoca extrator de vídeo (`I1`/`D33`) |
+
 ### SF3D — encerrado por D27 (registro histórico, não reinstalar)
 
 > **Não reinstalar.** SF3D leva ~8 min/imagem em 6 GB e o bake exige CUDA toolkit (D27).

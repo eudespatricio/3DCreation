@@ -333,15 +333,15 @@ def _tentar_extrair_casca_externa(peca_obj, limite_triangulos: int | None = None
     if (loose := [v for v in bm.verts if not v.link_faces]):
         bmesh.ops.delete(bm, geom=loose, context="VERTS")
     if len(bm.verts) > 1500:
-        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=min(0.0022, 0.0075 * h))
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=0.00025)
         bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=list(bm.edges))
     n_open = _sanitizar_e_fechar(bm, manter_ilhas=2)
     _gravar_bm(peca_obj, bm)
     lim_tris = int(limite_triangulos) if (limite_triangulos and int(limite_triangulos) >= 800) else 6000
-    for lim_m in (180, 40):
+    for lim_m in (2050, 1450):
         n_cur = len(peca_obj.data.polygons)
         alvo_cur = max(400, (lim_tris - 2 * n_open - lim_m) // 2)
-        if n_cur <= alvo_cur and (lim_m == 180 or (2 * n_cur + 2 * n_open) <= lim_tris):
+        if n_cur <= alvo_cur and (lim_m == 1450 or (2 * n_cur + 2 * n_open) <= lim_tris):
             break
         mod = peca_obj.modifiers.new("SmartFitDecimateLuva", "DECIMATE")
         mod.decimate_type, mod.ratio, mod.use_collapse_triangulate = "COLLAPSE", min(0.99, float(alvo_cur) / float(max(n_cur, 1))), True
@@ -385,10 +385,16 @@ def _solidificar_para_fora_com_uv(peca_obj, corpo_obj, thickness_m: float = 0.00
         _sanitizar_borda_bm(bm, manter_ilhas=2)
         [s.ensure_lookup_table() for s in (bm.verts, bm.faces, bm.edges)]
         nv = _orientar_normais_fora(bm, bvh_c)
+        bm.faces.index_update()
+        bvh_self = BVHTree.FromBMesh(bm)
         uv_lay, orig_v, orig_f, orig_open = bm.loops.layers.uv.active, list(bm.verts), list(bm.faces), [e for e in bm.edges if e.is_boundary]
         inner_pos = {v: v.co.copy() for v in orig_v}
+        max_ray = 2.5 * thickness_m
         for v in orig_v:
-            v.co = v.co + nv[v.index] * thickness_m
+            d, adj = nv[v.index], {f.index for f in v.link_faces}
+            loc, _, fi, dist = bvh_self.ray_cast(v.co + d * 0.0004, d, max(0.0, max_ray - 0.0004))
+            t_loc = (max(0.0014, min(thickness_m, 0.45 * (float(dist) + 0.0004))) if thickness_m >= 0.0014 else thickness_m) if (loc is not None and dist is not None and fi not in adj) else thickness_m
+            v.co = v.co + d * t_loc
         v_map, inner_faces = {v: bm.verts.new(inner_pos[v]) for v in orig_v}, set()
         rim_tris = [
             tri
@@ -418,28 +424,25 @@ def _solidificar_para_fora_com_uv(peca_obj, corpo_obj, thickness_m: float = 0.00
 
 def _subdividir_arestas_longas_mao(
     peca_obj, corpo_obj, frames_by_side: dict[str, Any], cx: float, sign_l: float,
-    folga_alvo: float, limite_triangulos: int | None, *, thr_m: float = 0.045, passes: int = 2,
+    folga_alvo: float, limite_triangulos: int | None, *, thr_m: float = 0.016, passes: int = 4, budget_frac: float = 1.0,
 ) -> int:
-    """Subdivide arestas longas na mao (dentro do orcamento) para evitar pontes/espinhos."""
-    if not frames_by_side:
-        return 0
+    """Subdivide arestas longas na luva (dentro do orcamento) para evitar pontes/espinhos."""
     lim = int(limite_triangulos) if (limite_triangulos and int(limite_triangulos) >= 800) else 6000
-    bvh_c, bm_c = _bvh_mundo(corpo_obj)
+    bvh_c, bm_c = _bvh_mundo(corpo_obj) if corpo_obj is not None else (None, None)
     bm = bmesh.new()
     added = 0
     try:
         bm.from_mesh(peca_obj.data)
+        n_open = sum(1 for e in bm.edges if e.is_boundary)
+        lim_eff = int((lim - 2 * n_open - 40) * budget_frac)
         for _ in range(passes):
-            if 2 * len(bm.faces) >= lim - 160:
+            if 2 * len(bm.faces) >= lim_eff:
                 break
-            cands = [
-                e for e in bm.edges
-                if not e.is_boundary and e.calc_length() > thr_m
-                and (fr := frames_by_side.get("L" if (((m := (e.verts[0].co + e.verts[1].co) * 0.5).x - cx) * sign_l >= 0.0) else "R") or next(iter(frames_by_side.values()), None)) is not None
-                and float((m - fr[0]).dot(fr[1])) >= fr[3] - 0.015
-            ]
-            max_e = max(0, (lim - 160 - 2 * len(bm.faces)) // 8)
-            long_e = sorted(cands, key=lambda e: e.calc_length(), reverse=True)[:max_e]
+            cands = sorted(((e.calc_length(), e) for e in bm.edges if not e.is_boundary and e.calc_length() > thr_m), key=lambda x: x[0], reverse=True)
+            if not cands:
+                break
+            cut_len = max(thr_m, 0.55 * cands[0][0])
+            long_e = [e for edge_len, e in cands if edge_len >= cut_len][:max(0, (lim_eff - 2 * len(bm.faces)) // 5)]
             if not long_e:
                 break
             ret = bmesh.ops.subdivide_edges(bm, edges=long_e, cuts=1, use_grid_fill=False)
@@ -447,16 +450,18 @@ def _subdividir_arestas_longas_mao(
             if (ngs := [f for f in bm.faces if len(f.verts) > 3]):
                 bmesh.ops.triangulate(bm, faces=ngs)
             for v in new_vs:
-                loc, nrm, _, _ = bvh_c.find_nearest(v.co)
-                if loc is not None and nrm is not None and (sd := float((v.co - loc).dot(nrm))) < folga_alvo + 0.0006:
-                    v.co = v.co + nrm * (folga_alvo + 0.0006 - sd)
+                if bvh_c is not None:
+                    loc, nrm, _, _ = bvh_c.find_nearest(v.co)
+                    if loc is not None and nrm is not None and (sd := float((v.co - loc).dot(nrm))) < folga_alvo + 0.0006:
+                        v.co = v.co + nrm * (folga_alvo + 0.0006 - sd)
                 added += 1
         if added:
             _gravar_bm(peca_obj, bm)
         else:
             bm.free()
     finally:
-        bm_c.free()
+        if bm_c is not None:
+            bm_c.free()
     return added
 
 
@@ -475,7 +480,7 @@ def _garantir_densidade_uv_limpa(peca_obj, grid: int = 448) -> int:
             continue
         a3 = f.calc_area()
         au = _uv_area(tuple((float(lp[uv_lay].uv.x), float(lp[uv_lay].uv.y)) for lp in f.loops[:3]))
-        if au <= 1e-8 and a3 > 1e-10:
+        if au <= 1e-8:
             bad.add(f)
         elif a3 > 1e-6 and au > 1e-10:
             rs.append((au / a3, f))

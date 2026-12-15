@@ -8,10 +8,10 @@ import sys
 from typing import Any, Sequence
 
 if __package__:
-    from .smart_fit_armadura import _garantir_zero_colisao_bvh
+    from .smart_fit_armadura import _garantir_zero_colisao_bvh, _normalizar_densidade_uv_armadura
     from .smart_fit_casca import (
         assentar_par_deltoide_bvh, conformar_ombreira_deltoide_bvh, construir_alvo_sobre_externo,
-        desencruzar_casca_dupla, medir_sobre_ombro,
+        desencruzar_casca_dupla, empurrar_par_ombreiras_simetrico_bvh, medir_sobre_ombro,
     )
     from .smart_fit_contato import (
         HAS_BPY, Matrix, Vector, _aplicar_identidade_peca, _exigir_bpy,
@@ -26,10 +26,10 @@ else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
-    from smart_fit_armadura import _garantir_zero_colisao_bvh  # type: ignore[import-not-found]
+    from smart_fit_armadura import _garantir_zero_colisao_bvh, _normalizar_densidade_uv_armadura  # type: ignore[import-not-found]
     from smart_fit_casca import (  # type: ignore[import-not-found]
         assentar_par_deltoide_bvh, conformar_ombreira_deltoide_bvh, construir_alvo_sobre_externo,
-        desencruzar_casca_dupla, medir_sobre_ombro,
+        desencruzar_casca_dupla, empurrar_par_ombreiras_simetrico_bvh, medir_sobre_ombro,
     )
     from smart_fit_contato import (  # type: ignore[import-not-found]
         HAS_BPY, Matrix, Vector, _aplicar_identidade_peca, _exigir_bpy,
@@ -257,10 +257,7 @@ def _conter_faixa_z_e_revalidar(
 
 def _importar_sobre_glbs(peca_obj, paths: Sequence[str]):
     """Importa GLBs subjacentes (filtrando Icosphere) e retorna objetos + snapshot para limpeza."""
-    snap = (
-        set(bpy.data.objects), set(bpy.data.meshes), set(bpy.data.armatures),
-        set(bpy.data.materials), set(bpy.data.images),
-    )
+    snap = tuple(set(c) for c in (bpy.data.objects, bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images))
     objs: list[Any] = []
     seen = set(snap[0])
     for path in paths:
@@ -280,20 +277,16 @@ def _importar_sobre_glbs(peca_obj, paths: Sequence[str]):
 
 
 def _limpar_temp_sobre(peca_obj, alvo_comb, snap) -> None:
-    if alvo_comb is not None:
-        me = getattr(alvo_comb, "data", None)
-        if alvo_comb.name in bpy.data.objects:
-            bpy.data.objects.remove(alvo_comb, do_unlink=True)
-        if me is not None and me.name in bpy.data.meshes:
-            bpy.data.meshes.remove(me, do_unlink=True)
+    me = getattr(alvo_comb, "data", None) if alvo_comb is not None else None
+    if alvo_comb is not None and alvo_comb.name in bpy.data.objects:
+        bpy.data.objects.remove(alvo_comb, do_unlink=True)
+    if me is not None and me.name in bpy.data.meshes:
+        bpy.data.meshes.remove(me, do_unlink=True)
     if snap is not None:
-        s_objs, s_meshes, s_arms, s_mats, s_imgs = snap
-        for col, keep, kw in (
-            (bpy.data.objects, s_objs, True), (bpy.data.meshes, s_meshes, True),
-            (bpy.data.armatures, s_arms, True), (bpy.data.materials, s_mats, True), (bpy.data.images, s_imgs, True),
-        ):
+        cols = (bpy.data.objects, bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images)
+        for col, keep in zip(cols, snap):
             for item in [x for x in col if x not in keep]:
-                col.remove(item, do_unlink=kw)
+                col.remove(item, do_unlink=True)
     if peca_obj is not None and peca_obj.name in bpy.data.objects:
         bpy.ops.object.select_all(action="DESELECT")
         peca_obj.select_set(True)
@@ -301,11 +294,11 @@ def _limpar_temp_sobre(peca_obj, alvo_comb, snap) -> None:
 
 
 def _garantir_colisao_dupla(
-    peca_obj, alvo_eff, corpo_obj, folga_alvo: float, folga_corpo: float, layered: bool,
+    peca_obj, alvo_eff, corpo_obj, folga_alvo: float, folga_corpo: float, layered: bool, *, floor_z: float | None = None,
 ) -> tuple[int, int, int, float, float]:
-    emp, col_tri, pen_v, min_sd, dist_final = _garantir_zero_colisao_bvh(peca_obj, alvo_eff, folga_alvo)
+    emp, col_tri, pen_v, min_sd, dist_final = _garantir_zero_colisao_bvh(peca_obj, alvo_eff, folga_alvo, floor_z=floor_z)
     if layered:
-        emp_b, col_tri, pen_v, min_sd, dist_final = _garantir_zero_colisao_bvh(peca_obj, corpo_obj, folga_corpo)
+        emp_b, col_tri, pen_v, min_sd, dist_final = _garantir_zero_colisao_bvh(peca_obj, corpo_obj, folga_corpo, floor_z=floor_z)
         emp += emp_b
     return emp, col_tri, pen_v, min_sd, dist_final
 
@@ -372,7 +365,8 @@ def posicionar_ombreiras_anatomico(
             alvo_comb = construir_alvo_sobre_externo(corpo_obj, sobre_list)
             strap_out, strap_top_z = medir_sobre_ombro(sobre_list, cx, sh_z, sh_half, neck_tail_z, s_corpo)
             z_teto_max = min(neck_tail_z + 0.016 * s_corpo, max(min(neck_head_z + 0.103 * s_corpo, neck_head_z + 0.104), strap_top_z + 0.032 * s_corpo))
-            med_x_frac, abs_x_in = 0.65, max(0.65 * sh_half, strap_out - 0.018 * s_corpo)
+            abs_x_in = max(0.65 * sh_half, strap_out - 0.018 * s_corpo)
+            med_x_frac = max(0.65, (abs_x_in - 0.008 * s_corpo) / max(sh_half, 1e-4))
         else:
             z_teto_max, med_x_frac, abs_x_in = z_teto_base, 0.795, 0.78 * sh_half
         alvo_eff = alvo_comb if alvo_comb is not None else corpo_obj
@@ -422,19 +416,23 @@ def posicionar_ombreiras_anatomico(
                 ok_par = assentar_par_deltoide_bvh(
                     p_verts, lr_idxs[0], lr_idxs[1], bvh_a, sh_half,
                     cx=cx, folga_tol=folga_alvo - 0.0002, s_corpo=s_corpo, z_teto_max=z_teto_max, z_piso_min=z_piso_min,
-                    med_x_lim=(0.65 if layered else 0.74) * sh_half, abs_x_in_tgt=abs_x_in,
-                    w_med=(3.5 if layered else 0.0), degs=((-6, 0, 4, 8, 12, 16, 20) if layered else (-6, 0, 4, 8, 12, 16, 20, 24)),
-                    dz_range=(range(-15, 41, 5) if layered else range(-35, 21, 5)),
-                    dx_in_range=(range(-20, 31, 5) if layered else range(-15, 41, 5)),
+                    med_x_lim=(0.65 if layered else 0.74) * sh_half, abs_x_in_tgt=abs_x_in, w_med=(3.5 if layered else 0.0),
+                    degs=((-10, -6, 0, 4, 8, 12, 16, 20, 24) if layered else (-6, 0, 4, 8, 12, 16, 20, 24)),
+                    dz_range=(range(-20, 46, 5) if layered else range(-35, 21, 5)),
+                    dx_in_range=(range(-45, 31, 5) if layered else range(-15, 41, 5)),
                 )
                 if ok_par:
                     ok_neg = ok_pos = True
-                elif not layered:
+                elif layered:
+                    empurrados += empurrar_par_ombreiras_simetrico_bvh(
+                        p_verts, lr_idxs[0], lr_idxs[1], bvh_a,
+                        cx=cx, folga_eff=folga_alvo, s_corpo=s_corpo, z_teto_max=z_teto_max, z_piso_min=z_piso_min,
+                    )
+                    ok_neg = ok_pos = True
+                else:
                     fb_kw = dict(cx=cx, folga_tol=folga_eff - 0.0002, s_corpo=s_corpo, z_teto_max=z_teto_max, z_piso_min=z_piso_min, med_x_lim=0.74 * sh_half, abs_x_in_tgt=abs_x_in, w_med=0.0, degs=(-6, 0, 4, 8, 12, 16, 20, 24), dz_range=range(-35, 21, 5), dx_in_range=range(-15, 41, 5))
                     ok_neg = assentar_par_deltoide_bvh(p_verts, (), (), bvh_a, delt_neg["sh_half"], grupos=((-1.0, lr_idxs[0]),), **fb_kw)
                     ok_pos = assentar_par_deltoide_bvh(p_verts, (), (), bvh_a, delt_pos["sh_half"], grupos=((1.0, lr_idxs[1]),), **fb_kw)
-                else:
-                    ok_neg = ok_pos = False
             finally:
                 bm_a.free()
             peca_obj.data.update()
@@ -454,14 +452,12 @@ def posicionar_ombreiras_anatomico(
         empurrados += emp1
         if lr_idxs is not None and col_tri == 0 and pen_v == 0:
             mv_conf = conformar_ombreira_deltoide_bvh(
-                peca_obj, alvo_eff, rig_obj,
-                cx=cx, sh_half_neg=delt_neg["sh_half"], sh_half_pos=delt_pos["sh_half"],
-                sh_y=sh_y, sh_z=sh_z, elbow_z=elbow_z, sh_x_l=sh_x_l,
-                s_corpo=s_corpo, folga_eff=folga_alvo, z_teto_max=z_teto_max, z_piso_min=z_piso_min,
-                passes=(2 if layered else 3), med_x_frac=med_x_frac, a_x_frac=(0.65 if layered else 0.78),
-                sigma_ang=(0.45 if layered else 0.38), sigma_t_base=(0.045 if layered else 0.038),
-                max_shift_base=(0.042 if layered else 0.048), r_clamp_frac=(0.38 if layered else 0.42),
-                max_step_push=(0.008 if layered else 0.012), soldar_alvo=not layered,
+                peca_obj, alvo_eff, rig_obj, cx=cx, sh_half_neg=delt_neg["sh_half"], sh_half_pos=delt_pos["sh_half"],
+                sh_y=sh_y, sh_z=sh_z, elbow_z=elbow_z, sh_x_l=sh_x_l, s_corpo=s_corpo, folga_eff=folga_alvo,
+                z_teto_max=z_teto_max, z_piso_min=z_piso_min, passes=(2 if layered else 3), med_x_frac=med_x_frac,
+                a_x_frac=(0.65 if layered else 0.78), sigma_ang=(0.45 if layered else 0.38),
+                sigma_t_base=(0.045 if layered else 0.038), max_shift_base=(0.028 if layered else 0.048),
+                r_clamp_frac=(0.28 if layered else 0.42), max_step_push=(0.008 if layered else 0.012), soldar_alvo=not layered,
             )
             if mv_conf > 0:
                 emp_c, col_tri, pen_v, min_sd, dist_final = _garantir_colisao_dupla(peca_obj, alvo_eff, corpo_obj, folga_alvo, folga_eff, layered)
@@ -476,23 +472,25 @@ def posicionar_ombreiras_anatomico(
             empurrados += _conter_faixa_z_e_revalidar(peca_obj, alvo_eff, cx, folga_alvo, z_teto_max - 0.002, z_piso_min)
             emp3, col_tri, pen_v, min_sd, dist_final = _garantir_colisao_dupla(peca_obj, alvo_eff, corpo_obj, folga_alvo, folga_eff, layered)
             empurrados += emp3
+        col_s, dist_s = _medir_colisao_sobre(peca_obj, sobre_list) if layered else (0, 0.0)
+        if layered and col_s > 0:
+            empurrados += _garantir_zero_colisao_bvh(peca_obj, alvo_eff, folga_alvo)[0]
+            col_s, dist_s = _medir_colisao_sobre(peca_obj, sobre_list)
         col_tri, pen_v, min_sd, dist_final = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
         out: dict[str, Any] = {
-            "aplicado": True,
-            "metodo": "ombreiras_deltoide_outside_surface",
-            "espelhado": espelhado,
-            "folga_m": float(folga_eff),
-            "empurrados": int(empurrados),
-            "nao_manifold": int(nao_manifold),
-            "distancia_min_m": round(float(dist_final), 6),
-            "signed_dist_min_m": round(float(min_sd), 6),
-            "colisoes_tri": int(col_tri),
-            "penetracoes_verts": int(pen_v),
+            "aplicado": True, "metodo": "ombreiras_deltoide_outside_surface", "espelhado": espelhado,
+            "folga_m": float(folga_eff), "empurrados": int(empurrados), "nao_manifold": int(nao_manifold),
+            "distancia_min_m": round(float(dist_final), 6), "signed_dist_min_m": round(float(min_sd), 6),
+            "colisoes_tri": int(col_tri), "penetracoes_verts": int(pen_v),
         }
+        neg_v, pos_v = [v.co for v in peca_obj.data.vertices if v.co.x < cx], [v.co for v in peca_obj.data.vertices if v.co.x >= cx]
+        if neg_v and pos_v:
+            nx_c, ny_c = 0.5 * (min(p.x for p in neg_v) + max(p.x for p in neg_v)), 0.5 * (min(p.y for p in neg_v) + max(p.y for p in neg_v))
+            px_c, py_c = 0.5 * (min(p.x for p in pos_v) + max(p.x for p in pos_v)), 0.5 * (min(p.y for p in pos_v) + max(p.y for p in pos_v))
+            out.update({"lr_asym_x_m": round(abs((px_c - cx) - (cx - nx_c)), 6), "lr_asym_y_m": round(abs(py_c - ny_c), 6)})
         if layered:
-            col_s, dist_s = _medir_colisao_sobre(peca_obj, sobre_list)
-            out["colisoes_sobre_tri"] = int(col_s)
-            out["distancia_min_sobre_m"] = round(float(dist_s), 6)
+            out.update({"colisoes_sobre_tri": int(col_s), "distancia_min_sobre_m": round(float(dist_s), 6)})
+        _normalizar_densidade_uv_armadura(peca_obj)
         return out
     finally:
         _limpar_temp_sobre(peca_obj, alvo_comb, snap_sobre)

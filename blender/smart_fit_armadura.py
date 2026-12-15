@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from importlib import import_module
 from typing import Any, Sequence
 
 if __package__:
@@ -13,9 +14,7 @@ if __package__:
         _ilha_indices_bmesh, _limites_corpo_e_rig, _limpar_topologia_smart_fit,
     )
     from .smart_fit_elmo import _percentil
-    from .smart_fit_pares import (
-        medir_colisoes_corpo_bvh, resolver_colisoes_malha_bvh, separar_ponte_e_sombra_lr,
-    )
+    from .smart_fit_pares import medir_colisoes_corpo_bvh, resolver_colisoes_malha_bvh
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
@@ -26,9 +25,7 @@ else:
         _ilha_indices_bmesh, _limites_corpo_e_rig, _limpar_topologia_smart_fit,
     )
     from smart_fit_elmo import _percentil
-    from smart_fit_pares import (
-        medir_colisoes_corpo_bvh, resolver_colisoes_malha_bvh, separar_ponte_e_sombra_lr,
-    )
+    from smart_fit_pares import medir_colisoes_corpo_bvh, resolver_colisoes_malha_bvh
 
 __all__ = [
     "HAS_BPY", "ossos_permitidos_parte", "sign_lado_esquerdo_rig", "filtrar_pares_lado_lr",
@@ -277,6 +274,11 @@ def _finalizar_armadura(peca_obj, corpo_obj, folga_eff: float, metodo: str, *, f
     }
 
 
+def _normalizar_densidade_uv_armadura(peca_obj, grid: int = 448) -> int:
+    """Reempacota faces com razao UV/3D extrema apos deformacao Smart-Fit sem import circular."""
+    return import_module(".smart_fit_luvas_casca" if __package__ else "smart_fit_luvas_casca", __package__ or None)._garantir_densidade_uv_limpa(peca_obj, grid=grid)
+
+
 def _altura_peitoral_ombro(rig_obj, c_verts: Sequence[Any], info: dict[str, Any], folga_eff: float) -> tuple[float, float, float]:
     s_corpo, cx, hip_z, sh_z = info["s_corpo"], info["cx"], info["hip_z"], info["sh_z"]
     sh_half = max(abs(info["sh_x_l"] - cx), abs(info["sh_x_r"] - cx))
@@ -354,6 +356,7 @@ def posicionar_peitoral_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m:
         if mv > 0:
             emp2, col_tri, pen_v, min_sd, dist_final = _garantir_zero_colisao_bvh(peca_obj, corpo_obj, folga_eff)
             res.update({"empurrados": int(res["empurrados"]) + int(mv) + int(emp2), "colisoes_tri": int(col_tri), "penetracoes_verts": int(pen_v), "signed_dist_min_m": round(float(min_sd), 6), "distancia_min_m": round(float(dist_final), 6)})
+    _normalizar_densidade_uv_armadura(peca_obj)
     return res
 
 
@@ -368,48 +371,23 @@ def posicionar_calcas_anatomico(
     return _impl(peca_obj, corpo_obj, rig_obj=rig_obj, folga_m=folga_m, **kwargs)
 
 
-def posicionar_botas_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m: float = 0.008) -> dict[str, Any]:
-    """Separa L/R, corrige frente -Y/+Y por rotacao 180 XY e ajusta botas ao tornozelo/pe."""
-    if (prep := _preparar_armadura(peca_obj, corpo_obj, rig_obj, folga_m)) is None:
-        return {"aplicado": False, "motivo": "malha_vazia"}
-    info, sign_l, folga_eff = prep
-    c_verts, s_corpo, c_min_z, cx = info["c_verts"], info["s_corpo"], info["c_min_z"], info["cx"]
-    ankle_zs = [float(_bone_world_pos(rig_obj, b).z) for bn in ("Foot.L", "Foot.R", "LeftFoot", "RightFoot") if (b := _get_bone(rig_obj, bn)) is not None]
-    knee_zs = [float(_bone_world_pos(rig_obj, b).z) for bn in ("LowerLeg.L", "LowerLeg.R", "LeftLowerLeg", "RightLowerLeg") if (b := _get_bone(rig_obj, bn)) is not None]
-    calf_top_z = ((sum(ankle_zs) / len(ankle_zs)) + 0.65 * max((sum(knee_zs) / len(knee_zs)) - (sum(ankle_zs) / len(ankle_zs)), 0.12 * s_corpo)) if (ankle_zs and knee_zs) else (c_min_z + 0.36 * s_corpo)
-    if sum(1 for i in _ilha_indices_bmesh(peca_obj) if len(i) >= max(12, int(0.05 * len(peca_obj.data.vertices)))) < 2:
-        separar_ponte_e_sombra_lr(peca_obj, cortar_sombra_chao=True)
-    lado_l, lado_r = _dividir_ilhas_lr(peca_obj, sign_l)
-    verts, rotacionados = peca_obj.data.vertices, 0
-    for side, pfx, idxs, s_dir in (("L", "Left", lado_l, sign_l), ("R", "Right", lado_r, -sign_l)):
-        if not idxs:
-            continue
-        fb, llb = _get_bone(rig_obj, f"Foot.{side}", f"{pfx}Foot"), _get_bone(rig_obj, f"LowerLeg.{side}", f"{pfx}LowerLeg")
-        foot_bone_x = float(_bone_world_pos(rig_obj, fb).x) if fb is not None else (float(_bone_world_pos(rig_obj, llb, tail=True).x) if llb is not None else None)
-        b_side = [v for v in c_verts if c_min_z <= v.z <= calf_top_z and (v.x - cx) * s_dir > 0.01 * s_corpo]
-        b_side = ([v for v in b_side if abs(v.x - foot_bone_x) < 0.16 * s_corpo] or b_side) if foot_bone_x is not None else b_side
-        if not b_side:
-            b_side = [v for v in c_verts if c_min_z <= v.z <= calf_top_z] or c_verts
-        bxs, bys = sorted(float(v.x) for v in b_side), sorted(float(v.y) for v in b_side)
-        bw_x, heel_y, toe_y = max(_percentil(bxs, 0.98) - _percentil(bxs, 0.02), 0.06 * s_corpo), bys[0], bys[-1]
-        bd_y, foot_cx, foot_cy = max(toe_y - heel_y, 0.14 * s_corpo), 0.5 * (bxs[0] + bxs[-1]), 0.5 * (heel_y + toe_y)
-        p_side = [verts[i] for i in idxs]
-        pxs_s, pys_s, p_zs = sorted(float(v.co.x) for v in p_side), sorted(float(v.co.y) for v in p_side), [float(v.co.z) for v in p_side]
-        px0, px1, py0, py1 = _percentil(pxs_s, 0.02), _percentil(pxs_s, 0.98), _percentil(pys_s, 0.02), _percentil(pys_s, 0.98)
-        pz_min, p_h, p_cx, p_cy = min(p_zs), max(max(p_zs) - min(p_zs), 1e-4), 0.5 * (px0 + px1), 0.5 * (py0 + py1)
-        low_ys, high_ys = [float(v.co.y) for v in p_side if v.co.z <= pz_min + 0.30 * p_h], [float(v.co.y) for v in p_side if v.co.z >= pz_min + 0.70 * p_h]
-        if low_ys and high_ys and ((sum(low_ys) / len(low_ys)) - (sum(high_ys) / len(high_ys))) < -0.015 * p_h:
-            rotacionados += 1
-            for v in p_side:
-                v.co.x, v.co.y = 2.0 * p_cx - v.co.x, 2.0 * p_cy - v.co.y
-            pys_s = sorted(float(v.co.y) for v in p_side)
-        pw_x, pd_y = max(px1 - px0, 0.5 * (pxs_s[-1] - pxs_s[0]), 1e-4), max(py1 - py0, 0.5 * (pys_s[-1] - pys_s[0]), 1e-4)
-        sx, sy, sz = _clamp((bw_x + 2.0 * folga_eff + 0.018 * s_corpo) / pw_x, 0.50, 1.80), _clamp((bd_y + 2.0 * folga_eff + 0.030 * s_corpo) / pd_y, 0.50, 1.80), _clamp(max(calf_top_z - c_min_z, 0.14 * s_corpo) / p_h, 0.50, 1.80)
-        y_front_req, y_heel_req = toe_y + folga_eff + 0.008 * s_corpo - (pys_s[-1] - p_cy) * sy, heel_y - folga_eff - 0.004 * s_corpo + (p_cy - pys_s[0]) * sy
-        y_target = _clamp(foot_cy, y_front_req, y_heel_req) if y_front_req <= y_heel_req else y_front_req
-        for v in p_side:
-            v.co.x, v.co.y, v.co.z = foot_cx + (v.co.x - p_cx) * sx, y_target + (v.co.y - p_cy) * sy, c_min_z + (v.co.z - pz_min) * sz
-    return _finalizar_armadura(peca_obj, corpo_obj, folga_eff, "botas_anatomico", floor_z=c_min_z, rotacionados_180=int(rotacionados))
+def _botas_mod():
+    return import_module(".smart_fit_botas" if __package__ else "smart_fit_botas", __package__ or None)
+
+
+def _limpar_casca_e_sola_botas(peca_obj, limite_triangulos: int | None = None) -> bool:
+    """Delega limpeza de cavidade/sola de botas para ``smart_fit_botas``."""
+    return _botas_mod()._limpar_casca_e_sola_botas(peca_obj, limite_triangulos=limite_triangulos)
+
+
+def _alargar_sola_botas_xy(corpo_obj, foot_centers: Sequence[tuple[Sequence[Any], float, float]], c_min_z: float, s_corpo: float, folga_eff: float) -> None:
+    """Delega alargamento lateral da sola em XY para ``smart_fit_botas``."""
+    _botas_mod()._alargar_sola_botas_xy(corpo_obj, foot_centers, c_min_z, s_corpo, folga_eff)
+
+
+def posicionar_botas_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m: float = 0.008, **kwargs: Any) -> dict[str, Any]:
+    """Separa L/R, corrige frente -Y/+Y por rotacao 180 XY e ajusta botas ao tornozelo/pe via ``smart_fit_botas``."""
+    return _botas_mod().posicionar_botas_anatomico(peca_obj, corpo_obj, rig_obj=rig_obj, folga_m=folga_m, **kwargs)
 
 
 def _segmento_braco_luva(rig_obj, side: str, pfx: str, s_dir: float, c_verts: Sequence[Any], cx: float, cy: float, hip_z: float, sh_z: float, s_corpo: float):

@@ -115,7 +115,7 @@ def test_tier1_migrate_spec1_to_spec6_json(e2e_sandbox, write_spec) -> None:
     assert rc_dry == 0, err_dry
     assert isinstance(dry, dict)
     assert dry["de"] == "forge3d/spec@1"
-    assert dry["para"] == "forge3d/spec@6"
+    assert dry["para"] == "forge3d/spec@7"
     assert dry["valido"] is True
     assert dry["escrito"] is None
     assert len(dry["mudancas"]) >= 1
@@ -125,7 +125,7 @@ def test_tier1_migrate_spec1_to_spec6_json(e2e_sandbox, write_spec) -> None:
     assert rc_out == 0, err_out
     assert isinstance(written, dict) and written["escrito"] == str(out_path)
     migrated = yaml.safe_load(out_path.read_text(encoding="utf-8"))
-    assert migrated["schema"] == "forge3d/spec@6"
+    assert migrated["schema"] == "forge3d/spec@7"
 
 
 def test_tier1_export_r15_json(e2e_sandbox, write_spec) -> None:
@@ -372,5 +372,6 @@ def test_tier2_doctor_json_reports_spec_and_manifest_v7(e2e_sandbox) -> None:
     checks = {c["nome"]: c for c in payload["checks"]}
     schemas_check = checks["schemas"]
     assert schemas_check["ok"] is True
-    assert "spec@1..@6" in schemas_check["detalhe"]
-    assert "manifest@1..@7" in schemas_check["detalhe"]
+    assert "spec@1..@7" in schemas_check["detalhe"]
+    assert "manifest@1..@8" in schemas_check["detalhe"]
+    assert "motion_clip@1" in schemas_check["detalhe"]

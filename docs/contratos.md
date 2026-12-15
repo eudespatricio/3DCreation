@@ -15,27 +15,29 @@
 | Encoding | UTF-8, LF. JSON de saída com chaves ordenadas e sem espaços variáveis (hash estável) |
 | Relógio | `created_at` em UTC ISO-8601; nunca entra na chave de cache |
 
-## 2. `spec@1`..`spec@6` — a entrada
+## 2. `spec@1`..`spec@7` — a entrada
 
 Exemplo canônico: [`../examples/lote_01.yaml`](../examples/lote_01.yaml). O kit P3-D usa
 [`../examples/lote_03_kit.yaml`](../examples/lote_03_kit.yaml) (`spec@2`), criaturas/montarias v0.7
 usam [`../examples/lote_12_creatures_mounts.yaml`](../examples/lote_12_creatures_mounts.yaml) (`spec@5`),
-e cenas calibradas a 80 % AA usam [`../examples/lote_13_scene_budget_aa.yaml`](../examples/lote_13_scene_budget_aa.yaml) (`spec@6`).
+cenas calibradas a 80 % AA usam [`../examples/lote_13_scene_budget_aa.yaml`](../examples/lote_13_scene_budget_aa.yaml) (`spec@6`),
+e lotes com animação externa MoCap/BVH usam [`../examples/lote_16_mocap.yaml`](../examples/lote_16_mocap.yaml) (`spec@7`).
 
-Cada revisão é superset aditivo da anterior (`spec@6` é o contrato corrente; `@1`–`@5` continuam
+Cada revisão é superset aditivo da anterior (`spec@7` é o contrato corrente; `@1`–`@6` continuam
 aceitos na leitura e o validador seleciona o schema pelo campo `schema`): `spec@2` adiciona `parte`,
 `spec@3` adiciona `modular`, `spec@4` adiciona `estilo` por item, `retopologia`, `quadriflow_faces` e
 `modo_rig_roblox`, `spec@5` adiciona criaturas/montarias (`criatura_quadrupede`, `criatura_alada`,
 `montaria`), novas partes (`mochila`, `orbe`, `sela`, `asas`), `material_procedural`,
-`suavizacao_normais`, `provider_conceito`, `clipes` e `sockets`, e `spec@6` adiciona `orcamento_cena`
+`suavizacao_normais`, `provider_conceito`, `clipes` e `sockets`, `spec@6` adiciona `orcamento_cena`
 (Gate G11), `roblox_render`, `detalhe_alto` (Cycles High→Low), `pbr_zonas`, `smart_fit`, `alpha_cards`,
-`quantidade_cena`, `render_fidelity_roblox`, qualidade `ultra` e o rig `godot-humanoid-aa@1` (56 ossos).
+`quantidade_cena`, `render_fidelity_roblox`, qualidade `ultra` e o rig `godot-humanoid-aa@1` (56 ossos),
+e **`spec@7`** estende `animacoes[]` para suportar clipes externos `bvh` e `motion_clip` (`origem`, `sha256`, `in_place`, `faixa_s`, `licenca`) com retargeting determinístico em CPU (D145).
 
 ### Raiz
 
 | Campo | Tipo | Obrig. | Regra |
 |---|---|---|---|
-| `schema` | string | sim | `forge3d/spec@1` \| `spec@2` \| `spec@3` \| `spec@4` \| `spec@5` \| `spec@6` |
+| `schema` | string | sim | `forge3d/spec@1` \| `spec@2` \| `spec@3` \| `spec@4` \| `spec@5` \| `spec@6` \| `spec@7` |
 | `projeto` | string | sim | slug `^[a-z][a-z0-9_-]*$` |
 | `perfil` | string | sim | `godot4` \| `godot4-aa` \| `roblox-r15` \| `roblox-aa-80` \| caminho para YAML de perfil |
 | `destino_exportacao` | string | sim | sob allowlist (D23); `~` é expandido; recusa `/mnt/*` e UNC |
@@ -73,6 +75,7 @@ nunca aparece em manifesto publicado (I14).
 | `auto_rig` | boolean | não | default `false`; exige `tipo` humanoide/criatura/montaria |
 | `esqueleto` | string | não | `godot-humanoid@1` \| `godot-humanoid-aa@1` \| `r15@1` \| `quadruped@1` \| `winged_mount@1`; default do perfil por `tipo` |
 | `animacoes_base` | string[] | não | clipes procedurais embutidos no `.glb` (até 8; D66/G10); exige `auto_rig: true` |
+| `animacoes` | objeto[] | não | `@7`: clipes declarativos `{nome, formato: keyframe\|glb_clip\|bvh\|motion_clip, alvo?, loop?, origem?, sha256?, in_place?, faixa_s?, licenca?}`; `bvh`/`motion_clip` exigem `origem` em ext4 (I12), `licenca` comercial (I7/D18) e `sha256` sob isolamento estrito (B22) |
 | `clipes` | string[] | não | `@5`+: subconjunto dos 17 clipes procedurais biomecânicos (`idle`, `walk`, `run`, `jump`, `attack`, `slash_combo`, `cast`, `block`, `hit`, `death`, `ride_idle`, `ride_fly`, `gallop`, `wing_flap`, `glide`, `bite`, `roar`) |
 | `sockets` | string[] | não | `@5`+: `Hand.R`, `Hand.L`, `Back`, `Head`, `Shoulder.L`, `Shoulder.R`, `MountSeat` |
 | `detalhe_alto` | objeto | não | `@6`: `{ativo, subdiv_niveis, chanfro_bevel_m, crease_angulo_graus, ao_cavidade_forca}` (bake Cycles High→Low) |
@@ -103,20 +106,20 @@ nunca aparece em manifesto publicado (I14).
 | B12 | `parte` de vestuário/armadura exige `personagem_humanoide`; `arma`/`escudo` exige `prop_equipavel` | erro |
 | B13 | `parte: capa` e acessórios rígidos exigem `auto_rig: false` (salvo `skinned: true` em armadura) | erro |
 
-## 3. `manifest@1`..`manifest@7` — a saída
+## 3. `manifest@1`..`manifest@8` — a saída
 
 Viaja **junto** do asset, no destino. É o que permite o jogo validar sem ter o Forge3D instalado.
 `@2` acrescenta `unidades_export` (D62), `@3` acrescenta `animacoes` (D67), `@4` acrescenta papéis
 `orm`/`roughness`/`metallic`/`manifesto` e metadados PBR/QC V2, `@5` acrescenta `orientacao_export`,
 `sockets` locais de osso, `sombreamento` e rigs de criaturas/montarias, `@6` acrescenta rig
 `godot-humanoid-aa@1` 56 ossos, `detalhe_alto`, `pbr_zonas`, `smart_fit`, `alpha_cards`,
-`roblox_render` e Gate G11, e **`@7` é o contrato corrente** (D134: papel `partes_combinadas`,
-`rig.partes_combinadas`, `partes[].centro_bbox` e Gate formal **G16** em `qc.gates`); `@1`–`@6`
-continuam aceitos na leitura.
+`roblox_render` e Gate G11, `@7` acrescenta papel `partes_combinadas`, `rig.partes_combinadas`,
+`partes[].centro_bbox` e Gate formal **G16** em `qc.gates` (D134), e **`@8` é o contrato corrente**
+(D145: `animacoes[]` com `loop`, `origem_animacao` ∈ `procedural|keyframe|glb_clip|bvh|motion_clip` e `maxItems: 64`); `@1`–`@7` continuam aceitos na leitura.
 
 | Campo | Tipo | Conteúdo |
 |---|---|---|
-| `schema` | string | `forge3d/manifest@1`..`@6` (legados) · `@7` (corrente) |
+| `schema` | string | `forge3d/manifest@1`..`@7` (legados) · `@8` (corrente) |
 | `asset_id` / `projeto` / `perfil` / `rota` | string | identidade, alvo e técnica de geração |
 | `tags` | string[] | rótulos do item; consultáveis por `forge3d query --tag` |
 | `spec_hash` | string | `sha256:` do spec canônico que originou o asset |
@@ -128,7 +131,7 @@ continuam aceitos na leitura.
 | `orientacao_export` | objeto | `@5`+: `{frente_gltf, cima_gltf, direita_gltf, det_matriz}` (`-Z`, `+Y`, `+X`, `1`) |
 | `sockets` | objeto[] | `@5`+: `{nome, osso, posicao_local, rotacao_quat_wxyz, frente_local}` |
 | `sombreamento` | objeto | `@5`+: `{smooth_normals, angulo_graus, weighted_normals, quadriflow_aplicado}` |
-| `animacoes` | objeto[] | `@3`+: `{nome, duracao_s, ossos}` — clipes embutidos no glb (vazio se não há) |
+| `animacoes` | objeto[] | `@3`+: `{nome, duracao_s, ossos, loop?, origem_animacao?}` (`@8`: `loop` bool, `origem_animacao`, `maxItems: 64`) — clipes embutidos no glb |
 | `rig` | objeto\|null | `{esqueleto, ossos, modo_rig_roblox?, modo?, partes_combinadas?, ancoras?}` (`godot-humanoid@1`, `godot-humanoid-aa@1`, `r15@1`, `quadruped@1`, `winged_mount@1`; `@7`: `partes_combinadas` aponta o GLB combinado R15) |
 | `anexo` | objeto\|null | `{parte, osso, attachment_roblox, skinned?}` — peças modulares e armaduras (D88) |
 | `partes` | objeto[] | `{nome, papel?, junta?, pivo?, ancora?, centro_bbox?, bbox?, triangulos?, arquivo?}` (`@7` inclui `centro_bbox[3]` por parte R15) |
@@ -146,11 +149,13 @@ Schema completo: [`../schemas/manifest.v1.schema.json`](../schemas/manifest.v1.s
 [`../schemas/manifest.v4.schema.json`](../schemas/manifest.v4.schema.json) ·
 [`../schemas/manifest.v5.schema.json`](../schemas/manifest.v5.schema.json) ·
 [`../schemas/manifest.v6.schema.json`](../schemas/manifest.v6.schema.json) ·
-[`../schemas/manifest.v7.schema.json`](../schemas/manifest.v7.schema.json);
+[`../schemas/manifest.v7.schema.json`](../schemas/manifest.v7.schema.json) ·
+[`../schemas/manifest.v8.schema.json`](../schemas/manifest.v8.schema.json);
 exemplos: [`../examples/manifest.exemplo.json`](../examples/manifest.exemplo.json),
 [`../examples/manifest.exemplo.v2.json`](../examples/manifest.exemplo.v2.json),
-[`../examples/manifest.exemplo.v6.json`](../examples/manifest.exemplo.v6.json) e
-[`../examples/manifest.exemplo.v7.json`](../examples/manifest.exemplo.v7.json).
+[`../examples/manifest.exemplo.v6.json`](../examples/manifest.exemplo.v6.json),
+[`../examples/manifest.exemplo.v7.json`](../examples/manifest.exemplo.v7.json) e
+[`../examples/manifest.exemplo.v8.json`](../examples/manifest.exemplo.v8.json).
 
 ### 3.1 `unidades_export` (manifest@2, D62)
 
@@ -186,10 +191,22 @@ abrir o arquivo. Medido em 11/11/2026:
 ]
 ```
 
-- o G10 exige que todo clipe pedido em `animacoes_base` exista, dure mais de 0,2 s e **mova** pelo
+- o G10 exige que todo clipe pedido em `animacoes_base`/`clipes`/`animacoes` exista, dure mais de 0,2 s e **mova** pelo
   menos um osso do rig (não basta o canal existir — o export amostra todos os ossos);
-- o `verify` republica o G10 com a lista de clipes do manifesto: um glb sem o clipe declarado reprova;
-- `manifest@1`/`@2` continuam válidos sem o campo; quem lê `@3` pode confiar que a lista é a verdade.
+- o `verify` reexecuta o G10 com a lista de clipes e `loop` do manifesto (`@8` preserva `loop` e `origem_animacao`, até `64` clipes);
+- `manifest@1`/`@2` continuam válidos sem o campo; quem lê `@8` pode confiar em `loop` e `origem_animacao` (consumidos também pelos sidecars `.glb.import` do Godot 4 e pelo Gate G14 do Roblox).
+
+### 3.3 `motion_clip@1` — clipe intermediário canônico de MoCap (D145)
+
+Schema: [`../schemas/motion_clip.v1.schema.json`](../schemas/motion_clip.v1.schema.json); exemplo:
+[`../examples/clip_walk.motion.json`](../examples/clip_walk.motion.json). Desacopla captura/importação
+offline (`forge3d capture-anim` / `forge3d import-anim`) do retargeting determinístico em CPU (`forge3d run`):
+
+- Referencial fixo `espaco_coordenadas`: `{up: "+Z", frente: "+Y", direita: "+X", mao: "right"}` e `pose_rest_referencia` (`apose_45` \| `tpose` \| `natural_14` \| `custom`).
+- Amostras `frames[]`: `{t_s, rotacoes_quat_wxyz, deslocamento_raiz_m, confianca?, contato_pe?}` + metadados `fps`, `duracao_s`, `loop`, `in_place`, `ossos_semanticos`, `confianca` e `proveniencia` (`origem_sha256`, `extrator`, `faixa_s?`, `licenca`).
+- Comandos dedicados:
+  - `forge3d capture-anim <video> --extrator mediapipe --out <clip.motion.json> [--nome] [--fps] [--faixa] [--in-place|--no-in-place] [--loop|--no-loop] [--device auto|cpu|gpu] [--suavizar|--no-suavizar] [--json]`
+  - `forge3d import-anim <origem> --out <saida> [--formato auto|bvh|motion_clip] [--perfil] [--alvo <rig.glb>] [--nome] [--faixa] [--in-place|--no-in-place] [--loop|--no-loop] [--licenca] [--suavizar] [--modo-rig motor6d|bone] [--manifesto <man.json>] [--json]`
 
 ## 4. Saída do CLI (`--json`)
 
@@ -311,8 +328,16 @@ publicação pelo Gate G11 e estimáveis via `forge3d plan <lote> --scene-budget
 `Precise`, `strip_embedded_textures_glb`), `detalhe_alto` (bake Cycles High→Low com chanfro `use_clamp_overlap`
 e AO de cavidade), `pbr_zonas` (múltiplos presets PBR num único material/SurfaceAppearance), `smart_fit`
 (encaixe BVH com folga `0,0015 m`, conformação Laplaciana, recorte oculto e `auto_grip` PCA), `alpha_cards` e
-`quantidade_cena`. `forge3d migrate <lote>` reescreve `schema:` até `forge3d/spec@6` mantendo comentários e
+`quantidade_cena`. `forge3d migrate <lote>` reescreve `schema:` até `forge3d/spec@7` mantendo comentários e
 validando o resultado sem inventar valores.
+
+### spec@7 — animações MoCap externas (`bvh` / `motion_clip`) e `manifest@8` (D145)
+
+Aditivo sobre `spec@6`: `animacoes[]` aceita `formato: bvh | motion_clip` (além de `keyframe`/`glb_clip`),
+`origem` em ext4 (I12), `sha256` obrigatório sob isolamento estrito (B22), `in_place`, `faixa_s: [ini, fim]`
+e `licenca` comercial (SPDX ou `{modelo, uso_comercial, notice?}`, bloqueando extratores restritos via `FORGE-E-LICENCA`).
+O `sha256` da origem e os parâmetros de recorte/loop entram na chave de cache (`D6`). A saída publica
+`manifest@8` com `animacoes[].loop`, `animacoes[].origem_animacao` e `maxItems: 64`.
 
 ## 7. Compatibilidade
 

@@ -11,11 +11,13 @@ import bpy
 from mathutils import Vector
 
 if __package__:
+    from . import kitbash_weld_helper as _kbw
     from .postprocess_scene import _selecionar, malha_triangulada
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
+    import kitbash_weld_helper as _kbw
     from postprocess_scene import _selecionar, malha_triangulada
 
 
@@ -452,7 +454,7 @@ def _eh_casca_fina_oca(obj, voxel_size: float) -> bool:
     return bool(p50 < max(voxel_size * 2.5, 0.004 * max_ext))
 
 
-def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float) -> None:
+def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float, *, permitir_solidify: bool = True) -> None:
     exts = _extensoes_mesh(obj.data)
     max_ext = max(exts) if exts else 0.0
     eh_folha_fina = max_ext > 1e-6 and (min(exts) / max_ext) < 0.08
@@ -475,7 +477,7 @@ def _rodar_tentativa_voxel(obj, sw_ref, voxel_size: float) -> None:
 
     # Nunca usar holes_fill(sides=0) antes do voxel em malhas com bordas abertas grandes:
     # isso estica "lonas/teias" entre antenas, colunas e telhados. Solidify fino preserva 100% da silhueta.
-    usou_solidify = eh_folha_fina or eh_casca_fina or bo_inicial > 0 or forcar_retry
+    usou_solidify = permitir_solidify and (eh_folha_fina or eh_casca_fina or bo_inicial > 0 or forcar_retry)
     if usou_solidify:
         mod_sol = obj.modifiers.new("forge3d_voxel_solidify", "SOLIDIFY")
         if eh_casca_fina:
@@ -524,7 +526,7 @@ def _trocar_mesh_seguro(obj, nova_mesh) -> None:
 
 
 def _remesh_voxel_preservando_partes(
-    obj, *, eh_organico: bool = True, max_encolhimento_h: float = 0.10, aplicar_csmooth: bool = True
+    obj, *, eh_organico: bool = True, max_encolhimento_h: float = 0.10, aplicar_csmooth: bool = True, permitir_solidify: bool = True
 ) -> bool:
     """Limpa nao-manifold via Voxel+Shrinkwrap (Solidify so em folha aberta/borda irrecuperavel), guardando oco."""
     if not eh_organico or not (obj and getattr(obj, "type", None) == "MESH" and obj.data and obj.data.vertices and obj.data.polygons):
@@ -547,7 +549,7 @@ def _remesh_voxel_preservando_partes(
         for idx, vs in enumerate((voxel_base, max(0.001, voxel_base * 0.7))):
             if idx > 0:
                 _trocar_mesh_seguro(obj, backup_mesh.copy())
-            _rodar_tentativa_voxel(obj, sw_ref, vs)
+            _rodar_tentativa_voxel(obj, sw_ref, vs, permitir_solidify=permitir_solidify)
             cur_exts = _extensoes_mesh(obj.data)
             encolheu = (not obj.data.polygons) or any(cur < (1.0 - max_encolhimento_h) * orig for cur, orig in zip(cur_exts, orig_exts) if orig > 1e-4)
             cur_fill, _cur_comps = _aabb_fill_e_comps_bm(obj)
@@ -992,12 +994,153 @@ def _solidificar_capa_aberta_low(obj) -> bool:
         return False
 
 
-def _tentar_voxel_pre_dec(obj, backup_pre_dec, *, aplicar_csmooth: bool) -> tuple[bool, None]:
+def _remesh_voxel_partes_vazadas(obj, *, vdiv: float = 180.0) -> bool:
+    """Remesha por componente apenas partes sujas de props vazados, preservando partes limpas."""
+    if obj is None or getattr(obj, "type", None) != "MESH" or getattr(obj, "data", None) is None or not obj.data.polygons:
+        return False
+    backup = obj.data.copy()
+    extra_names: list[str] = []
+    sucesso = False
+    estava_linkado = obj.name in bpy.context.scene.objects
+    if not estava_linkado:
+        bpy.context.collection.objects.link(obj)
+
+    def _limpar_scraps_e_normais(alvo) -> None:
+        bm_s = bmesh.new()
+        try:
+            bm_s.from_mesh(alvo.data)
+            bm_s.faces.ensure_lookup_table()
+            if (tot_s := len(bm_s.faces)) > 0:
+                comps_s = _componentes_faces_bm(bm_s)
+                maior_s = max((len(c) for c in comps_s), default=0)
+                lixo = [f for c in comps_s if len(c) < maior_s and len(c) < 0.02 * float(tot_s) for f in c]
+                if lixo and len(lixo) < tot_s:
+                    bmesh.ops.delete(bm_s, geom=lixo, context="FACES")
+                    _limpar_soltos_bm(bm_s)
+                if bm_s.faces:
+                    bmesh.ops.recalc_face_normals(bm_s, faces=list(bm_s.faces))
+                bm_s.to_mesh(alvo.data)
+                alvo.data.update()
+        finally:
+            bm_s.free()
+
+    try:
+        _kbw.sellar_costuras_kitbash(obj, permitir_vazado=True, commit_se_conflito=True)
+        diag_all = math.sqrt(sum(x * x for x in _extensoes_mesh(obj.data)))
+        if diag_all <= 1e-6:
+            return False
+        antes_objs = set(bpy.data.objects)
+        if getattr(obj, "mode", "OBJECT") != "OBJECT" and hasattr(bpy.ops.object, "mode_set"):
+            bpy.ops.object.mode_set(mode="OBJECT")
+        _selecionar(obj)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.separate(type="LOOSE")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        novos = [o for o in bpy.data.objects if o not in antes_objs and o.type == "MESH"]
+        extra_names.extend(o.name for o in novos)
+        parts = [obj] + novos
+        tot_f = sum(len(p.data.polygons) for p in parts)
+        max_f = max((len(p.data.polygons) for p in parts), default=0)
+        kept: list[tuple] = []
+        for p in parts:
+            dg_p = math.sqrt(sum(x * x for x in _extensoes_mesh(p.data)))
+            nf_p = len(p.data.polygons)
+            if nf_p < max_f and nf_p < max(12, int(0.005 * tot_f)) and dg_p < 0.15 * diag_all:
+                if p is not obj:
+                    m_p = p.data
+                    bpy.data.objects.remove(p, do_unlink=True)
+                    if m_p is not None and m_p.users == 0:
+                        bpy.data.meshes.remove(m_p)
+            else:
+                kept.append((p, dg_p))
+        sujas, limpas = [], []
+        for p, dg_p in kept:
+            nm_p, _nv_p, bnd_p = _contar_topo_bm(p, weld_dist=0.0)
+            if nm_p > 0 or bnd_p > 0 or _tem_conflito_winding_bm(p, weld_dist=1.8e-5):
+                sujas.append((p, dg_p))
+            else:
+                limpas.append(p)
+        if not sujas or not limpas or max(dg_p for _, dg_p in sujas) >= 0.75 * diag_all:
+            return False
+        sujas_ok = []
+        for p, dg_p in sujas:
+            vs = max(0.0005, dg_p / float(vdiv))
+            p_bkp = p.data.copy()
+            try:
+                mod_vx = p.modifiers.new("forge3d_part_vx", "REMESH")
+                mod_vx.mode, mod_vx.voxel_size = "VOXEL", vs
+                if hasattr(mod_vx, "use_smooth_shade"):
+                    mod_vx.use_smooth_shade = True
+                _aplicar_mod(p, mod_vx)
+                _limpar_scraps_e_normais(p)
+                nm_c, _nv_c, bnd_c = _contar_topo_bm(p, weld_dist=0.0)
+                if len(p.data.polygons) < 4 or nm_c > 0 or bnd_c > 0 or _tem_conflito_winding_bm(p, weld_dist=1.8e-5):
+                    _trocar_mesh_seguro(p, p_bkp.copy())
+                    mod_sol = p.modifiers.new("forge3d_part_sol", "SOLIDIFY")
+                    mod_sol.thickness, mod_sol.offset = vs, 0.0
+                    _aplicar_mod(p, mod_sol)
+                    mod_vx2 = p.modifiers.new("forge3d_part_vx2", "REMESH")
+                    mod_vx2.mode, mod_vx2.voxel_size = "VOXEL", vs
+                    if hasattr(mod_vx2, "use_smooth_shade"):
+                        mod_vx2.use_smooth_shade = True
+                    _aplicar_mod(p, mod_vx2)
+                    _limpar_scraps_e_normais(p)
+            finally:
+                if p_bkp.users == 0:
+                    bpy.data.meshes.remove(p_bkp)
+            if len(p.data.polygons) >= 4:
+                sujas_ok.append(p)
+        if not sujas_ok:
+            return False
+        vivos = limpas + sujas_ok
+        kept_objs = ([obj] if obj in vivos else []) + [o for o in vivos if o is not obj]
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in kept_objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = kept_objs[0]
+        if len(kept_objs) > 1:
+            bpy.ops.object.join()
+        alvo = kept_objs[0]
+        if alvo is not obj:
+            _trocar_mesh_seguro(obj, alvo.data.copy())
+            m_a = alvo.data
+            bpy.data.objects.remove(alvo, do_unlink=True)
+            if m_a is not None and m_a.users == 0:
+                bpy.data.meshes.remove(m_a)
+        if len(obj.data.polygons) < 4:
+            return False
+        nm_f, _nv_f, bnd_f = _contar_topo_bm(obj, weld_dist=1.8e-5)
+        if nm_f > 0 or bnd_f > 0 or _tem_conflito_winding_bm(obj, weld_dist=1.8e-5):
+            return False
+        sucesso = True
+        return True
+    finally:
+        for nm_e in extra_names:
+            o_e = bpy.data.objects.get(nm_e)
+            if o_e is not None and o_e is not obj:
+                m_e = o_e.data
+                bpy.data.objects.remove(o_e, do_unlink=True)
+                if m_e is not None and m_e.users == 0:
+                    bpy.data.meshes.remove(m_e)
+        if not sucesso:
+            _trocar_mesh_seguro(obj, backup)
+        elif backup.users == 0:
+            bpy.data.meshes.remove(backup)
+        if not estava_linkado and obj.name in bpy.context.collection.objects:
+            bpy.context.collection.objects.unlink(obj)
+
+
+def _tentar_voxel_pre_dec(
+    obj, backup_pre_dec, *, aplicar_csmooth: bool, permitir_solidify: bool = True, tentar_partes_vazadas: bool = False
+) -> tuple[bool, None]:
     """Restaura backup pre-decimate, tenta voxel remesh e cai para a malha decimada se falhar."""
     dec_backup = obj.data.copy() if backup_pre_dec is not None else None
     if backup_pre_dec is not None:
         _trocar_mesh_seguro(obj, backup_pre_dec)
-    if _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=aplicar_csmooth):
+    if (tentar_partes_vazadas and _remesh_voxel_partes_vazadas(obj)) or _remesh_voxel_preservando_partes(
+        obj, eh_organico=True, aplicar_csmooth=aplicar_csmooth, permitir_solidify=permitir_solidify
+    ):
         if dec_backup is not None and dec_backup.users == 0:
             bpy.data.meshes.remove(dec_backup)
         return True, None
@@ -1006,7 +1149,7 @@ def _tentar_voxel_pre_dec(obj, backup_pre_dec, *, aplicar_csmooth: bool) -> tupl
     return False, None
 
 
-def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_fn=None, eh_organico: bool | None = None, angulo_sharp_graus: float = 38.0, permitir_bordas_abertas: bool = False) -> int:
+def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_fn=None, eh_organico: bool | None = None, angulo_sharp_graus: float = 38.0, permitir_bordas_abertas: bool = False, permitir_vazado: bool | None = None) -> int:
     _ = taubin_fn
     if (not permitir_bordas_abertas) and bool(obj.get("forge3d_capa_tubo_aberto")):
         if _solidificar_capa_aberta_low(obj):
@@ -1027,8 +1170,13 @@ def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_f
             if alvo_tris > 0 and malha_triangulada(obj) > alvo_tris:
                 _decimar_progressivo(obj, alvo_tris, proteger_cabeca_maos and eh_org_flag, preservar_arestas=not eh_org_flag)
         return malha_triangulada(obj)
+    permitir_vazado_eff = bool(permitir_vazado) if permitir_vazado is not None else bool(hasattr(obj, "get") and obj.get("_forge3d_permitir_vazado"))
+    vazado_estanque = False
+    if permitir_vazado_eff and not permitir_bordas_abertas:
+        nm_vz, _nv_vz, bnd_vz = _contar_topo_bm(obj, weld_dist=0.0)
+        vazado_estanque = (bnd_vz == 0 and nm_vz == 0 and not _tem_conflito_winding_bm(obj))
     casca_vai_voxel = False
-    if not permitir_bordas_abertas:
+    if not permitir_bordas_abertas and not vazado_estanque:
         raw_nm, _rv, raw_open = _contar_topo_bm(obj, weld_dist=0.0)
         w_nm, _wv, w_open = _contar_topo_bm(obj, weld_dist=1.8e-5)
         exts_pre = _extensoes_mesh(obj.data)
@@ -1044,16 +1192,37 @@ def decimar(obj, alvo_tris: int, proteger_cabeca_maos: bool = False, *, taubin_f
         exts_hs = _extensoes_mesh(obj.data)
         espesso_hs = max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.035
         tem_conflito_pre = (not permitir_bordas_abertas) and _tem_conflito_winding_bm(obj)
-        precisa_voxel_hs = forcar_voxel_retry or casca_vai_voxel or (espesso_hs and tem_conflito_pre) or (
-            max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.08 and _contar_topo_bm(obj, weld_dist=1.8e-5)[2] >= 20
+        precisa_voxel_hs = (not vazado_estanque) and (
+            forcar_voxel_retry or casca_vai_voxel or (espesso_hs and tem_conflito_pre) or (
+                max(exts_hs) > 1e-6 and (min(exts_hs) / max(exts_hs)) >= 0.08 and _contar_topo_bm(obj, weld_dist=1.8e-5)[2] >= 20
+            )
         )
-        voxel_hs = _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=False) if (not permitir_bordas_abertas and precisa_voxel_hs) else False
+        voxel_hs = (
+            (
+                (permitir_vazado_eff and _remesh_voxel_partes_vazadas(obj))
+                or _remesh_voxel_preservando_partes(obj, eh_organico=True, aplicar_csmooth=False, permitir_solidify=True)
+            )
+            if (not permitir_bordas_abertas and precisa_voxel_hs)
+            else False
+        )
         backup_hs = obj.data.copy() if (not permitir_bordas_abertas and not voxel_hs and obj.data is not None) else None
         try:
             _marcar_arestas_sharp(obj, angulo_sharp_graus)
             _decimar_progressivo(obj, alvo_tris, False, preservar_arestas=True)
-            if (not permitir_bordas_abertas) and (not voxel_hs) and espesso_hs and (tem_conflito_pre or _tem_conflito_winding_bm(obj) or _contar_topo_bm(obj, weld_dist=1.8e-5)[2] > 0):
-                ok_fb, backup_hs = _tentar_voxel_pre_dec(obj, backup_hs, aplicar_csmooth=False)
+            if permitir_vazado_eff and not permitir_bordas_abertas:
+                nm_pd, _nv_pd, bnd_pd = _contar_topo_bm(obj, weld_dist=0.0)
+                if nm_pd > 0 or bnd_pd > 0:
+                    _kbw.sellar_costuras_kitbash(obj, permitir_vazado=True)
+            nm_fin_hs, _nv_fhs, bnd_fin_hs = _contar_topo_bm(obj, weld_dist=1.8e-5)
+            precisa_fb_hs = (
+                (nm_fin_hs > 0 or bnd_fin_hs > 0 or _tem_conflito_winding_bm(obj))
+                if permitir_vazado_eff
+                else (espesso_hs and (tem_conflito_pre or _tem_conflito_winding_bm(obj) or bnd_fin_hs > 0))
+            )
+            if (not permitir_bordas_abertas) and (not voxel_hs) and precisa_fb_hs:
+                ok_fb, backup_hs = _tentar_voxel_pre_dec(
+                    obj, backup_hs, aplicar_csmooth=False, permitir_solidify=True, tentar_partes_vazadas=permitir_vazado_eff
+                )
                 if ok_fb:
                     _marcar_arestas_sharp(obj, angulo_sharp_graus)
                     _decimar_progressivo(obj, alvo_tris, False, preservar_arestas=True)

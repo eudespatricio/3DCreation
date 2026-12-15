@@ -15,10 +15,14 @@ __all__ = [
     "LIMIAR_ILHAS_FLUTUANTES_ABS_MAX",
     "LIMIAR_ILHAS_FLUTUANTES_FRAC",
     "LIMIAR_ILHAS_FLUTUANTES_MIN",
+    "LIMIAR_PAREDES_FINAS_FRAC",
+    "LIMIAR_PAREDES_FINAS_MIN_FACES",
+    "LIMIAR_PAREDE_FINA_M",
     "LIMIAR_ZF_MESMO_SENTIDO_FRAC",
     "LIMIAR_ZF_MESMO_SENTIDO_MIN_PARES",
     "auditar_malha_extra",
     "classificar_ilhas",
+    "detectar_paredes_finas",
     "detectar_z_fighting",
 ]
 
@@ -28,6 +32,9 @@ LIMIAR_ZF_MESMO_SENTIDO_FRAC = 0.005
 LIMIAR_ILHAS_FLUTUANTES_MIN = 4
 LIMIAR_ILHAS_FLUTUANTES_FRAC = 0.15
 LIMIAR_ILHAS_FLUTUANTES_ABS_MAX = 10
+LIMIAR_PAREDE_FINA_M = 0.002
+LIMIAR_PAREDES_FINAS_FRAC = 0.20
+LIMIAR_PAREDES_FINAS_MIN_FACES = 8
 _Pt3 = tuple[float, float, float]
 _Pt2 = tuple[float, float]
 
@@ -187,19 +194,163 @@ def _dist2_ponto_tri(p: _Pt3, a: _Pt3, b: _Pt3, c: _Pt3) -> float:
     return (a[0] + abx * v + acx * w - p[0]) ** 2 + (a[1] + aby * v + acy * w - p[1]) ** 2 + (a[2] + abz * v + acz * w - p[2]) ** 2
 
 
-def _raio_cruza_tri(orig: _Pt3, dir_r: _Pt3, a: _Pt3, b: _Pt3, c: _Pt3) -> bool:
+def _raio_cruza_tri_t(
+    orig: _Pt3, dir_r: _Pt3, a: _Pt3, b: _Pt3, c: _Pt3, *, t_min: float = 1e-7, inclusive: bool = False,
+) -> float | None:
     e1x, e1y, e1z = b[0] - a[0], b[1] - a[1], b[2] - a[2]
     e2x, e2y, e2z = c[0] - a[0], c[1] - a[1], c[2] - a[2]
     hx, hy, hz = dir_r[1] * e2z - dir_r[2] * e2y, dir_r[2] * e2x - dir_r[0] * e2z, dir_r[0] * e2y - dir_r[1] * e2x
     if -1e-12 < (det := e1x * hx + e1y * hy + e1z * hz) < 1e-12:
-        return False
+        return None
     inv_d = 1.0 / det
     sx, sy, sz = orig[0] - a[0], orig[1] - a[1], orig[2] - a[2]
     if not (0.0 <= (u := inv_d * (sx * hx + sy * hy + sz * hz)) <= 1.0):
-        return False
+        return None
     qx, qy, qz = sy * e1z - sz * e1y, sz * e1x - sx * e1z, sx * e1y - sy * e1x
     v = inv_d * (dir_r[0] * qx + dir_r[1] * qy + dir_r[2] * qz)
-    return 0.0 <= v and (u + v) <= 1.0 and inv_d * (e2x * qx + e2y * qy + e2z * qz) > 1e-7
+    if v < 0.0 or (u + v) > 1.0:
+        return None
+    t = inv_d * (e2x * qx + e2y * qy + e2z * qz)
+    return t if (t >= t_min if inclusive else t > t_min) else None
+
+
+def _raio_cruza_tri(orig: _Pt3, dir_r: _Pt3, a: _Pt3, b: _Pt3, c: _Pt3) -> bool:
+    return _raio_cruza_tri_t(orig, dir_r, a, b, c) is not None
+
+
+def _percentil(ordenado: Sequence[float], q: float) -> float:
+    if not ordenado:
+        return 0.0
+    pos = max(0.0, min(1.0, float(q))) * float(len(ordenado) - 1)
+    lo = int(math.floor(pos))
+    hi = min(len(ordenado) - 1, lo + 1)
+    return float(ordenado[lo]) * (1.0 - (pos - lo)) + float(ordenado[hi]) * (pos - lo)
+
+
+def detectar_paredes_finas(
+    posicoes: Sequence[Sequence[float]],
+    triangulos: Sequence[Sequence[int]],
+    *,
+    limiar_m: float = LIMIAR_PAREDE_FINA_M,
+    max_amostras: int = 360,
+    max_tris: int = 30000,
+) -> dict[str, Any]:
+    """Detecta paredes finas por raycast interno oposto (anti-membrana)."""
+    base_vazio: dict[str, Any] = {
+        "avaliado": True,
+        "amostras": 0,
+        "hits_opostos": 0,
+        "faces_finas": 0,
+        "frac_finas": 0.0,
+        "espessura_min_m": None,
+        "espessura_p10_m": None,
+        "espessura_p50_m": None,
+        "limiar_m": float(limiar_m),
+    }
+    if len(triangulos) > max_tris:
+        return {**base_vazio, "avaliado": False, "motivo": "acima_max_tris"}
+    if not triangulos or not posicoes:
+        return base_vazio
+
+    solda, pos_s = _soldar(posicoes)
+    if not pos_s:
+        return base_vazio
+    tris_ok: list[tuple[int, int, int, _Pt3, _Pt3, _Pt3, _Pt3, _Pt3, _Pt3, _Pt3]] = []
+    soma_ext = 0.0
+    for tri in triangulos:
+        wa, wb, wc = solda[int(tri[0])], solda[int(tri[1])], solda[int(tri[2])]
+        if wa == wb or wb == wc or wc == wa:
+            continue
+        pa, pb, pc = pos_s[wa], pos_s[wb], pos_s[wc]
+        ux, uy, uz = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+        vx, vy, vz = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        if (norma := math.sqrt(nx * nx + ny * ny + nz * nz)) <= 2e-12:
+            continue
+        un = (nx / norma, ny / norma, nz / norma)
+        cent = ((pa[0] + pb[0] + pc[0]) / 3.0, (pa[1] + pb[1] + pc[1]) / 3.0, (pa[2] + pb[2] + pc[2]) / 3.0)
+        tmn = (min(pa[0], pb[0], pc[0]), min(pa[1], pb[1], pc[1]), min(pa[2], pb[2], pc[2]))
+        tmx = (max(pa[0], pb[0], pc[0]), max(pa[1], pb[1], pc[1]), max(pa[2], pb[2], pc[2]))
+        soma_ext += max(tmx[0] - tmn[0], tmx[1] - tmn[1], tmx[2] - tmn[2])
+        tris_ok.append((wa, wb, wc, pa, pb, pc, un, cent, tmn, tmx))
+    if not tris_ok:
+        return base_vazio
+
+    gmn = (min(p[0] for p in pos_s), min(p[1] for p in pos_s), min(p[2] for p in pos_s))
+    gmx = (max(p[0] for p in pos_s), max(p[1] for p in pos_s), max(p[2] for p in pos_s))
+    dx, dy, dz = gmx[0] - gmn[0], gmx[1] - gmn[1], gmx[2] - gmn[2]
+    max_ext = max(dx, dy, dz)
+    diag = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if diag <= 1e-12 or max_ext <= 1e-12:
+        return base_vazio
+
+    eps = max(1e-5, diag * 5e-5)
+    max_dist = min(0.15 * diag, max(float(limiar_m) * 10.0, 0.015 * max_ext))
+    inv_c = 1.0 / max(max_dist, soma_ext / len(tris_ok), diag / 24.0, 1e-5)
+    grade: dict[tuple[int, int, int], list[int]] = {}
+    grandes: list[int] = []
+    for k, it in enumerate(tris_ok):
+        tmn, tmx = it[8], it[9]
+        x0, x1 = math.floor(tmn[0] * inv_c), math.floor(tmx[0] * inv_c)
+        y0, y1 = math.floor(tmn[1] * inv_c), math.floor(tmx[1] * inv_c)
+        z0, z1 = math.floor(tmn[2] * inv_c), math.floor(tmx[2] * inv_c)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 216:
+            grandes.append(k)
+            continue
+        for gx in range(x0, x1 + 1):
+            for gy in range(y0, y1 + 1):
+                for gz in range(z0, z1 + 1):
+                    grade.setdefault((gx, gy, gz), []).append(k)
+
+    n_cap = max(1, int(max_amostras))
+    step = max(1, len(tris_ok) // n_cap)
+    amostras = tris_ok[::step][:n_cap]
+    dists: list[float] = []
+    for wa, wb, wc, _pa, _pb, _pc, n, cent, _tmn, _tmx in amostras:
+        orig: _Pt3 = (cent[0] - n[0] * eps, cent[1] - n[1] * eps, cent[2] - n[2] * eps)
+        dir_r: _Pt3 = (-n[0], -n[1], -n[2])
+        end_x, end_y, end_z = orig[0] + dir_r[0] * max_dist, orig[1] + dir_r[1] * max_dist, orig[2] + dir_r[2] * max_dist
+        rx0, rx1 = min(orig[0], end_x), max(orig[0], end_x)
+        ry0, ry1 = min(orig[1], end_y), max(orig[1], end_y)
+        rz0, rz1 = min(orig[2], end_z), max(orig[2], end_z)
+        vistos_k: set[int] = set()
+        cands: list[int] = list(grandes)
+        for gx in range(math.floor(rx0 * inv_c), math.floor(rx1 * inv_c) + 1):
+            for gy in range(math.floor(ry0 * inv_c), math.floor(ry1 * inv_c) + 1):
+                for gz in range(math.floor(rz0 * inv_c), math.floor(rz1 * inv_c) + 1):
+                    if (cel := grade.get((gx, gy, gz))) is not None:
+                        cands.extend(cel)
+        min_t: float | None = None
+        for k in cands:
+            if k in vistos_k:
+                continue
+            vistos_k.add(k)
+            ha, hb, hc, hpa, hpb, hpc, hn, _hc, htmn, htmx = tris_ok[k]
+            if rx1 < htmn[0] or rx0 > htmx[0] or ry1 < htmn[1] or ry0 > htmx[1] or rz1 < htmn[2] or rz0 > htmx[2]:
+                continue
+            if ha == wa or ha == wb or ha == wc or hb == wa or hb == wb or hb == wc or hc == wa or hc == wb or hc == wc:
+                continue
+            if hn[0] * n[0] + hn[1] * n[1] + hn[2] * n[2] > -0.35:
+                continue
+            t = _raio_cruza_tri_t(orig, dir_r, hpa, hpb, hpc, t_min=0.0, inclusive=True)
+            if t is not None and t <= max_dist and (min_t is None or t < min_t):
+                min_t = t
+        if min_t is not None:
+            dists.append(min_t + eps)
+
+    faces_finas = sum(1 for d in dists if d < limiar_m)
+    dists_ord = sorted(dists)
+    return {
+        "avaliado": True,
+        "amostras": len(amostras),
+        "hits_opostos": len(dists),
+        "faces_finas": faces_finas,
+        "frac_finas": round(faces_finas / max(1, len(amostras)), 6),
+        "espessura_min_m": round(dists_ord[0], 6) if dists_ord else None,
+        "espessura_p10_m": round(_percentil(dists_ord, 0.10), 6) if dists_ord else None,
+        "espessura_p50_m": round(_percentil(dists_ord, 0.50), 6) if dists_ord else None,
+        "limiar_m": float(limiar_m),
+    }
 
 
 def _ilhas_em_contato(pts_a: list[_Pt3], tris_b: list[tuple[_Pt3, _Pt3, _Pt3, _Pt3, _Pt3]], mn_b: _Pt3, mx_b: _Pt3, tol: float) -> bool:
@@ -304,6 +455,7 @@ def auditar_malha_extra(gltf: dict[str, Any], binario: bytes, *, max_tris: int =
         posicoes, triangulos = [], []
     zf = detectar_z_fighting(posicoes, triangulos, max_tris=max_tris)
     ilhas = classificar_ilhas(posicoes, triangulos, max_tris=max_tris)
+    pf = detectar_paredes_finas(posicoes, triangulos, max_tris=max_tris)
     n_tris = len(triangulos)
     pares_ms = int(zf.get("pares_mesmo_sentido", 0)) if zf.get("avaliado") else 0
     frac_raw = (pares_ms / n_tris) if (zf.get("avaliado") and n_tris > 0) else 0.0
@@ -318,9 +470,16 @@ def auditar_malha_extra(gltf: dict[str, Any], binario: bytes, *, max_tris: int =
             or flut >= LIMIAR_ILHAS_FLUTUANTES_ABS_MAX
         ):
             avisos.append("ilhas_flutuantes_excessivas")
+    if (
+        pf.get("avaliado")
+        and int(pf.get("faces_finas", 0)) >= LIMIAR_PAREDES_FINAS_MIN_FACES
+        and float(pf.get("frac_finas", 0.0)) >= LIMIAR_PAREDES_FINAS_FRAC
+    ):
+        avisos.append("paredes_finas_excessivas")
     return {
         "z_fighting": zf,
         "ilhas": ilhas,
+        "paredes_finas": pf,
         "frac_z_fighting_mesmo_sentido": round(frac_raw, 6),
         "avisos": avisos,
     }

@@ -176,7 +176,8 @@ def modular_hints_pbr_nativo(img_nat_hints, img_ao, px_sub: int, img_dl_hints=No
     dl_frente = [i for i in amostra if dl_buf is not None and dl_buf[i + 2] >= 0.25]
     frac_dl_met = (sum(1 for i in dl_frente if dl_buf[i] >= 0.50) / float(len(dl_frente))) if dl_frente else 0.0
     ferro_lamacento = (p50_met < 0.55) and (p90_met >= 0.70)
-    saturado_ou_plano = (p50_met > 0.85) or (std_rough < 0.03)
+    eh_met_sat = (p50_met > 0.85) or (p50_met > 0.72 and dl_buf is not None and frac_dl_met < 0.35)
+    saturado_ou_plano = eh_met_sat or (std_rough < 0.03)
     nativo_saudavel = (not saturado_ou_plano) and (not ferro_lamacento)
 
     stats = {"p50_met": round(p50_met, 4), "p90_met": round(p90_met, 4), "std_rough": round(std_rough, 4)}
@@ -191,7 +192,7 @@ def modular_hints_pbr_nativo(img_nat_hints, img_ao, px_sub: int, img_dl_hints=No
             img_nat_hints.pixels.foreach_set(nat_buf)
         return {"delight_hints_aplicados": False, "nativo_puro_preservado": False, **stats}
 
-    if (p50_met > 0.85) and (frac_dl_met < 0.05):
+    if (p50_met > 0.85 and frac_dl_met < 0.05) or (0.72 < p50_met <= 0.85 and frac_dl_met < 0.35):
         bc_buf, bc_w, bc_h, bc_lin = _ler_bc_srgb(img_bc, px_sub)
         for i in validos:
             nm, nr, ao_c = max(0.0, min(1.0, nat_buf[i])), max(0.04, min(1.0, nat_buf[i + 1])), max(0.0, min(1.0, ao_buf[i]))
@@ -210,7 +211,7 @@ def modular_hints_pbr_nativo(img_nat_hints, img_ao, px_sub: int, img_dl_hints=No
                 mx, mn = max(r, g, b), min(r, g, b)
                 sat, lum = (mx - mn) / max(mx, 1e-4), 0.299 * r + 0.587 * g + 0.114 * b
                 w_gem = _sstep_c((b - r - 0.03) / 0.05) * _sstep_c((sat - 0.18) / 0.10)
-                w_pale = _sstep_c((lum - 0.67) / 0.04) * _sstep_c((0.235 - sat) / 0.025) * (1.0 - w_gem)
+                w_pale = _sstep_c((lum - 0.67) / 0.04) * _sstep_c((0.265 - sat) / 0.030) * (1.0 - w_gem)
                 w_met = max(0.0, 1.0 - w_pale - w_gem)
                 r_gold = max(0.22, min(0.46, 0.28 + 0.16 * (1.0 - ao_c)))
                 r_leath = max(0.46, min(0.72, 0.54 + 0.14 * (1.0 - ao_c)))

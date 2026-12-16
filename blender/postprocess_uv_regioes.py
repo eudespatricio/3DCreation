@@ -321,8 +321,13 @@ def preparar_uv_e_px_sub_bake(
     obj, item: dict, qualidade_item: str, perfil: dict, ctx_bruto: dict, info_gerada: dict,
 ) -> int:
     """Executa UV boost regional e resolve ``px_sub`` efetivo honrando ``normal_max_ultra``."""
+    if __package__:
+        from .anatomia_pos import enxerto
+    else:
+        from anatomia_pos import enxerto
+    opcoes = dict(fator_maos=1.55, margin=0.00145, fator_torso=1.20) if enxerto(obj) else {}
     info_gerada["uv_regioes"] = aplicar_uv_boost_regioes(
-        obj, tipo_item=str(item.get("tipo") or ""), qualidade=qualidade_item or "standard",
+        obj, tipo_item=str(item.get("tipo") or ""), qualidade=qualidade_item or "standard", **opcoes,
     )
     px_sub_eff = int(ctx_bruto["px_sub"])
     nmu = int((perfil.get("material") or {}).get("normal_max_ultra") or 0) if qualidade_item == "ultra" else 0

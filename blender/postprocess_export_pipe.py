@@ -253,7 +253,11 @@ def _pos_escala_rig_e_animacao(
 
     animacoes_geradas: list[dict] = []
     if rig_obj is not None and job.get("clipes"):
-        animacoes_geradas = animar(rig_obj, job["clipes"], perfil=perfil_eff)
+        if __package__:
+            from .anatomia_pos import animar_com_apoio
+        else:
+            from anatomia_pos import animar_com_apoio
+        animacoes_geradas = animar_com_apoio(obj, rig_obj, job, perfil_eff, animar)
 
     sockets_extraidos: list[dict] = []
     if rig_obj is not None:

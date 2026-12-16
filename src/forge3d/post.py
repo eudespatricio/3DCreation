@@ -17,7 +17,7 @@ from .errors import ForgeError, erro_ambiente, erro_bpy
 
 __all__ = ["binario", "versao", "script", "executar", "preflight", "PIPELINE_VERSION"]
 
-PIPELINE_VERSION = "0.9.19"
+PIPELINE_VERSION = "0.9.20"
 VERSAO_MIN = (5, 2)
 VERSAO_MAX = (5, 3)
 

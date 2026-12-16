@@ -146,8 +146,17 @@ def auto_rigar_humanoide(obj, esqueleto: str, criar_armadura_fn) -> tuple["bpy.t
             obj.modifiers.remove(mod)
     _aplicar_identidade(obj)
 
-    marcos = estimar_marcos(obj)
+    if __package__:
+        from .anatomia_pos import enxerto
+    else:
+        from anatomia_pos import enxerto
+    dados = enxerto(obj)
+    marcos = dados["m"] if dados else estimar_marcos(obj)
     ossos = _construir_ossos(esqueleto, marcos)
+    if dados:
+        for osso in ossos:
+            if osso["nome"] in dados["bones"]:
+                osso["cabeca"], osso["cauda"] = dados["bones"][osso["nome"]]
     rig_obj = criar_armadura_fn(ossos)
     _alinhar_roll_ossos(rig_obj)
     _aplicar_identidade(rig_obj)

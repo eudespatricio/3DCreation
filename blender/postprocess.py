@@ -1,7 +1,4 @@
-"""Script bpy do Forge3D — roda com ``blender --background --python``.
-
-Canal unico: arquivo JSON de entrada e arquivo JSON de saida (I9). Nada de parse de stdout.
-"""
+"""Processamento Blender por arquivos JSON (I9)."""
 
 from __future__ import annotations
 
@@ -15,7 +12,7 @@ import bpy
 from mathutils import Vector
 
 if __package__:
-    from . import autorig, bake_pbr, extrude_2d, organic_sculpt  # noqa: F401
+    from . import anatomia_pos, autorig, bake_pbr, extrude_2d, organic_sculpt  # noqa: F401
     from . import postprocess_bruto as _br, postprocess_canon as _ca, postprocess_export_pipe as _ep
     from . import postprocess_lod_col as _lc, postprocess_normals_uv as _nuv
     from . import postprocess_repair as _rp, postprocess_scene as _sc, postprocess_uv_regioes as _uv_reg
@@ -23,6 +20,7 @@ else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
+    import anatomia_pos
     import autorig  # noqa: F401
     import bake_pbr  # noqa: F401
     import extrude_2d  # noqa: F401
@@ -266,6 +264,7 @@ def _reduzir_imagens_embutidas_orcamento(
                 return
 
 
+@anatomia_pos.por_item
 def processar(job: dict) -> dict:
     saida_dir = job["saida_dir"]
     os.makedirs(saida_dir, exist_ok=True)
@@ -274,9 +273,8 @@ def processar(job: dict) -> dict:
     perfil = job["perfil"]
     item = job["item"]
     limpar_cena()
-
     rig_obj = None
-    info_gerada: dict = {}
+    info_gerada: dict = anatomia_pos.estado()["info"]
     texturas_geradas: list[dict] = []
     nome_base = str(job["nome_base"])
     qualidade_item = str(item.get("qualidade") or "").strip().lower()
@@ -327,7 +325,7 @@ def processar(job: dict) -> dict:
             if not rig_pre_existente:
                 _br._prealinhar_se_criatura_rig(obj, job, item, perfil, autorig_mod=autorig)
             high_obj_src = _br._clonar_high_nao_linkado(obj, nome_base)
-            smooth_normals_aplicado, weighted_normals_aplicado, qf_ok = _br._preparar_low_antes_escala(
+            smooth_normals_aplicado, weighted_normals_aplicado, qf_ok = anatomia_pos.preparar_low(
                 obj, ctx_bruto, info_gerada, alpha_cards_ativo, bruto, rig_obj,
                 cfg_suav, retopologizar_quadriflow, decimar, desdobrar_uv,
             )

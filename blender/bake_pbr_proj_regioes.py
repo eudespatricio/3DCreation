@@ -305,6 +305,14 @@ def aplicar_projecao_regioes_apose(
             base_bc = base_bc[np.ix_(np.linspace(0, base_bc.shape[0] - 1, px).astype(np.int32), np.linspace(0, base_bc.shape[1] - 1, px).astype(np.int32))]
         del braw
         pos_n, nrm_w, valid, b_masks = _assar_canais_uv(cena, obj, mn, mx, px)
+        if __package__:
+            from .anatomia_pos import enxerto
+        else:
+            from anatomia_pos import enxerto
+        dados = enxerto(obj)
+        if dados:
+            import acabamento_maos
+            acabamento_maos.localizar(obj, mn, mx, pos_n, nrm_w, valid, b_masks, dados)
         yn, zn, ny, u_f, u_b = pos_n[:, :, 1], pos_n[:, :, 2], nrm_w[:, :, 1], 1.0 - pos_n[:, :, 0], pos_n[:, :, 0]
         proj_rgb, proj_w, near_cu, camadas, membros = base_bc.copy(), np.zeros((px, px), dtype=np.float32), np.zeros((px, px), dtype=np.float32), {}, {}
         with tempfile.TemporaryDirectory(prefix=f"f3d_proj_{nome_base}_") as tmpd:
@@ -383,7 +391,11 @@ def aplicar_projecao_regioes_apose(
                 nm_new = aplicar_micro_normal_scharr_whiteout(base_nm, proj_rgb[idx], valid[idx], proj_w[idx], m_face=(b_masks["w_head"] * cf_vis)[idx], m_torso=m_torso_b[idx], m_limbs=np.clip(b_masks["w_arms"] + b_masks["w_legs"] + b_masks["w_hands"], 0.0, 1.0)[idx], w_joints=b_masks["w_joints"][idx], near_closeup_edge=near_cu[idx])
                 img_nm.pixels.foreach_set(np.concatenate([nm_new, np.ones((nh, nw, 1), dtype=np.float32)], axis=-1).astype(np.float32, copy=False).ravel())
                 img_nm = _maps._salvar_e_recarregar_png(img_nm, path_nm, "Non-Color", cena)
-        return img_bc, img_nm, {"aplicado": ok, "motivo": "ok" if ok else "camadas_rejeitadas", "camadas": camadas, "membros": membros}, {**b_masks, "valid": valid}
+        info = {"aplicado": ok, "motivo": "ok" if ok else "camadas_rejeitadas", "camadas": camadas, "membros": membros}
+        masks = {**b_masks, "valid": valid}
+        if dados and ok and img_nm is not None and path_nm:
+            img_bc, img_nm = acabamento_maos.pintar(cena, img_bc, path_bc, img_nm, path_nm, info, masks, dados)
+        return img_bc, img_nm, info, masks
     finally:
         obj.data.materials.clear()
         for m in mats_ant:

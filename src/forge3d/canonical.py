@@ -59,7 +59,18 @@ def chave_cache(
 def revisao_pos() -> str:
     """D6 inclui a revisão do pós e o conteúdo de um script explícito, sem expor caminho."""
     nome = os.environ.get("FORGE3D_BLENDER_SCRIPT")
-    base = "019-maos-1"
+    base = "020-apoio-1"
+    modo = os.getenv("FORGE3D_ANATOMIA", "")
+    if modo in ("livres", "apoio"):
+        base += "+" + modo
+        if modo == "livres":
+            dados = os.getenv("FORGE3D_MPFB_DADOS", "")
+            for rel in ("3dobjs/base.obj", "rigs/standard/weights.default.json"):
+                try:
+                    arquivo = Path(dados) / rel
+                    base += "+" + (sha256_arquivo(arquivo) if arquivo.is_absolute() and arquivo.is_file() else "ausente")
+                except OSError:
+                    base += "+ilegivel"
     if nome and Path(nome).is_file():
         return base + "+" + sha256_arquivo(nome)
     return base

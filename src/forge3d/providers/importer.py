@@ -13,7 +13,7 @@ from typing import Any
 
 from .base import RawAsset
 
-VERSAO = "0.1.1"
+VERSAO = "0.1.2"
 EXTENSOES = {".glb", ".gltf", ".obj", ".fbx", ".blend"}
 
 

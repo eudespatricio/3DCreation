@@ -281,6 +281,11 @@ def resolver_postura_perfil(perfil: dict | None, item: dict | None = None) -> di
     p = postura if isinstance(postura, dict) else {}
     raw_modo = p.get("modo_rest")
     modo = str(raw_modo).strip() if isinstance(raw_modo, str) and raw_modo.strip() else "apose"
+    # No template multicamadas, manter a abertura dos braços da fonte.
+    import os
+
+    if os.getenv("FORGE3D_ANATOMIA") == "modular" and (item or {}).get("template_humanoide"):
+        modo = "apose"
     ang_default = 14.0 if modo == "natural_relaxada" else 45.0
     raw_ang = p.get("angulo_braco_graus")
     ang = float(ang_default if raw_ang is None else raw_ang)

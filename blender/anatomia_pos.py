@@ -13,7 +13,7 @@ ACOES = {"idle", "walk", "run", "attack", "slash_combo", "cast", "block", "death
 def selecionar(job, modo):
     item = job["item"]
     tags = set(item.get("tags", ()))
-    if modo not in {"apoio", "livres"}:
+    if modo not in {"apoio", "livres", "protegida", "modular"}:
         return "", "desativado"
     if item.get("tipo") != "personagem_humanoide" or item.get("animacoes"):
         return "", "tipo ou movimento externo"
@@ -22,9 +22,20 @@ def selecionar(job, modo):
     esq = item.get("esqueleto") or (item.get("rig") or {}).get("esqueleto")
     if esq not in {"godot-humanoid-aa@1", "r15@1"}:
         return "", "esqueleto sem calibração"
+    if modo == "modular":
+        if not item.get("template_humanoide"):
+            return "", "sem template"
+        return modo, "template com pose original e apoio procedural"
     if modo == "apoio":
         return modo, "somente locomoção procedural"
-    if tags & {"luvas", "luva", "gloves", "dedos_unidos", "punho", "grip"}:
+    protegida = tags & {"luvas", "luva", "gloves", "dedos_unidos"}
+    if modo == "protegida":
+        if not protegida or not item.get("auto_rig") or item.get("rota") != "import":
+            return "", "esperada luva ou mão unida em malha de importação sem rig"
+        if item.get("frente_origem") not in ("+Y", "-Y") or not 1.2 <= float(item.get("altura_metros") or 0) <= 2.4:
+            return "", "orientação ou escala fora do domínio"
+        return modo, "preservar luva e suavizar pesos de ombro e braço"
+    if protegida or tags & {"punho", "grip"}:
         return "", "mão protegida ou ocupada"
     if "maos_livres" not in tags:
         return "", "sem inspeção explícita de mãos livres"
@@ -155,7 +166,7 @@ def preparar_low(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv):
 def animar_com_apoio(obj, rig, job, perfil, animar):
     d = estado()
     cs = job["clipes"]
-    if not enxerto(obj) and d.get("modo") != "apoio":
+    if not enxerto(obj) and d.get("modo") not in ("apoio", "protegida", "modular"):
         return animar(rig, cs, perfil=perfil)
     import bpy
     if __package__:

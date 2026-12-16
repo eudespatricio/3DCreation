@@ -123,6 +123,7 @@ class MeshProvider:
         dev = _device().replace(":", "").replace("/", "_")
         mod_mesh = modelo_escolhido()
         suf_trellis = f"+{_trellis.cache_tag_trellis2()}" if mod_mesh == "trellis" else ""
+        tmpl += "_atlas3" if os.getenv("FORGE3D_ANATOMIA") == "modular" else ""
         return (
             f"{VERSAO}+mc{mc}+tex{tex}+rembg{rembg}"
             f"+rm{rembg_mod}+pg{pg_mode}+dl{delight}+q{qualidade}"

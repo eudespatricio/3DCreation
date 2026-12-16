@@ -68,6 +68,8 @@ def _uv_saudavel_grupo(
                     if a3 > 1e-6:
                         r_list.append(a2 / a3)
         for mi, a_sum in area_tot.items():
+            if grupo_unico and os.getenv("FORGE3D_ANATOMIA") == "modular" and a_sum < 0.20:
+                return False
             if a_sum < 1e-8 or _ma._grupo_uv_sobreposto(grupos.get(mi, [])):
                 return False
             rs = ratios.get(mi, [])
@@ -242,11 +244,14 @@ def _smart_project_subset(
     if uv_name and uv_name in obj.data.uv_layers:
         obj.data.uv_layers.active = obj.data.uv_layers[uv_name]
     prev_mode = getattr(obj, "mode", "OBJECT") or "OBJECT"
+    compacto = grupo_unico and os.getenv("FORGE3D_ANATOMIA") == "modular"
     tentativas = (
         ((45.0, 0.003), (35.0, 0.003), (25.0, 0.004))
         if grupo_unico
         else ((30.0, 0.02), (15.0, 0.03), (5.0, 0.04))
     )
+    if compacto:
+        tentativas = ((45.0, 0.0015), (40.0, 0.0012), (35.0, 0.0010)) + tentativas
     try:
         for ang_deg, margin in tentativas:
             bpy.ops.object.select_all(action="DESELECT")

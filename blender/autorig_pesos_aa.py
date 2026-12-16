@@ -474,19 +474,19 @@ def _atribuir_pesos_inverso(
         _refinar_pesos_aa_56(obj, ossos, m, coords, coords_xyz, ilhas, pesos_por_vertice, adj=adj)
 
     if __package__:
-        from .anatomia_pos import enxerto
+        from .anatomia_pos import enxerto, estado
     else:
-        from anatomia_pos import enxerto
+        from anatomia_pos import enxerto, estado
     dados = enxerto(obj)
     if dados and eh_aa:
         pesos_por_vertice.update(dados["rows"])
     regularizar_joelhos(pesos_por_vertice, adj, h)
-    if dados:
+    if dados or estado().get("modo") == "protegida":
         if __package__:
             from .dedos_contato import suavizar_cintura_escapular
         else:
             from dedos_contato import suavizar_cintura_escapular
-        if not eh_aa:
+        if dados and not eh_aa:
             for i, ws in dados["rows"].items():
                 pesos_por_vertice[i] = [("LeftHand" if ws[0][0].endswith(".L") else "RightHand", 1.0)]
         suavizar_cintura_escapular(pesos_por_vertice, adj, h)

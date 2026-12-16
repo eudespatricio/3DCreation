@@ -79,3 +79,94 @@ job.with_suffix(".res").write_text(json.dumps({
     dados = json.loads(job.with_suffix(".res").read_text())
     assert dados["loop"] and dados["passo"] == pytest.approx(.02)
     assert dados["razao"] < 1
+
+
+def test_ombro_sem_trocar_a_mao(monkeypatch):
+    assert selecionar(pedido("luvas"), "protegida")[0] == "protegida"
+    assert selecionar(pedido("dedos_unidos"), "protegida")[0] == "protegida"
+    assert not selecionar(pedido("maos_livres"), "protegida")[0]
+    job = pedido("luvas")
+    for chave, valor in (("altura_metros", 0.1), ("rota", "mesh"), ("frente_origem", None), ("auto_rig", False)):
+        assert not selecionar({"item": {**job["item"], chave: valor}}, "protegida")[0]
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "protegida")
+    revisao = revisao_pos()
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "apoio")
+    assert revisao != revisao_pos()
+
+
+def test_fonte_distinta_no_cache(monkeypatch):
+    monkeypatch.delenv("FORGE3D_CENA_EDITAVEL", raising=False)
+    antes = revisao_pos()
+    monkeypatch.setenv("FORGE3D_CENA_EDITAVEL", "1")
+    assert revisao_pos() != antes
+
+
+def test_template_opt_in_e_revisao(monkeypatch):
+    from forge3d.providers.mesh import MeshProvider
+
+    j = pedido()
+    assert not selecionar(j, "modular")[0]
+    j["item"]["template_humanoide"] = True
+    assert selecionar(j, "modular")[0] == "modular"
+    monkeypatch.delenv("FORGE3D_ANATOMIA", raising=False)
+    provider = MeshProvider()
+    a = provider.versao
+    r = revisao_pos()
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "modular")
+    assert a != provider.versao and r != revisao_pos()
+
+
+@pytest.mark.blender
+def test_cena_portatil_do_produtor(tmp_path):
+    import json
+    import subprocess
+    from pathlib import Path
+
+    from forge3d.post import binario
+
+    job = tmp_path / "pedido.json"
+    script = tmp_path / "editar.py"
+    job.write_text(json.dumps({"lib": str(Path(__file__).resolve().parents[1] / "blender")}))
+    script.write_text("""
+import sys, json, bpy
+from pathlib import Path
+job = Path(sys.argv[-1])
+sys.path.insert(0, json.loads(job.read_text())["lib"])
+from cena_editavel import guardar
+dest = job.parent
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.object.armature_add()
+rig = bpy.context.object
+rig.keyframe_insert("location", frame=1)
+rig.location.x = .1
+rig.keyframe_insert("location", frame=5)
+rig.animation_data.action.name = "idle"
+bpy.ops.mesh.primitive_cube_add()
+body = bpy.context.object
+body.modifiers.new("Skin", "ARMATURE").object = rig
+mat = bpy.data.materials.new("Tecido")
+mat.use_nodes = True
+body.data.materials.append(mat)
+img = bpy.data.images.new("Teste", width=8, height=8)
+img.filepath_raw = str(dest/"mapa.png")
+img.file_format = "PNG"
+img.save()
+mat.node_tree.nodes.new("ShaderNodeTexImage").image = bpy.data.images.load(img.filepath_raw)
+guardar(body, rig, dest, [{"nome":"idle"}])
+try:
+    guardar(body, rig, dest, [{"nome":"idle"}])
+    raise AssertionError("sobrescreveu a fonte")
+except ValueError:
+    pass
+bpy.ops.wm.open_mainfile(filepath=str(dest/"producao.blend"),load_ui=False,use_scripts=False)
+job.with_suffix(".res").write_text(json.dumps({
+    "mapas":[i.filepath for i in bpy.data.images if i.packed_file],
+    "acoes":[a.name for a in bpy.data.actions if a.slots and a.layers],
+    "objetos":len(bpy.context.scene.objects)
+}))
+""")
+    subprocess.run(
+        [binario(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(script), "--", str(job)],
+        check=True, timeout=60,
+    )
+    assert json.loads(job.with_suffix(".res").read_text()) == {"mapas": ["//mapa.png"], "acoes": ["idle"], "objetos": 2}

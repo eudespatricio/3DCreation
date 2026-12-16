@@ -297,4 +297,10 @@ def _finalizar_colisor_e_resultado(
             resultado[chave_med] = val_med
     if bruto.get("concept"):
         resultado["concept"] = bruto["concept"]
+    if os.getenv("FORGE3D_CENA_EDITAVEL") == "1":
+        if __package__:
+            from .cena_editavel import guardar
+        else:
+            from cena_editavel import guardar
+        guardar(obj, rig_obj, saida_dir, job.get("clipes"))
     return resultado

@@ -61,7 +61,7 @@ def revisao_pos() -> str:
     nome = os.environ.get("FORGE3D_BLENDER_SCRIPT")
     base = "020-apoio-1"
     modo = os.getenv("FORGE3D_ANATOMIA", "")
-    if modo in ("livres", "apoio"):
+    if modo in ("livres", "apoio", "protegida", "modular"):
         base += "+" + modo
         if modo == "livres":
             dados = os.getenv("FORGE3D_MPFB_DADOS", "")
@@ -71,6 +71,8 @@ def revisao_pos() -> str:
                     base += "+" + (sha256_arquivo(arquivo) if arquivo.is_absolute() and arquivo.is_file() else "ausente")
                 except OSError:
                     base += "+ilegivel"
+    if os.getenv("FORGE3D_CENA_EDITAVEL") == "1":
+        base += "+fonte1"
     if nome and Path(nome).is_file():
         return base + "+" + sha256_arquivo(nome)
     return base

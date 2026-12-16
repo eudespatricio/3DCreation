@@ -126,3 +126,52 @@ def test_transformacao_uv_em_tecido():
 
     assert amostra_uv(.3, .7, {}) == (.3, .7)
     assert amostra_uv(.4, .6, {"offset": [0, -2.8], "scale": [3.8, 3.8]}) == pytest.approx((.52, .48))
+
+
+@pytest.mark.blender
+def test_atlas_preserva_materiais_por_face(tmp_path):
+    """A troca de slots não pode assar o primeiro material em todas as faces."""
+    import json
+    import subprocess
+    from pathlib import Path
+
+    from PIL import Image
+
+    from forge3d.post import binario
+
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps({"lib": str(Path(__file__).resolve().parents[1] / "blender")}))
+    script = tmp_path / "bake.py"
+    script.write_text("""
+import bpy, json, sys
+from pathlib import Path
+job = Path(sys.argv[-1])
+sys.path.insert(0,json.loads(job.read_text())["lib"])
+from template_body_layers_mat import _unificar_atlas_multicamadas
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_cube_add()
+o = bpy.context.object
+for i in range(2):
+    m = bpy.data.materials.new("sample")
+    m.use_nodes=True
+    m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value=(1-i,i,0,1)
+    o.data.materials.append(m)
+for p in o.data.polygons:
+    p.material_index = p.index % 2
+_unificar_atlas_multicamadas(o,str(job.parent),128)
+uv=o.data.uv_layers.active.data
+pts=[]
+for p in o.data.polygons:
+    pts.append([sum(uv[j].uv[i] for j in p.loop_indices)/len(p.loop_indices) for i in range(2)])
+job.with_suffix(".res").write_text(json.dumps(pts))
+""")
+    subprocess.run(
+        [binario(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(script), "--", str(job)],
+        check=True, timeout=90, capture_output=True,
+    )
+    with Image.open(tmp_path / "baseColor.png") as im:
+        pts = json.loads(job.with_suffix(".res").read_text())
+        assert len(pts) == 6
+        for i, (u, v) in enumerate(pts):
+            rgb = im.getpixel((int(u*im.width), int((1-v)*im.height)))
+            assert rgb[i % 2] > 220 and rgb[1-i % 2] < 30

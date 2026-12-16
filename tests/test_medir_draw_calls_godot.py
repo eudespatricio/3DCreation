@@ -323,3 +323,16 @@ def test_medidor_godot_real_vs_headless_dummy(tmp_path):
     assert runs["opengl3_multimesh_noshadow"]["measured"]["perf_draw_calls"] == 4
     assert runs["vulkan_multimesh_noshadow"]["measured"]["perf_draw_calls"] == 4
     assert runs["vulkan_naive_noshadow"]["measured"]["vp_visible_primitives"] == 36
+
+
+def test_diagnostico_do_bench_compartilha_imagens_e_perfil(tmp_path):
+    medidor = _carregar_modulo_medidor()
+    (tmp_path / "prop.01.glb").write_bytes(_glb_multi_primitivas(4))
+    Image.new("RGB", (512, 512), "white").save(tmp_path / "albedo.png")
+    man = {"asset_id": "prop.01", "perfil": "godot4-aa",
+           "files": [{"papel": "textura", "caminho": "albedo.png"}]}
+    item = medidor._reconstruir_item_g11_de_manifesto(tmp_path, man)
+    medido = qc.verificar_g11_orcamento_cena([item])["medido"]
+    assert "godot" in medido["vram_estimada_mib_por_engine"]
+    assert medido["bytes_imagens"] >= (tmp_path / "albedo.png").stat().st_size
+    assert medido["draw_calls_estimados"] == 4

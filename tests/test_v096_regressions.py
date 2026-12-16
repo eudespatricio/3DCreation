@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 
 from forge3d import locks, post, profiles, qc, qc_geom
 from forge3d.errors import ForgeError
-from forge3d.providers import concept_prompt, concept_views, mesh_diag, mesh_trellis
+from forge3d.providers import concept_prompt, concept_views, mesh, mesh_diag, mesh_trellis
 from forge3d.providers.mesh import MeshProvider
 from forge3d.qc_fidelidade import avaliar_fidelidade_concept_3d, _comparar_mascaras
 from forge3d.qc_gates import _avaliar_g3
@@ -400,7 +400,7 @@ def test_c7_qc_g15_tightened_thresholds(tmp_path: Path) -> None:
 
 # 8. Humanoid Template Routing (mesh_diag._usar_template_humanoide)
 def test_c8_humanoid_template_routing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mesh_diag, "mpfb2_cc0_disponivel", lambda: (True, "disponivel"))
+    monkeypatch.setattr(mesh, "mpfb2_cc0_disponivel", lambda: (True, "disponivel"))
     assert mesh_diag._usar_template_humanoide({"tipo": "personagem_humanoide", "rota": "i23d"}) is False
     assert mesh_diag._usar_template_humanoide({"tipo": "personagem_humanoide", "vistas": 4}) is False
     assert mesh_diag._usar_template_humanoide({"tipo": "personagem_humanoide", "vistas": "4"}) is False

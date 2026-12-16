@@ -218,7 +218,7 @@ def test_spec_canon_resolver_item_hashes_optional_and_cache_invalidation(tmp_pat
 def test_importer_provider_gerar_copies_assets_and_populates_import_meta(tmp_path: Path) -> None:
     fx = _criar_fixtures_import(tmp_path)
     prov = importer.ImportProvider()
-    assert getattr(importer, "VERSAO", prov.versao) == "0.1.0" and prov.versao == "0.1.0"
+    assert getattr(importer, "VERSAO", prov.versao) == "0.1.1" and prov.versao == "0.1.1"
 
     doc = _base_spec_v7(tmp_path, {
         "frente_origem": "-Y", "origem_textura": str(fx["tex"]), "vista_back": str(fx["back"]), "emissive_hint": str(fx["emissive"]),
@@ -257,7 +257,7 @@ def test_trellis2_cli_help_and_pipeline_type_cache_tags(monkeypatch: pytest.Monk
     assert proc.returncode == 0, f"trellis2_infer.py --help falhou:\n{proc.stderr}"
     assert "--pipeline-type" in proc.stdout and "1024_cascade_chunked" in proc.stdout
 
-    tree = ast.parse(script_path.read_text(encoding="utf-8"))
+    tree = ast.parse(script_path.with_name("trellis2_cli.py").read_text(encoding="utf-8"))
     found_arg = False
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "add_argument":
@@ -294,10 +294,10 @@ def test_v0917_line_caps_and_version_parity() -> None:
         assert 0 < n_linhas <= teto, f"{rel} excedeu teto {teto}L ({n_linhas}L)"
 
     pyproject = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["version"] == "0.9.17"
-    assert forge3d.__version__ == "0.9.17"
-    assert forge3d.PIPELINE_VERSION == "0.9.17"
-    assert post.PIPELINE_VERSION == "0.9.17"
+    assert pyproject["project"]["version"] == "0.9.19"
+    assert forge3d.__version__ == "0.9.19"
+    assert forge3d.PIPELINE_VERSION == "0.9.19"
+    assert post.PIPELINE_VERSION == "0.9.19"
 
 
 _SCRIPT_PROJ_REGIOES_NUMPY = r"""

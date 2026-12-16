@@ -24,7 +24,7 @@ from forge3d import (
 )
 from forge3d.cli import comandos, parsers
 from forge3d.errors import ForgeError
-from forge3d.providers import mesh_i23d, mesh_trellis, mesh_trellis_worker
+from forge3d.providers import mesh, mesh_i23d, mesh_trellis, mesh_trellis_worker
 from tests.test_seguranca_e_qc import _glb_bytes
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -332,7 +332,7 @@ def test_p1_5_profiles_post_and_mesh_i23d_vistas(tmp_path: Path, monkeypatch: py
 
     v_f, v_b, v_l, v_r = (_png(tmp_path / n) for n in ("f.png", "b.png", "l.png", "r.png"))
     cmeta = {"vistas": {"front": str(v_f), "back": str(v_b), "left": str(v_l), "right": str(v_r)}}
-    monkeypatch.setattr(mesh_i23d._diag, "modelo_escolhido", lambda: "trellis")
+    monkeypatch.setattr(mesh, "modelo_escolhido", lambda: "trellis")
     monkeypatch.setattr(mesh_trellis, "executar_i23d_trellis2_local", lambda _i, d, _im, _e, **_k: (d.mkdir(parents=True, exist_ok=True), (d / "modelo.glb").write_bytes(_glb_bytes()), {"ok": True, "provedor": "trellis2_local"})[2])
     noop_pg = lambda _i, im, _d, _e: (im, {"ignorado": True})  # noqa: E731
     noop_dl = lambda *_a: {"report": {"ativo": False}, "albedo": "", "metallic_hint": "", "roughness_hint": "", "arquivos": []}  # noqa: E731

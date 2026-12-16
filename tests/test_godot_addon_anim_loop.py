@@ -86,6 +86,10 @@ def _glb_humanoid_qc_valido(no_nome: str, clipes: tuple[str, ...]) -> bytes:
     )
     hips_idx = next(i for i, n in enumerate(gltf["nodes"]) if n.get("name") == "Hips")
     spine_idx = next(i for i, n in enumerate(gltf["nodes"]) if n.get("name") == "Spine")
+    # O importador 4.3 exige a cena glTF explícita, inclusive nos probes de resync.
+    filhos = {i for node in gltf["nodes"] for i in node.get("children", [])}
+    gltf["scenes"] = [{"nodes": [i for i in range(len(gltf["nodes"])) if i not in filhos]}]
+    gltf["scene"] = 0
     gltf["buffers"][0]["byteLength"] = len(buf)
     gltf["animations"] = [
         {

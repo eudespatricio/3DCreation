@@ -2,23 +2,28 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import io
 import json
 import math
 import shutil
-import stat
 import struct
 import subprocess
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
 
 from tests.e2e.conftest import build_minimal_png_bytes, find_godot
+
+
+from ._shim_trellis_cena import (  # noqa: F401
+    setup_offline_trellis2_shim,
+)
+from ._shim_imagens import (  # noqa: F401
+    setup_offline_i23d_shim,
+    build_humanoid_silhouette_png_bytes,
+    register_gemini_4view_mock,
+)
 
 R15_15_PARTS: tuple[str, ...] = (
     "LowerTorso", "UpperTorso", "Head",
@@ -364,86 +369,6 @@ def build_multisurface_ucx_glb(
     return path
 
 
-def setup_offline_trellis2_shim(base_dir: Path, log_path: Path | None = None) -> dict[str, str]:
-    """Create a zero-GPU, zero-network offline local TRELLIS.2 shim for `MeshProvider`."""
-    t2_dir = base_dir / "trellis2"
-    venv_bin, site_dir = t2_dir / "venv" / "bin", base_dir / "trellis2_site"
-    venv_bin.mkdir(parents=True, exist_ok=True)
-    site_dir.mkdir(parents=True, exist_ok=True)
-    (t2_dir / "repo" / "trellis2_gguf").mkdir(parents=True, exist_ok=True)
-    (t2_dir / "cuda128" / "lib").mkdir(parents=True, exist_ok=True)
-    models = t2_dir / "models"
-    for rel in (
-        "Trellis2/pipeline.json",
-        "Trellis2/decoders/Stage1/ss_dec_conv3d_16l8_fp16.safetensors",
-        "Trellis2/decoders/Stage2/shape_dec_next_dc_f16c32_fp16.safetensors",
-        "Trellis2/decoders/Stage2/tex_dec_next_dc_f16c32_fp16.safetensors",
-        "Trellis2/refiner/ss_flow_img_dit_1_3B_64_bf16.safetensors",
-        "Trellis2/shape/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
-        "Trellis2/texture/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors",
-    ):
-        p = models / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("x", encoding="utf-8")
-    (models / "facebook" / "dinov3-vitl16-pretrain-lvd1689m").mkdir(parents=True, exist_ok=True)
-
-    (site_dir / "torch").mkdir(parents=True, exist_ok=True)
-    (site_dir / "torch" / "__init__.py").write_text(
-        "__version__ = '2.9.1+e2e'\nclass cuda:\n    @staticmethod\n    def is_available(): return True\n", encoding="utf-8"
-    )
-    for mod_name in ("o_voxel", "flex_gemm", "nvdiffrast", "cumesh"):
-        (site_dir / f"{mod_name}.py").write_text("", encoding="utf-8")
-
-    py_shim = venv_bin / "python"
-    py_shim.write_text(
-        "\n".join([
-            "#!/bin/sh",
-            f"PYTHONPATH={str(site_dir)!r}:\"${{PYTHONPATH:-}}\"",
-            "export PYTHONPATH",
-            f"exec {sys.executable!r} \"$@\"",
-            "",
-        ]),
-        encoding="utf-8",
-    )
-    py_shim.chmod(py_shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
-    repo_root = str(Path(__file__).resolve().parents[2])
-    infer_stub = base_dir / "trellis2_infer_stub.py"
-    stub_lines = [
-        "import argparse, json, shutil, sys",
-        "from pathlib import Path",
-        f"sys.path.insert(0, {repo_root!r})",
-        "from tests.e2e._helpers_scenarios import write_dense_humanoid_glb",
-        "p = argparse.ArgumentParser()",
-        "for flag, dflt in (('--imagem', None), ('--saida-dir', None), ('--resultado', None), ('--modelo', 'microsoft/TRELLIS.2-4B'), ('--quant', 'BF16'), ('--pipeline-type', '512'), ('--steps', '25'), ('--decimation-target', '80000'), ('--texture-size', '2048')):",
-        "    p.add_argument(flag, required=(dflt is None), default=dflt)",
-        "args, _ = p.parse_known_args()",
-        "out = Path(args.saida_dir)",
-        "out.mkdir(parents=True, exist_ok=True)",
-        "write_dense_humanoid_glb(out / 'modelo.glb', height=1.8)",
-        "if Path(args.imagem).is_file() and Path(args.imagem).resolve() != (out / 'input.png').resolve():",
-        "    shutil.copyfile(args.imagem, out / 'input.png')",
-    ]
-    if log_path is not None:
-        stub_lines.append(
-            f"Path({str(log_path)!r}).write_text(json.dumps({{'modelo': args.modelo, 'quant': args.quant, 'pipeline_type': args.pipeline_type, 'steps': args.steps, 'decimation_target': args.decimation_target, 'texture_size': args.texture_size}}), encoding='utf-8')"
-        )
-    stub_lines.append(
-        "Path(args.resultado).write_text(json.dumps({'ok': True, 'provedor': 'trellis2_local', 'modelo': args.modelo, 'arquivo': 'modelo.glb', 'faces': 180}), encoding='utf-8')"
-    )
-    stub_lines.append("")
-    infer_stub.write_text("\n".join(stub_lines), encoding="utf-8")
-    return {
-        "FORGE3D_MODELO_MESH": "trellis2",
-        "FORGE3D_TRELLIS2_DIR": str(t2_dir),
-        "FORGE3D_TRELLIS2_SCRIPT": str(infer_stub),
-        "FORGE3D_I23D_DEVICE": "cuda:0",
-        "FORGE3D_VRAM_MINIMA_MB": "0",
-        "FORGE3D_POSE_GUARD": "off",
-        "FORGE3D_DELIGHT": "0",
-    }
-
-
 def write_dense_humanoid_glb(path: Path, height: float = 1.8) -> Path:
     """Create a multi-part humanoid-proportioned closed GLB (covering all 15 R15 regions) with disjoint UVs."""
     s = height / 1.8
@@ -465,77 +390,6 @@ def write_dense_humanoid_glb(path: Path, height: float = 1.8) -> Path:
         uvs.extend(uv)
         tris.extend([(a + o, b + o, c + o) for a, b, c in t])
     return _pack_static_glb(path, verts, norms, uvs, tris, "Humanoid")
-
-
-def setup_offline_i23d_shim(base_dir: Path) -> dict[str, str]:
-    """Create a zero-GPU, zero-network offline i23d boundary shim for `MeshProvider`."""
-    venv_bin, vendor, modelos = base_dir / "venv_i23d" / "bin", base_dir / "vendor_triposr", base_dir / "modelos"
-    (modelos / "TripoSR").mkdir(parents=True, exist_ok=True)
-    venv_bin.mkdir(parents=True, exist_ok=True)
-    (vendor / "torch").mkdir(parents=True, exist_ok=True)
-    (vendor / "tsr").mkdir(parents=True, exist_ok=True)
-    py_shim = venv_bin / "python"
-    py_shim.write_text(f"#!/bin/sh\nexec {sys.executable!r} \"$@\"\n", encoding="utf-8")
-    py_shim.chmod(py_shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    (vendor / "torch" / "__init__.py").write_text(
-        "__version__ = '2.5.0+e2e'\nclass cuda:\n    @staticmethod\n    def is_available(): return False\n", encoding="utf-8"
-    )
-    (vendor / "tsr" / "__init__.py").write_text("__version__ = '0.1.0+e2e'\n", encoding="utf-8")
-    repo_root = str(Path(__file__).resolve().parents[2])
-    i23d_script = base_dir / "i23d_stub.py"
-    i23d_script.write_text(
-        f"import argparse, json, shutil, sys\nfrom pathlib import Path\nsys.path.insert(0, {repo_root!r})\n"
-        "from tests.e2e._helpers_scenarios import write_dense_humanoid_glb\n"
-        "p = argparse.ArgumentParser()\np.add_argument('--imagem', required=True)\np.add_argument('--saida-dir', required=True)\np.add_argument('--resultado', required=True)\n"
-        "args, _ = p.parse_known_args()\nout = Path(args.saida_dir)\nout.mkdir(parents=True, exist_ok=True)\n"
-        "write_dense_humanoid_glb(out / 'modelo.glb', height=1.8)\n"
-        "if Path(args.imagem).is_file(): shutil.copyfile(args.imagem, out / 'input.png')\n"
-        "Path(args.resultado).write_text(json.dumps({'ok': True, 'arquivo': 'modelo.glb', 'faces': 180}), encoding='utf-8')\n",
-        encoding="utf-8",
-    )
-    return {
-        "FORGE3D_VENV_I23D": str(base_dir / "venv_i23d"), "FORGE3D_TRIPOSR": str(vendor),
-        "FORGE3D_MODELOS": str(modelos), "FORGE3D_I23D_SCRIPT": str(i23d_script),
-        "FORGE3D_I23D_DEVICE": "cpu", "FORGE3D_POSE_GUARD": "off", "CUDA_VISIBLE_DEVICES": "",
-    }
-
-
-def build_humanoid_silhouette_png_bytes(size: int = 128, fg_rgba: tuple[int, int, int, int] = (200, 120, 70, 255)) -> bytes:
-    """Create a high-contrast upright humanoid silhouette PNG on a clean transparent background."""
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw, cx = ImageDraw.Draw(img), size // 2
-    s = size / 128.0
-    for x0, y0, x1, y1 in (
-        (cx - 8 * s, 12 * s, cx + 8 * s, 30 * s),    # Head
-        (cx - 12 * s, 31 * s, cx + 12 * s, 56 * s),  # UpperTorso
-        (cx - 10 * s, 57 * s, cx + 10 * s, 70 * s),  # LowerTorso
-        (cx - 24 * s, 32 * s, cx - 14 * s, 74 * s),  # LeftArm
-        (cx + 14 * s, 32 * s, cx + 24 * s, 74 * s),  # RightArm
-        (cx - 10 * s, 71 * s, cx - 2 * s, 116 * s),  # LeftLeg
-        (cx + 2 * s, 71 * s, cx + 10 * s, 116 * s),  # RightLeg
-    ):
-        draw.rectangle([int(x0), int(y0), int(x1), int(y1)], fill=fg_rgba)
-    r, g, b, a = fg_rgba
-    for ty in range(int(31 * s), int(70 * s)):
-        for tx in range(int(cx - 10 * s), int(cx + 10 * s)):
-            sh = (tx % 4) * 8
-            img.putpixel((tx, ty), (min(255, r + sh), min(255, g + sh), min(255, b + sh), a))
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
-
-
-def register_gemini_4view_mock(mock_http_server, *, color_rgba: tuple[int, int, int, int] = (200, 120, 70, 255)) -> list[dict[str, Any]]:
-    """Register POST /v1beta/interactions returning humanoid silhouette PNG data and recording payloads."""
-    captured: list[dict[str, Any]] = []
-    b64_png = base64.b64encode(build_humanoid_silhouette_png_bytes(128, color_rgba)).decode("ascii")
-
-    def _handler(raw_body: bytes, _headers: Any) -> dict[str, Any]:
-        captured.append(json.loads(raw_body.decode("utf-8")))
-        return {"steps": [{"type": "model_output", "content": [{"type": "image", "data": b64_png, "mime_type": "image/png"}]}]}
-
-    mock_http_server.add_route("POST", "/v1beta/interactions", _handler, status=200)
-    return captured
 
 
 def provision_godot_project(proj_dir: Path, repo_root: Path) -> Path:

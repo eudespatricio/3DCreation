@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -68,3 +69,40 @@ def rodar_cli(sandbox):
         return rodar(args, sandbox, esperar_json)
 
     return _rodar
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _limpar_heranca():
+    """Limpar antes das fixtures de módulo que criam seus próprios sandboxes."""
+    with pytest.MonkeyPatch.context() as mp:
+        for chave in ("FORGE3D_CONFIG", "FORGE3D_HOME", "FORGE3D_JSON_OUT"):
+            mp.delenv(chave, raising=False)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _estado_isolado(tmp_path, monkeypatch, request):
+    """Protege inclusive testes sem a fixture sandbox e subprocessos que herdam o ambiente."""
+    xdg = tmp_path / "xdg_config"
+    # Os assets MPFB2 são dados locais de entrada para os testes de Blender.
+    ext = Path("blender/5.2/extensions")
+    origem = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / ext
+    if request.node.get_closest_marker("blender"):
+        _expor_mpfb(origem, xdg / ext)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg_state"))
+
+
+def _expor_mpfb(origem: Path, extensoes: Path) -> None:
+    for mpfb in (origem / "user_default/mpfb", origem / ".user/user_default/mpfb"):
+        if not mpfb.is_dir():
+            continue
+        alvo = extensoes / mpfb.relative_to(origem)
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.symlink_to(mpfb, target_is_directory=True)
+    # A preferência de ativação do addon só é lida pelo Blender no startup.
+    pref = origem.parent / "config/userpref.blend"
+    if extensoes.is_dir() and pref.is_file():
+        destino = extensoes.parent / "config/userpref.blend"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(pref, destino)

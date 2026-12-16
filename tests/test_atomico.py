@@ -161,7 +161,7 @@ def test_publicar_remove_arquivo_que_saiu_do_manifesto(tmp_path):
         {
             "caminho": "antigo_LOD2.glb",
             "papel": "lod",
-            "sha256": "sha256:" + "0" * 64,
+            "sha256": "sha256:" + hashlib.sha256(b"sobra").hexdigest(),
             "bytes": 5,
         }
     )

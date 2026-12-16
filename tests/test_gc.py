@@ -62,3 +62,18 @@ def test_gc_recusa_manter_dias_invalido():
     with pytest.raises(ForgeError) as exc:
         gc.executar(0, aplicar=False)
     assert exc.value.codigo == "FORGE-E-SPEC"
+
+
+def test_gc_ignora_publicado_aninhado_e_raiz_redirecionada(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE3D_HOME", str(tmp_path))
+    pasta = paths.dir_staging() / "antigo"
+    (pasta / "export").mkdir(parents=True)
+    (pasta / "export" / "item.manifest.json").write_text("{}")
+    ativo = paths.dir_saida() / "externo"
+    ativo.mkdir(parents=True)
+    paths.dir_runs().symlink_to(paths.dir_saida(), target_is_directory=True)
+    _envelhecer(pasta, 40)
+    _envelhecer(ativo, 40)
+    assert gc.executar()["total"] == 0
+    assert gc.executar(aplicar=True)["total"] == 0
+    assert pasta.is_dir() and ativo.is_dir()

@@ -194,10 +194,18 @@ def preparar_low(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv):
     return resposta
 
 
+def usa_apoio(obj):
+    """Só a reconstrução aceita deve mudar o movimento de um corpo sólido."""
+    d = estado()
+    if d.get("modo") == "solida":
+        return obj is not None and d.get("solido") == obj
+    return bool(enxerto(obj)) or d.get("modo") in ("apoio", "protegida", "modular")
+
+
 def animar_com_apoio(obj, rig, job, perfil, animar):
     d = estado()
     cs = job["clipes"]
-    if not enxerto(obj) and d.get("modo") not in ("apoio", "protegida", "modular"):
+    if not usa_apoio(obj):
         return animar(rig, cs, perfil=perfil)
     import bpy
     if __package__:

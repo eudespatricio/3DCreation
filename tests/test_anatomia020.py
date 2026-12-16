@@ -269,3 +269,21 @@ def test_flexao_detalhada_so_nas_falanges():
     assert angulos(flexao_maos_livres(original, detalhado=True)) == pytest.approx([64, 70, 48, 100])
     assert angulos(flexao_maos_livres(original)) == pytest.approx([85, 72, 48, 100])
     assert angulos(original) == [100]*4
+
+
+def test_apoio_so_depois_do_reparo_solido(monkeypatch):
+    from blender.anatomia_pos import usa_apoio
+
+    monkeypatch.setitem(sys.modules, "numpy", object())
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "solida")
+    assert "+ombro2+apoio1" in revisao_pos()
+    corpo, outro = object(), object()
+    with contexto(pedido("corpo_solido")):
+        assert not usa_apoio(corpo)
+        estado()["solido"] = corpo
+        assert usa_apoio(corpo)
+        assert not usa_apoio(outro)
+    assert not usa_apoio(corpo)
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "apoio")
+    with contexto(pedido()):
+        assert usa_apoio(outro)

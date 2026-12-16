@@ -64,7 +64,7 @@ def revisao_pos() -> str:
     if modo in ("livres", "apoio", "protegida", "modular", "premium", "solida"):
         base += "+np1+" + modo
         if modo == "solida":
-            base += "+ombro2"
+            base += "+ombro2+apoio1"
         if modo == "premium":
             base += "+mao3"
         if modo in ("livres", "premium"):

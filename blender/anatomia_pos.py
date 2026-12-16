@@ -205,7 +205,8 @@ def animar_com_apoio(obj, rig, job, perfil, animar):
         from locomocao import estabilizar
         from queda_corpo import resolver_queda
 
-    resultado = animar(rig, flexao_maos_livres(cs) if enxerto(obj) else cs, perfil=perfil)
+    poses = flexao_maos_livres(cs, detalhado=d["modo"] == "premium") if enxerto(obj) else cs
+    resultado = animar(rig, poses, perfil=perfil)
     acoes = [bpy.data.actions[c["nome"]] for c in cs]
     unidade = 1 / float((perfil.get("unidades") or {}).get("escala_saida", 1))
     info = d["info"]["anatomia"]

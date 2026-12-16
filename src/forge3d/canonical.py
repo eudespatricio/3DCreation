@@ -66,7 +66,7 @@ def revisao_pos() -> str:
         if modo == "solida":
             base += "+ombro2"
         if modo == "premium":
-            base += "+mao2"
+            base += "+mao3"
         if modo in ("livres", "premium"):
             dados = os.getenv("FORGE3D_MPFB_DADOS", "")
             for rel in ("3dobjs/base.obj", "rigs/standard/weights.default.json"):

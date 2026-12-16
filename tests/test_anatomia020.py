@@ -239,3 +239,17 @@ p.with_suffix(".res").write_text(json.dumps({"ok":True}))
         check=True, timeout=60, capture_output=True,
     )
     assert json.loads(job.with_suffix(".res").read_text())["ok"]
+
+
+def test_flexao_detalhada_so_nas_falanges():
+    from blender.dedos_contato import flexao_maos_livres
+
+    nomes = ["Index1.L", "Index2.L", "Index3.L", "Hand.L"]
+    original = [{"nome": "cast", "chaves": [{"poses": [{"osso": k, "graus": 100} for k in nomes]}]}]
+
+    def angulos(cs):
+        return [r["graus"] for r in cs[0]["chaves"][0]["poses"]]
+
+    assert angulos(flexao_maos_livres(original, detalhado=True)) == pytest.approx([64, 70, 48, 100])
+    assert angulos(flexao_maos_livres(original)) == pytest.approx([85, 72, 48, 100])
+    assert angulos(original) == [100]*4

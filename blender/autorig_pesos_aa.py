@@ -489,7 +489,8 @@ def _atribuir_pesos_inverso(
         if dados and not eh_aa:
             for i, ws in dados["rows"].items():
                 pesos_por_vertice[i] = [("LeftHand" if ws[0][0].endswith(".L") else "RightHand", 1.0)]
-        suavizar_cintura_escapular(pesos_por_vertice, adj, h)
+        passos = 32 if dados and estado().get("modo") == "premium" else 7
+        suavizar_cintura_escapular(pesos_por_vertice, adj, h, passos)
     alvo = indices if indices is not None else range(n_total)
     for vi in alvo:
         for nome, peso in pesos_por_vertice.get(vi, ()):

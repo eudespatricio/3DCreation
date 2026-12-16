@@ -157,10 +157,11 @@ def _atenuar_transicao(pesos):
         pesos[i] = sorted(((k, w) for k, w in linha.items() if w > 0), key=lambda x: -x[1])
 
 
-def flexao_maos_livres(clipes):
+def flexao_maos_livres(clipes, *, detalhado=False):
     """Ajuste opt-in estudado com as falanges MPFB em repouso, sem objeto na mão."""
     import copy
 
+    fatores = {"1": 0.64, "2": 0.70, "3": 0.48} if detalhado else {"1": 0.85, "2": 0.72, "3": 0.48}
     cs = copy.deepcopy(clipes)
     for clip in cs:
         for key in clip["chaves"]:
@@ -175,5 +176,5 @@ def flexao_maos_livres(clipes):
                     continue
                 if k.endswith(".R") and clip["nome"] in ("idle", "walk", "run"):
                     r["graus"] = orig.get(k[:-1] + "L", r["graus"])
-                r["graus"] *= {"1": 0.85, "2": 0.72, "3": 0.48}[k[-3]]
+                r["graus"] *= fatores[k[-3]]
     return cs

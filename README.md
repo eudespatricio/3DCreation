@@ -1,13 +1,13 @@
 # Forge3D — esteira de assets 3D por demanda
 
 > Utilitário de linha de comando que transforma um **lote declarativo** (YAML/JSON) em assets finais
-> prontos para o jogo — `.glb` com escala, pivô, LOD, colisão, rig, QC e manifesto — e publica de forma
-> atômica num destino autorizado.
+> prontos para o jogo, com escala, pivô, LOD, colisão, rig, QC e manifesto. A publicação usa staging,
+> troca atômica por arquivo e recuperação de lote no destino autorizado.
 
-**Estado:** `P0`–`P6` + Ondas A–D + v0.9 (**v0.9.1**) — **520 verdes + 1 GPU (skip)** em 521 testes (`FORGE3D_CONCEPT_E2E=1` também verde); CI no GitHub com
-**442 + 78 testes em 3 jobs** (`portoes`, `verificar` com Blender 5.2 LTS (5.2.5) + Godot 4.7.2 pinados e `distribuicao`).
-Contratos correntes `spec@6` / `manifest@6` (`@1`–`@5` compatíveis na leitura), `blocky`/`import`/`modular` sem
-GPU, `mesh` com TripoSR + MPFB2 CC0 + concept (`sd15`/`gemini`/`higgsfield`) + 10 presets PBR 3D procedurais,
+**Forge3D v0.9.18** · Blender 5.2.5 LTS · Godot 4.7.2 e compatibilidade com 4.3.
+Contratos correntes `spec@7`, `manifest@8` e `motion_clip@1`, com leitura das versões anteriores.
+As rotas `blocky`, `import` e `modular` funcionam sem GPU. Há suporte a TRELLIS.2, TripoSR, MPFB2 CC0,
+concept (`sd15`/`gemini`/`higgsfield`), dez presets PBR 3D procedurais,
 normais suaves anti-facetamento, esqueletos `godot-humanoid@1`/`godot-humanoid-aa@1` (56 ossos)/`r15@1`/`quadruped@1`/`winged_mount@1`,
 `smart_fit` (BVH/Laplacian/PCA), Vault CC0, Gate `G11` de orçamento de cena, QC V3 e paridade Godot 4 (`addons/forge3d/`, `sync --godot-gd`) + Roblox
 (`export-r15 --modo-rig bone`, `export-surface`, `export-acessorio`, `sync --rojo-lua`).
@@ -130,7 +130,7 @@ O que faz diferença em produção, e não está num "script que chama modelo":
 2. **Cache por conteúdo** — rerun sem mudança é `trabalho_executado: 0` (medido: 476 ms contra 2.082 ms).
 3. **QC como portão** — manifold, orçamento de triângulos, escala ±0,5 %, pivô 1 mm, UV, materiais,
    rig, colisão, licença.
-4. **Publicação atômica** — staging → `rename`; nunca se escreve direto na pasta do jogo.
+4. **Publicação recuperável** — [garantias e limites de leitura](docs/contratos.md#publicacao-recuperavel).
 5. **Manifesto e proveniência** — provider, versão, seed, hash do spec e licença de cada asset.
 6. **Degradação explícita** — GPU fora bloqueia só as tarefas que precisam dela.
 

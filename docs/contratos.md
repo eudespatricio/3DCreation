@@ -359,3 +359,20 @@ O `sha256` da origem e os parâmetros de recorte/loop entram na chave de cache (
 [`../examples/manifest.exemplo.json`](../examples/manifest.exemplo.json) é um manifesto completo de
 referência, com valores e hashes **ilustrativos**. Serve para três coisas: validar o schema, servir de
 fixture de teste e mostrar ao consumidor do jogo exatamente o que ele recebe.
+
+
+<a id="publicacao-recuperavel"></a>
+### Publicação recuperável
+
+A partir de 0.9.18, o orçamento efetivo de G11 considera os IDs mantidos e as versões candidatas,
+com o menor teto aplicável dos perfis e manifestos. O plano continua sendo uma estimativa do lote.
+Em falha parcial a limpeza é ignorada. Uma reprovação de cena impede a ativação do lote inteiro.
+A contagem por SHA-256 de texturas é informativa. A estimativa de VRAM mantém cada entrada, inclusive
+as embutidas. Os campos de diagnóstico são aditivos e os schemas de intercâmbio permanecem iguais.
+
+O lock de destino cobre G11, preparação, cópias de segurança, troca e confirmação no índice.
+O diário na mesma base SQLite determina se o próximo acesso coordenado restaura os arquivos anteriores
+ou conclui o evento `publish` no ledger. Preserve a raiz de estado, o destino e as pastas ocultas durante
+a recuperação. `verify` e `sync` usam o mesmo protocolo. Cada rename é atômico. Uma leitura externa
+entre renames pode combinar versões de arquivos. Para obter um conjunto consistente, aguarde o fim
+do comando e evite escritores concorrentes ou use `sync` com a mesma raiz de estado.

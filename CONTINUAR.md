@@ -1,6 +1,12 @@
 # CONTINUAR — handoff de sessão
 
-**Data:** 15/12/2026 · **`v0.9.17` (`D146` promoção Multi-Part R2 `GO`/`NO-GO` ✔): `PIPELINE_VERSION = "0.9.17"`, `spec@7` aditivo (`frente_origem`, `origem_textura`, `vista_back`, `emissive_hint`, `vistas_ortograficas`, `closeups`), `postprocess_uv_regioes.py` (`3,36×` rosto), `bake_pbr_proj_regioes.py` (`H2b` pré-pose A-pose + Scharr Whiteout), `bake_pbr_semantico.py` (`H1` pele/ouro/braço), `kitbash_weld_helper.py` + `_remesh_voxel_partes_vazadas` (`H4` vazado), `trellis2_chunked_1024.py` (`H5` `1024³` opt-in), A/B `padrao` vencedor sobre `quadriflow` (`G16`), piloto Rainha 3-partes `23.640` tris/`3` dc `verify exit=0` e `GAP-071`.** Contratos correntes `spec@7`, `manifest@8` e `motion_clip@1` (`@1`–`@6`/`@1`–`@7` compatíveis na leitura).
+**16/12/2026 · 0.9.19 em desenvolvimento (D148–D149)** · [Validação](docs/validacao-0.9.19.md) · [Fluxo privado](docs/qualidade-019.md).
+Base 0.9.18 local preservada. Sem release ou commit. W1 é a variante isolada de pesos, não um rebake.
+Controles 2K completos com verify. C1 rejeitada pela solda. C16 substitui C11 com queda revista, 30 falanges ativas em Godot e dedos separados no R15.
+Ver relatório privado `.scratch/qualidade019/fecho-20261216-080548/relatorio.html` e diário na mesma pasta.
+Studio mediu somente a referência R2. Rever direitos, locomoção e queda da Premium. GPU interrompida por RAM em GAP-071 e concept.
+
+**15/12/2026 · v0.9.18 (D147)** · `spec@7`, `manifest@8`, `motion_clip@1`. [Relatório e evidências](docs/validacao-0.9.18.md).
 
 Verificação rápida: `.venv/bin/python -m pytest -m "not gpu and not blender" -q` e `bash tools/ci.sh`.
 
@@ -9,7 +15,7 @@ Verificação rápida: `.venv/bin/python -m pytest -m "not gpu and not blender" 
 ## O que é este projeto
 
 **Forge3D** transforma um **lote declarativo** (YAML/JSON) em assets 3D verificáveis — `.glb` com
-escala, pivô, LOD, colisão, rig, QC e manifesto — e publica de forma atômica num destino autorizado.
+escala, pivô, LOD, colisão, rig, QC e manifesto — e publica por arquivo com recuperação de lote num destino autorizado.
 
 Requisito duro do operador (10/11/2026): **o utilitário é independente de projeto**. Não lê config do
 diretório onde roda, não escreve fora do próprio estado, não importa código de jogo (D25).
@@ -37,6 +43,7 @@ diretório onde roda, não escreve fora do próprio estado, não importa código
 | **Onda 12 (`v0.9.16`)** | ✔ | Qualidade & Estabilidade (`D141`): `P0-1` G16 ombros/Chest Godot, `P0-2`/`P0-3` TRELLIS.2 `run_multiview(front, back)`, `P1-1` worker zero-ciclo + guarda RAM overlap, `P1-2` `EMISSION_OP_MULTIPLY`/LOD1 + trava cabelo, `P1-3` marcha Boss+Heroína e `P2` (`--clean-dest`, `G4.bake_pbr`, `ride_fly`, `Grip`) |
 | **Video→MoCap (`D145`)** | ✔ | `motion_clip@1`, `spec@7`, `manifest@8`, `capture-anim` (`~/.venvs/mocap`, MediaPipe Apache-2.0, `RTMW3D`/`SMPL` bloqueados), `import-anim`, `mocap_retarget.py` (IK 2-ossos + Slotted Actions), `G10`/`G14`/`G16` e E2E Godot 4 + Roblox R15 (`4/4`) |
 | **Multi-part R2 (`v0.9.17` / `D146`)** | ✔ | `PIPELINE_VERSION="0.9.17"`, `frente_origem`/NCC + cotovelo, A/B `padrao` > `quadriflow`, `postprocess_uv_regioes`, `bake_pbr_proj_regioes` (`H2b` A-pose), `bake_pbr_semantico` (`H1`), `kitbash_weld_helper`+voxel/parte (`H4`), `trellis2_chunked_1024` (`H5`), piloto Rainha 3-partes `verify exit=0` e `GAP-071` |
+| **Integridade (D147)** | local | G11 incremental, transação com recuperação, teto global de 500 linhas, isolamento e diagnóstico por rota |
 
 ## O que foi entregue nesta janela
 
@@ -181,6 +188,6 @@ godot --headless --path tools/godot_project --script "$PWD/tools/godot_anim_chec
 
 ## Como retomar
 
-> **Estado**: `v0.9.17` (**`D146` promoção Multi-Part R2 `GO`/`NO-GO` completa**): `PIPELINE_VERSION="0.9.17"`, `spec@7` aditivo (`frente_origem`, `closeups`, `vistas_ortograficas`), `postprocess_uv_regioes`, `H2b` A-pose + Scharr Whiteout, `H1` PBR semântico, `H4` kitbash/vazado com rollback de winding e voxel por componente, `H5` `1024³` chunked opt-in, A/B `padrao` > `quadriflow` (`G16`), piloto Rainha 3-partes (`23.640` tris/`3` dc/`113,33 MB`, `verify exit=0`), `20/20` v0.9.17 + `1141/1141` não-Blender e revisão cruzada `VERDICT: APPROVE`.
-> **Próximo passo**: Executar validação em produção (Prompt B) com `v0.9.17` + fluxo MoCap `spec@7` nos projetos Godot + Roblox e priorizar débitos remanescentes em `docs/gaps.md` (`GAP-004..071`).
+> **Estado local** — 0.9.18, D147. Ver o relatório antes de repetir inferências ou avaliar o piloto.
+> **Próximo passo** — manter GAP-071 aberto e obter autorização específica antes de integrar com os jogos.
 > Sessão no Windows? Leia `AGENTS.md` §Ambiente **antes** de editar arquivo.

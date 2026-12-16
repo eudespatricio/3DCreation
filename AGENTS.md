@@ -13,11 +13,11 @@ Leia nesta ordem, antes de qualquer ação:
   pipeline, instalar modelo ou baixar peso exige autorização explícita do operador (D1).
 - **Não invente número.** Fato medido, medido por terceiro e estimativa são rótulos diferentes e
   vivem separados (`DECISOES.md` §1). Se não mediu, escreva `[estimado]`.
-- **Contrato é lei.** `schemas/spec.v1.schema.json`..`schemas/spec.v6.schema.json` e
-  `schemas/manifest.v1.schema.json`..`schemas/manifest.v7.schema.json` são a fronteira com os
-  projetos de jogo (correntes: `spec@6` e `manifest@7`; `@1`..`@6` continuam válidos na leitura).
+- **Contrato é lei.** `schemas/spec.v1.schema.json`..`schemas/spec.v7.schema.json` e
+  `schemas/manifest.v1.schema.json`..`schemas/manifest.v8.schema.json` são a fronteira com os
+  projetos de jogo (correntes: `spec@7`, `manifest@8` e `motion_clip@1`, com leitura das versões anteriores).
   Mudou o schema? Suba a versão e registre em `DECISOES.md`. Não existe alteração silenciosa.
-- **Nada escreve direto na pasta do jogo.** Só `publish`, atômico, via staging (I3).
+- **Nada escreve direto na pasta do jogo.** Só `publish` via staging, troca atômica por arquivo e recuperação de lote (I3).
 - **QC reprovado não publica.** Não existe flag para "publicar mesmo assim" (I5).
 - **O sistema tem que funcionar sem GPU.** Se a sua mudança torna a GPU obrigatória para o caminho
   `blocky`/`import`, está errada.
@@ -27,6 +27,8 @@ Leia nesta ordem, antes de qualquer ação:
   Windows vê o repo por UNC e isso é o normal, não defeito (ver §Ambiente, I12).
 - **Não use nome de franquia em asset, tag, perfil ou arquivo.** `blocky_voxel`, nunca
   `minecraft_*`. É passivo jurídico, não preferência de estilo (I14).
+- **Código próprio** até 500 linhas físicas por arquivo, inclusive testes, auxiliares, interface, scripts e addons.
+  Conte comentários e linhas vazias com `splitlines()`. Rode `.venv/bin/python tools/check_linhas.py`.
 - **Teto de contexto:** MAPA 60 linhas, AGENTS 80, INVARIANTES 200, CONTINUAR 200, CONSELHOS 140.
   `DECISOES.md` é ledger append-only e não é lido inteiro.
 
@@ -60,7 +62,7 @@ forge3d plan     examples/lote_01.yaml  # plano sem GPU, sem escrita
 forge3d run      examples/lote_01.yaml  # executa + QC + publish
 forge3d verify   <destino>              # portão de CI
 bash tools/check-contexto.sh            # tetos de MAPA/AGENTS/INVARIANTES/CONTINUAR/CONSELHOS
-python -m pytest                        # suíte completa (520 verdes + 1 GPU skip)
+python -m pytest                        # suíte completa (confira a coleta com --collect-only)
 bash tools/ci.sh                        # o que o GitHub roda: testes + contexto + P0
 ```
 

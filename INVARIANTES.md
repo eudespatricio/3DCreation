@@ -31,7 +31,8 @@ Esperado: `exit=2` e código `FORGE-E-SPEC`.
 
 ## I3 — Nenhuma escrita direta no destino `[P1]`
 
-Arquivo só aparece na pasta do jogo no passo `publish`, vindo de staging por `rename`.
+Só `publish` ativa arquivos por `rename` após staging e G11 sob lock do destino. A troca é atômica por arquivo.
+`verify` e `sync` recuperam o lote pelo diário antes de ler. Leitores externos sem lock podem ver versões mistas.
 
 ```bash
 forge3d run examples/lote_01.yaml --nao-publicar --json | python3 -c "import json,sys;print(json.load(sys.stdin)['resumo']['publicados'])"
@@ -184,6 +185,11 @@ Esperado: `exit=0` e nenhuma linha `I15:`. `GameZero`/`jogo-roblox` podem aparec
 | I13 allowlist | **automatizado** — `test_i13_destino_fora_da_allowlist_falha` e `..._sai_2` |
 | I14 IP neutro | **automatizado** — `tools/check-p0.py` |
 | I15 projeto fora do pipeline | **automatizado** — `tools/conformidade.py` (item e) + `tests/test_conformidade.py` |
+
+## I16 — Código próprio até 500 linhas físicas
+
+Inclui testes, auxiliares, interface, scripts e addons, com comentários e linhas vazias em `splitlines()`.
+Verifique com `.venv/bin/python tools/check_linhas.py`. Dados, schemas e documentos seguem seus próprios limites.
 
 ## Ciclo de vida deste arquivo
 

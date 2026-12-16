@@ -1,12 +1,13 @@
 """Ajuste de suporte corporal em ações procedurais com canais esparsos."""
 
+import importlib
 import math
 import bpy
-import numpy as np
 from mathutils import Quaternion, Vector
 
 
 def resolver_queda(mesh, rig, unidade, giro, *, detalhado=False):
+    np = importlib.import_module("numpy")
     sc = bpy.context.scene
     ad = rig.animation_data
     if ad.action:

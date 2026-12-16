@@ -1,11 +1,12 @@
 """Reconstrução da superfície externa de um corpo explicitamente sólido antes do bake."""
 
+import importlib
 from collections import deque
 
 
 def preencher(casca):
     """Marca ar exterior por conectividade de face. Entrada com margem livre."""
-    import numpy as np
+    np = importlib.import_module("numpy")
 
     ar = np.pad(~casca, 1)
     ar[[0, -1], :, :] = ar[:, [0, -1], :] = ar[:, :, [0, -1]] = False
@@ -27,7 +28,7 @@ def preencher(casca):
 
 def raster(t, forma):
     """Subdivide os triângulos em lotes até o maior lado ficar menor que um voxel."""
-    import numpy as np
+    np = importlib.import_module("numpy")
 
     occ = np.zeros(forma, dtype=bool)
     while len(t):
@@ -49,7 +50,7 @@ def raster(t, forma):
 
 def fechar(occ, raio):
     """Fecha pequenas fissuras e remove a expansão após preencher cavidades."""
-    import numpy as np
+    np = importlib.import_module("numpy")
 
     for op in [np.logical_or, np.logical_and]:
         for _ in range(raio):
@@ -61,7 +62,7 @@ def fechar(occ, raio):
 
 
 def extrair(occ):
-    import numpy as np
+    np = importlib.import_module("numpy")
 
     faces = []
     for eixo in range(3):
@@ -80,7 +81,7 @@ def extrair(occ):
 def reconstruir(obj, raio=2):
     import bpy
     import bmesh
-    import numpy as np
+    np = importlib.import_module("numpy")
 
     if __package__:
         from .postprocess_voxel import _contar_topo_bm

@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
+import importlib
 import os
 from pathlib import Path
 
@@ -59,6 +60,11 @@ def selecionar(job, modo):
 @contextmanager
 def contexto(job):
     modo, motivo = selecionar(job, os.getenv("FORGE3D_ANATOMIA", ""))
+    if modo:
+        try:
+            importlib.import_module("numpy")
+        except ImportError:
+            modo, motivo = "", "NumPy indisponível no Blender"
     info = {"anatomia": {"modo": modo, "motivo": motivo}} if motivo != "desativado" else {}
     token = _atual.set(dict(modo=modo, info=info))
     try:

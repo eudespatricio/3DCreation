@@ -1,6 +1,6 @@
 """Acabamento adaptativo de mãos livres por dominância e cor de pele."""
 
-import numpy as np
+import importlib
 import bake_pbr_config as cfg
 import bake_pbr_maps as mapas
 import bake_pbr_bleed_pele as pele_linear
@@ -9,6 +9,7 @@ from bake_pbr_semantico import _img_para_np, _redim_2d
 
 
 def localizar(obj, mn, mx, pos, nrm, valid, masks, graft):
+    np = importlib.import_module("numpy")
     z = pos[:, :, 2]
     x = np.abs((pos[:, :, 0] - 0.5) * (mx[0] - mn[0]) / (mx[2] - mn[2]))
     neck = valid & (masks["w_head"] > 0.12) & (z > 0.862) & (z < 0.875) & (x < 0.021) & (pos[:, :, 1] > 0.535)
@@ -77,6 +78,7 @@ def localizar(obj, mn, mx, pos, nrm, valid, masks, graft):
 
 
 def pintar(cena, bc, bc_path, nm, nm_path, info, masks, graft):
+    np = importlib.import_module("numpy")
     estado = cfg._capturar_estado_cena(cena)
     try:
         cfg._configurar_render_png_linear(cena)

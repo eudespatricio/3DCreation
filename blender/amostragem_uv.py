@@ -46,3 +46,14 @@ def _misturar(proj_rgb, proj_w, rgb, w, base, valid, s: float = 0.30):
         g = np.clip(base[m].mean(axis=0) / np.maximum(rgb[m].mean(axis=0), 0.05), 0.85, 1.18)
         rgb = np.clip(rgb * (1.0 + s * (g - 1.0))[None, None, :], 0.0, 1.0)
     return proj_rgb * (1.0 - w[..., None]) + rgb * w[..., None], np.maximum(proj_w, w)
+
+
+def erodir_alpha_px(alpha_2d, px: int):
+    """Erosao morfologica 2D de ``alpha_2d`` por ``px`` pixels usando minimo separavel."""
+    np = importlib.import_module("numpy")
+    arr, r = np.asarray(alpha_2d, dtype=np.float32), int(px)
+    if r <= 0 or arr.ndim != 2 or arr.size == 0:
+        return arr.copy()
+    k = 2 * r + 1
+    mx = np.lib.stride_tricks.sliding_window_view(np.pad(arr, ((0, 0), (r, r)), mode="constant"), k, axis=1).min(axis=-1)
+    return np.asarray(np.lib.stride_tricks.sliding_window_view(np.pad(mx, ((r, r), (0, 0)), mode="constant"), k, axis=0).min(axis=-1), dtype=np.float32)

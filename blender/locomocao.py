@@ -1,5 +1,7 @@
 """Compensação cíclica no plano de apoio por mínimos quadrados em espaço mundial."""
 
+import importlib
+
 
 def ajustar(n, amostras, altura):
     """Minimiza o resíduo com velocidade longitudinal constante e retorno suave.
@@ -7,7 +9,7 @@ def ajustar(n, amostras, altura):
     n é o número de intervalos. O deslocamento do último quadro fecha no primeiro.
     Cada pé participa separadamente inclusive quando há apoio duplo.
     """
-    import numpy as np
+    np = importlib.import_module("numpy")
 
     if n < 4 or len(amostras) < 4:
         return None
@@ -27,9 +29,9 @@ def ajustar(n, amostras, altura):
 
 def estabilizar(mesh, rig, acao, unidade):
     import bpy
-    import numpy as np
     from mathutils import Vector
 
+    np = importlib.import_module("numpy")
     cena = bpy.context.scene
     ad = rig.animation_data
     raiz = rig.pose.bones.get("Hips") or rig.pose.bones.get("LowerTorso")

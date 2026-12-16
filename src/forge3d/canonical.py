@@ -62,7 +62,7 @@ def revisao_pos() -> str:
     base = "020-apoio-1"
     modo = os.getenv("FORGE3D_ANATOMIA", "")
     if modo in ("livres", "apoio", "protegida", "modular", "premium", "solida"):
-        base += "+" + modo
+        base += "+np1+" + modo
         if modo == "solida":
             base += "+ombro2"
         if modo == "premium":

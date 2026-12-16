@@ -1,4 +1,6 @@
 """Regressões da opção de mãos livres e do ajuste de passada."""
+import sys
+
 import pytest
 
 from blender.anatomia_pos import contexto, selecionar, estado
@@ -19,6 +21,7 @@ def test_fallback_e_isolamento(monkeypatch):
     monkeypatch.setenv("FORGE3D_ANATOMIA", "livres")
     assert not selecionar(pedido(), "livres")[0]
     job = pedido("maos_livres")
+    monkeypatch.setitem(sys.modules, "numpy", object())
     with contexto(job):
         assert estado()["modo"] == "livres"
         with contexto(pedido("luvas")):
@@ -27,6 +30,19 @@ def test_fallback_e_isolamento(monkeypatch):
     assert not estado()
     for chave, valor in (("altura_metros", .1), ("animacoes", [{}]), ("auto_rig", False), ("frente_origem", "")):
         assert not selecionar({"item": {**job["item"], chave: valor}}, "livres")[0]
+
+
+@pytest.mark.parametrize("modo", ["livres", "solida", "apoio", "protegida", "modular", "premium"])
+def test_sem_numpy_recusa_antes_da_adaptacao(monkeypatch, modo):
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    monkeypatch.setenv("FORGE3D_ANATOMIA", modo)
+    job = pedido("maos_livres", "corpo_solido") if modo != "protegida" else pedido("luva")
+    job["item"].update(template_humanoide=True, esqueleto="godot-humanoid-aa@1", limite_triangulos=32000)
+    assert selecionar(job, modo)[0] == modo
+    with contexto(job):
+        assert not estado()["modo"]
+        assert "NumPy" in estado()["info"]["anatomia"]["motivo"]
+    assert not estado()
 
 
 def test_cache_de_recurso_opcional(tmp_path, monkeypatch):

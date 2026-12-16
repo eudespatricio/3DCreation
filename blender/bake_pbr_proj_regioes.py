@@ -16,14 +16,14 @@ except ImportError:  # pragma: no cover - permite import puro numpy fora do Blen
     bpy = Vector = None  # type: ignore[assignment,misc]
 
 if __package__:
-    from .amostragem_uv import _amostrar_reg, _misturar
+    from .amostragem_uv import _amostrar_reg, _misturar, erodir_alpha_px
     from . import bake_pbr_bleed_pele as _bleed_pele, bake_pbr_config as _cfg, bake_pbr_maps as _maps
     from . import bake_pbr_rosto_proj as _rpj, bake_pbr_semantico as _sem
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
-    from amostragem_uv import _amostrar_reg, _misturar
+    from amostragem_uv import _amostrar_reg, _misturar, erodir_alpha_px
     import bake_pbr_bleed_pele as _bleed_pele, bake_pbr_config as _cfg, bake_pbr_maps as _maps  # noqa: E401
     import bake_pbr_rosto_proj as _rpj, bake_pbr_semantico as _sem  # noqa: E401
 
@@ -32,16 +32,6 @@ _VG_LA = frozenset({"LowerArm.L", "LowerArm.R", "LeftLowerArm", "RightLowerArm"}
 _VG_UL = frozenset({"UpperLeg.L", "UpperLeg.R", "LeftUpperLeg", "RightUpperLeg"})
 _VG_LL = frozenset({"LowerLeg.L", "LowerLeg.R", "LeftLowerLeg", "RightLowerLeg"})
 _VG_LEGS = _VG_UL | _VG_LL | frozenset({"Foot.L", "Foot.R", "LeftFoot", "RightFoot"})
-
-
-def erodir_alpha_px(alpha_2d, px: int) -> np.ndarray:
-    """Erosao morfologica 2D de ``alpha_2d`` por ``px`` pixels usando minimo separavel."""
-    arr, r = np.asarray(alpha_2d, dtype=np.float32), int(px)
-    if r <= 0 or arr.ndim != 2 or arr.size == 0:
-        return arr.copy()
-    k = 2 * r + 1
-    mx = np.lib.stride_tricks.sliding_window_view(np.pad(arr, ((0, 0), (r, r)), mode="constant"), k, axis=1).min(axis=-1)
-    return np.asarray(np.lib.stride_tricks.sliding_window_view(np.pad(mx, ((r, r), (0, 0)), mode="constant"), k, axis=0).min(axis=-1), dtype=np.float32)
 
 
 def registrar_camada_4dof(

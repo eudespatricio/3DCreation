@@ -1,10 +1,13 @@
 # CONTINUAR — handoff de sessão
 
-**16/12/2026 · 0.9.19 em desenvolvimento (D148–D149)** · [Validação](docs/validacao-0.9.19.md) · [Fluxo privado](docs/qualidade-019.md).
-Base 0.9.18 local preservada. Sem release ou commit. W1 é a variante isolada de pesos, não um rebake.
-Controles 2K completos com verify. C1 rejeitada pela solda. C16 substitui C11 com queda revista, 30 falanges ativas em Godot e dedos separados no R15.
-Ver relatório privado `.scratch/qualidade019/fecho-20261216-080548/relatorio.html` e diário na mesma pasta.
-Studio mediu somente a referência R2. Rever direitos, locomoção e queda da Premium. GPU interrompida por RAM em GAP-071 e concept.
+**16/12/2026 · desenvolvimento 0.9.20 (D150)** · [Validação e limites](docs/validacao-0.9.20.md).
+0.9.18 e 0.9.19 consolidadas em conjunto até 27691bf. Nenhuma release aprovada.
+CLI com anatomia opcional. Contratos spec@7, manifest@8 e motion_clip@1 inalterados.
+GAP-071 medido em quatro etapas na GPU, mais QC e verify nos dois perfis.
+Studio mediu a C16 histórica. Evitar repetir importações sem controle dos IDs dependentes.
+
+**Histórico 0.9.19 (D148–D149)** · [Validação](docs/validacao-0.9.19.md) · [Fluxo privado](docs/qualidade-019.md).
+A C16 do piloto usava script externo e calibração por hash. O arquivo da nova rota tem hash próprio.
 
 **15/12/2026 · v0.9.18 (D147)** · `spec@7`, `manifest@8`, `motion_clip@1`. [Relatório e evidências](docs/validacao-0.9.18.md).
 
@@ -133,14 +136,12 @@ explícitas, 4 vistas Gemini/Cycles, zero `fal.run`, `TRELLIS.2-4B`/`Pixal3D`, `
 completos (D83, D129); lacunas de backlog (`GAP-052`–`GAP-067`) vivem em `docs/gaps.md` e §Depois da
 P6 de `docs/roadmap.md`.
 
-## Próximos passos — em ordem
+## Próximos passos
 
-| # | Ação | Custo | Ataca |
-|---|---|---|---|
-| **1** | Priorizar itens de backlog em `docs/gaps.md` (`GAP-004..068`) conforme demanda dos projetos consumidores | sob demanda | débitos pós-`v0.9.14` |
-| **2** | Testar pipeline em produção (`v0.9.14`) e avaliar E2E GPU com `--overlap --warm-worker` e `steps=12` | sob demanda | validação em campo `v0.9.14` |
-| **3** | ~~Promover stack `GO` do TRELLIS.2 e calibrar limiares QC P0/P1~~ | ✔ **Concluído em `D144`** | `single_load_fixed`, `SDNQ int8+svd32` híbrido eager, `trellis2_retexture.py`, `p5b` opt-in, `tensors_pinned=3830` e QC calibrado em `260` GLBs |
-| **4** | Validar `FORGE3D_TRELLIS2_TO_GLB_PERFIL=p5b` + `SDNQ` em personagem humanoide completo (`godot4-aa` / `roblox-aa-80`) e importar skills curadas se desejado | sob demanda | validação em lote de personagem + adoção de skills |
+1. Conferir os itens abertos em [gaps](docs/gaps.md) e validar as pendências comerciais antes de qualquer distribuição.
+2. Investigar colisão por estado, suporte dos pés e contatos extremos. Conferir os hashes antes de comparar motores.
+3. Só iniciar novas inferências com D1, guarda do host, lock e margem para a rota específica.
+4. Permanecem de interesse os testes de sobreposição com worker persistente e a combinação de p5b com SDNQ em ambos os perfis.
 
 ## Comandos
 
@@ -157,14 +158,14 @@ forge3d import-anim examples/clip_walk.bvh --perfil roblox-r15 --modo-rig motor6
 forge3d run examples/lote_09_r15.yaml          # R15 blocky, glb em studs
 forge3d export-r15 examples/lote_09_r15.yaml --item personagem.r15.guard.01
 forge3d verify ~/.local/state/forge3d/saida/r15
-forge3d upload-model <glb> --creator-id 11966727684 --dry-run --strip-embedded-textures
+forge3d upload-model "${GLB:?}" --creator-id "${CRIADOR_ID:?}" --dry-run --strip-embedded-textures
 forge3d gc --dry-run --manter-dias 30
 
 python -m pytest -m "not gpu and not blender" -q
 python -m pytest tests/test_v099_def06_g16.py -v
 bash tools/ci.sh                               # pytest não-Blender + ruff + mypy + contexto + P0
 bash tools/ci_verify.sh                        # Blender 5.2.5 LTS + verify + Godot headless QA
-bash tools/ci_dist.sh                          # wheel 0.9.10 em venv limpo
+bash tools/ci_dist.sh                          # wheel em venv limpo
 bash tools/check-contexto.sh && python tools/check-p0.py && python tools/conformidade.py
 python tools/r15_play_g14.py --help            # harness Play Studio G14
 godot --headless --path tools/godot_project --script "$PWD/tools/godot_anim_check.gd" -- <glb> idle
@@ -188,6 +189,6 @@ godot --headless --path tools/godot_project --script "$PWD/tools/godot_anim_chec
 
 ## Como retomar
 
-> **Estado local** — 0.9.18, D147. Ver o relatório antes de repetir inferências ou avaliar o piloto.
-> **Próximo passo** — manter GAP-071 aberto e obter autorização específica antes de integrar com os jogos.
-> Sessão no Windows? Leia `AGENTS.md` §Ambiente **antes** de editar arquivo.
+> Ler D150, validação 0.9.20 e os gates pendentes antes de novas integrações.
+> Não concluir segurança de importação local pela ausência de um modelo no inventário.
+> Usar o ambiente WSL conforme AGENTS.md.

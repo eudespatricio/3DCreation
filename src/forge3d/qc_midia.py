@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
+from .canonical import sha256_bytes
 from .errors import ForgeError, erro_qc
 from .qc_glb import _accessor
 from .qc_glb_mat import _eh_int, _num_finito
@@ -207,6 +208,7 @@ def _imagens_embutidas(
         normal_ok = _normal_opengl_valido(dados) if idx in normal_imgs else True
         valida = pot and min(w, h) >= textura_min and max(w, h) <= textura_max and normal_ok
         item_emb: dict[str, object] = {"indice": idx, "px": [w, h], "pot": pot, "valida": valida}
+        item_emb.update(sha256=sha256_bytes(dados), bytes=len(dados))
         if idx in normal_imgs:
             item_emb["normal_valida"] = normal_ok
         resultado.append(item_emb)

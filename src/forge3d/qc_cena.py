@@ -40,6 +40,11 @@ def verificar_g11_orcamento_cena(
     instancing_batches: set[tuple[str, str, int]] = set()
     draw_calls_nao_instanciados = 0
     texturas_unicas: dict[str, float] = {}
+    conteudos: set[str] = set()
+    externos: set[str] = set()
+    embutidos: list[str] = []
+    por_engine: dict[str, float] = {}
+    bytes_imagens = 0
     resumo_itens: list[dict[str, Any]] = []
 
     for it in itens_medidos:
@@ -68,6 +73,16 @@ def verificar_g11_orcamento_cena(
             canais = int(tex.get("canais") or 4)
             if tid and tid not in texturas_unicas:
                 texturas_unicas[tid] = _vram_mapa_mb(px, canais)
+                perfil = str(it.get("perfil", ""))
+                engine = next((e for e in ("godot", "roblox") if perfil.startswith(e)), "indefinida")
+                por_engine[engine] = por_engine.get(engine, 0.0) + texturas_unicas[tid]
+                chave = str(tex.get("sha256") or tid)
+                conteudos.add(chave)
+                bytes_imagens += int(tex.get("bytes") or 0)
+                if tex.get("embutida"):
+                    embutidos.append(chave)
+                else:
+                    externos.add(chave)
 
         resumo_itens.append(
             {
@@ -99,7 +114,13 @@ def verificar_g11_orcamento_cena(
             "draw_calls_estimados": draw_calls_total,
             "lotes_instanciados": len(instancing_batches),
             "vram_texturas_mb": vram_total_mb,
-            "texturas_unicas": len(texturas_unicas),
+            "texturas_unicas": len(texturas_unicas),  # legado: identidade de entrada
+            "arquivos_textura": len(texturas_unicas) - len(embutidos),
+            "imagens_embutidas": len(embutidos),
+            "embutidas_iguais_externas": sum(h in externos for h in embutidos),
+            "conteudos_distintos": len(conteudos),
+            "bytes_imagens": bytes_imagens,
+            "vram_estimada_mib_por_engine": {k: round(v, 2) for k, v in por_engine.items()},
             "itens": resumo_itens,
         },
         "limite": {

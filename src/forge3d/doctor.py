@@ -6,7 +6,7 @@ Risco R1 medido no arquivo de riscos: a maior parte do tempo perdido em pipeline
 from __future__ import annotations
 
 import json
-import os
+import tempfile
 import shutil
 import sys
 
@@ -71,9 +71,10 @@ def _checar_perfis() -> dict:
 def _checar_estado() -> dict:
     try:
         paths.garantir_dirs()
-        teste = paths.raiz_estado() / f".escrita.{os.getpid()}"
-        teste.write_text("ok", encoding="utf-8")
-        teste.unlink()
+        # Threads do mesmo processo também executam preflights simultâneos.
+        with tempfile.TemporaryFile(dir=paths.raiz_estado()) as teste:
+            teste.write(b"ok")
+            teste.flush()
         return _item("estado", True, str(paths.raiz_estado()))
     except OSError as exc:
         return _item("estado", False, f"{paths.raiz_estado()}: {exc}")
@@ -96,7 +97,7 @@ def _checar_disco() -> dict:
     uso = shutil.disk_usage(paths.raiz_estado())
     livres_gb = uso.free / (1024**3)
     return _item(
-        "disco", livres_gb >= 5, f"{livres_gb:.0f} GB livres em {paths.raiz_estado()}",
+        "disco", livres_gb >= 5, f"{livres_gb:.0f} GiB livres em {paths.raiz_estado()}",
         critico=livres_gb < 2,
     )
 
@@ -161,14 +162,16 @@ def _diagnosticar_conectores_ia() -> dict[str, dict]:
     }
 
 
-def _checar_providers() -> dict:
-    estado = providers.registrados()
+def _checar_providers(rotas: dict) -> dict:
+    estado = {k: v["motivo"] for k, v in rotas.items()}
     texto = " · ".join(f"{k}: {v}" for k, v in estado.items())
     return _item("providers", True, texto, critico=False)
 
 
 def _checar_conectores_ia(conectores: dict[str, dict]) -> dict:
     def _rotulo(k: str, v: dict) -> str:
+        if k in ("antigravity", "gemini") and not v.get("ok"):
+            return f"{k}: indisponivel nesta sessao (servico nao consultado)"
         if k == "trellis":
             if v.get("ativo"):
                 return "trellis: ativo (local)"
@@ -206,7 +209,15 @@ def _checar_vram_preflight() -> dict:
 
 
 def checar() -> dict:
+    from . import recursos
+
     conectores = _diagnosticar_conectores_ia()
+    ag = conectores["antigravity"]
+    ag["sessao"] = "configurada" if ag["ok"] else "indisponivel nesta sessao"
+    ag["servico_verificado"] = False
+    if not ag["ok"]:
+        ag["detalhe"] = "Configuracao local ausente nesta sessao. Servico externo nao consultado."
+    rotas = providers.prontidao()
     checks = [
         _checar_python(),
         _checar_schemas(),
@@ -218,12 +229,20 @@ def checar() -> dict:
         _checar_disco(),
         _checar_gpu(),
         _checar_vram_preflight(),
-        _checar_providers(),
+        _checar_providers(rotas),
         _checar_conectores_ia(conectores),
     ]
+    for c in checks:
+        if c["critico"] and not c["ok"]:
+            for rota, status in rotas.items():
+                if rota != "concept":
+                    status.update(pronto=False, motivo=c["detalhe"])
     criticos_ok = all(c["ok"] for c in checks if c["critico"])
     return {
         "ok": criticos_ok,
+        "rotas": rotas,
+        "recursos": recursos.resumo(next(c["detalhe"] for c in checks if c["nome"] == "gpu")),
+        "allowlist": config.diagnostico() if next(c["ok"] for c in checks if c["nome"] == "allowlist") else None,
         "versao": __version__,
         "estado": str(paths.raiz_estado()),
         "config": str(paths.raiz_config()),
@@ -255,8 +274,12 @@ def _checar_blender() -> dict:
 
 def exigir(necessario: tuple[str, ...] = ("blender",)) -> None:
     """Falha rapido quando o ambiente nao sustenta a execucao (exit 4)."""
-    rel = checar()
-    por_nome = {c["nome"]: c for c in rel.get("checks", [])}
+    # O caminho comum do run não sonda ML, GPU ou Windows para verificar o núcleo.
+    locais = {"estado": _checar_estado, "blender": _checar_blender}
+    if set(necessario) <= locais.keys():
+        por_nome = {k: locais[k]() for k in necessario}
+    else:
+        por_nome = {c["nome"]: c for c in checar().get("checks", [])}
     desconhecidos = [nome for nome in necessario if nome not in por_nome]
     if desconhecidos:
         raise erro_ambiente(

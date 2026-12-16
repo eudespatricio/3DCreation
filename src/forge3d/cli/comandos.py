@@ -133,6 +133,17 @@ def _doctor(args) -> int:
         print(f"  dados  : {resultado['dados']}")
         for check in resultado["checks"]:
             print(f"  [{marca(check['ok'])}] {check['nome']:<14} {check['detalhe']}")
+        if recursos := resultado.get("recursos"):
+            print(f"  RAM livre/total (MiB)  {recursos['ram_disponivel_mib']}/{recursos['ram_total_mib']}")
+            print(f"  swap livre/total (MiB) {recursos['swap_livre_mib']}/{recursos['swap_total_mib']}")
+            print(f"  overlap automatico     {recursos['overlap']['automatico']}")
+            host = recursos["volume_vhdx"]
+            if host["disponivel"]:
+                print(f"  VHDX em {host['volume']} · {host['livre_bytes'] / 2**30:.2f} GiB livres no volume")
+            else:
+                print(f"  volume do VHDX indisponivel · {host['motivo']}")
+        for rota, estado in resultado.get("rotas", {}).items():
+            print(f"  [{marca(estado['pronto'])}] {rota:<14} {estado['motivo']}")
     return 0 if resultado["ok"] else 4
 
 
@@ -272,6 +283,15 @@ def _migrate(args) -> int:
 def _allowlist(args) -> int:
     from ..errors import erro_spec
 
+    if args.acao == "diagnostico":
+        contagens = config.diagnostico()
+        if args.json:
+            emit_json(contagens)
+        else:
+            for nome, total in contagens.items():
+                print(f"  {nome:<16} {total}")
+        return 0
+
     if args.acao == "list":
         raizes = config.listar()
         if args.json:
@@ -312,6 +332,8 @@ def _gc(args) -> int:
             f"{relatorio['total']} alvo(s) {acao} com mais de {relatorio['manter_dias']} dias "
             f"({relatorio['bytes'] / (1024**2):.1f} MB)"
         )
+        for tipo, dados in relatorio["por_tipo"].items():
+            print(f"  {tipo:<8} {dados['total']} alvo(s) · {dados['bytes']} bytes")
         for alvo in relatorio["alvos"][:20]:
             print(f"  {alvo['tipo']:<8} {alvo['dias']:>6.1f}d  {alvo['caminho']}")
     return 0

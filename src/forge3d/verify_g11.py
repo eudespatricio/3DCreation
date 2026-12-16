@@ -6,6 +6,7 @@ import struct
 from pathlib import Path
 
 from .errors import ForgeError
+from .canonical import sha256_bytes
 
 
 def _validar_partes_manifesto(
@@ -109,6 +110,8 @@ def _medir_manifesto_g11(
     """Extrai metricas por item a partir do manifesto e QC revalidado para G11."""
     from . import qc
 
+    from .publish import _caminho_seguro
+
     iid = str(man["asset_id"])
     medidas = revalidado.get("medidas") or {}
     texturas: list[dict] = []
@@ -117,17 +120,24 @@ def _medir_manifesto_g11(
         papel = str(arq.get("papel") or "")
         if papel not in qc.PAPEIS_TEXTURA:
             continue
-        caminho = destino / str(arq.get("caminho") or "")
+        try:
+            caminho = _caminho_seguro(destino, arq["caminho"])
+        except ForgeError:
+            # A verificação de arquivos já registra a violação de caminho.
+            continue
         px = 1024
+        conteudo = b""
         if caminho.is_file():
             try:
-                dims = qc._validar_bytes_imagem(caminho.read_bytes())
+                conteudo = caminho.read_bytes()
+                dims = qc._validar_bytes_imagem(conteudo)
                 if dims is not None:
                     px = max(dims)
             except OSError:
                 px = 1024
         canais = 1 if papel in ("roughness", "metallic") else 4
-        texturas.append({"id": f"{iid}:{arq['caminho']}", "px": px, "canais": canais})
+        texturas.append({"id": f"{iid}:{arq['caminho']}", "px": px, "canais": canais,
+                         "sha256": sha256_bytes(conteudo) if conteudo else None, "bytes": len(conteudo)})
 
     g4 = next((g for g in revalidado.get("gates") or [] if g.get("id") == "G4"), None)
     for emb in ((g4 or {}).get("medido") or {}).get("embutidas") or []:
@@ -138,6 +148,9 @@ def _medir_manifesto_g11(
                     "id": f"{iid}:emb:{emb.get('indice', len(texturas))}",
                     "px": max(int(x) for x in px_list),
                     "canais": 4,
+                    "embutida": True,
+                    "sha256": emb.get("sha256"),
+                    "bytes": emb.get("bytes", 0),
                 }
             )
 
@@ -169,6 +182,7 @@ def _medir_manifesto_g11(
     )
     return {
         "id": iid,
+        "perfil": man.get("perfil", ""),
         "tris": tris,
         "primitivas": primitivas,
         "quantidade_cena": int(man.get("quantidade_cena", 1)),

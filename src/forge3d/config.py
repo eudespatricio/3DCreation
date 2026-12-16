@@ -143,3 +143,11 @@ def _gravar(doc: dict) -> None:
         encoding="utf-8",
     )
     os.replace(tmp, arq)
+
+
+def diagnostico() -> dict:
+    """Contagens sobrepostas, sem editar nem expor as raízes."""
+    raizes = carregar()
+    return {"total": len(raizes), "inexistentes": sum(not p.exists() for p in raizes),
+            "temporarias": sum(p.is_relative_to("/tmp") for p in raizes),
+            "pytest": sum("pytest-" in str(p) for p in raizes)}

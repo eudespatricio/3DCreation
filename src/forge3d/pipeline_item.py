@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import time
 import os
 import shutil
 import sys
@@ -173,6 +174,7 @@ def preparar_item_bruto(
 
     Sem escrita fora do staging bruto; o estagio 2 (Blender/QC/cache) mora em ``finalizar_item_cpu``.
     """
+    inicio = time.monotonic()
     entrada_cache = None if no_cache else publish.ler_cache(tarefa["chave"])
     if entrada_cache is not None:
         return {"cache_hit": True, "entrada_cache": entrada_cache}
@@ -205,7 +207,7 @@ def preparar_item_bruto(
             f"provider '{provider.nome}' sem uso comercial permitido (I7)",
             modelo=licenca.get("modelo", modelo_meta or provider.nome),
         )
-    return {"cache_hit": False, "bruto": bruto, "provider": provider, "licenca": licenca}
+    return {"cache_hit": False, "tempos_s": {"provider": time.monotonic() - inicio}, "bruto": bruto, "provider": provider, "licenca": licenca}
 
 
 def _segmentar_motor6d(item: dict, resultado: dict) -> None:
@@ -276,6 +278,7 @@ def _rodar_pos_e_qc(
     env_extra_post: dict[str, str] | None,
     qc_mod: Any,
 ) -> tuple[dict, dict]:
+    inicio = time.monotonic()
     bruto, provider, licenca = prep["bruto"], prep["provider"], prep["licenca"]
     if env_extra_post and _aceita_kwarg(pos_fn, "env_extra"):
         resultado = pos_fn(item_exec, perfil, bruto, run_id, env_extra=env_extra_post)
@@ -294,7 +297,11 @@ def _rodar_pos_e_qc(
         )
     if (item_qc.get("partes") or []) and str((item_qc.get("rig") or {}).get("modo") or "") == "motor6d":
         _segmentar_motor6d(item_qc, resultado)
+    agora = time.monotonic()
+    tempos = prep.setdefault("tempos_s", {})
+    tempos["pos"] = tempos.get("pos", 0.0) + agora - inicio
     relatorio_qc = qc_mod.verificar(item_qc, perfil, Path(resultado["dir_final"]), resultado)
+    tempos["qc"] = tempos.get("qc", 0.0) + time.monotonic() - agora
     return resultado, relatorio_qc
 
 
@@ -424,6 +431,7 @@ def finalizar_item_cpu(
         "determinism": resultado.get("determinism", "D1"),
         "qc": "aprovado" if relatorio_qc["aprovado"] else "reprovado",
         "cache_hit": eh_cache_hit,
+        "tempos_s": prep.get("tempos_s", {}),
         "trabalho_executado": not eh_cache_hit,
         "triangulos": relatorio_qc["medidas"]["triangulos"],
         "artefatos": artefatos,

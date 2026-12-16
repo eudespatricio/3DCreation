@@ -86,6 +86,10 @@ def registrar(rota: str, fabrica) -> None:
 
 
 def registrados() -> dict[str, object]:
+    return {k: v["motivo"] for k, v in prontidao().items()}
+
+
+def prontidao() -> dict[str, dict]:
     return {
         rota: _estado(rota)
         for rota in (
@@ -102,14 +106,15 @@ def registrados() -> dict[str, object]:
     }
 
 
-def _estado(rota: str) -> str:
+def _estado(rota: str) -> dict:
     fabrica = _FABRICAS.get(rota)
     if fabrica is None:
-        return "nao implementado"
+        return {"pronto": False, "motivo": "nao implementado"}
     try:
-        return fabrica().preflight()[1] or "pronto"
+        ok, detalhe = fabrica().preflight()
+        return {"pronto": bool(ok), "motivo": detalhe or ("pronto" if ok else "indisponivel")}
     except Exception as exc:  # noqa: BLE001 - doctor nunca derruba
-        return f"indisponivel: {exc}"
+        return {"pronto": False, "motivo": f"indisponivel: {exc}"}
 
 
 def obter(rota: str) -> Provider:

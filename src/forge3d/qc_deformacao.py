@@ -196,7 +196,7 @@ def _ordem_nos(nodes: list) -> tuple[dict[int, int], list[int]]:
     return pais, ordem
 
 
-def _medir_deformacao_glb_lbs(gltf: dict, binario: bytes) -> dict[str, Any]:
+def _medir_deformacao_glb_lbs(gltf: dict, binario: bytes, *, observar: Any = None) -> dict[str, Any]:
     """Avalia esticamento de arestas via LBS puro em Python sobre skins[0] + animations."""
     anims, skins = gltf.get("animations"), gltf.get("skins")
     if not isinstance(anims, list) or not anims:
@@ -294,6 +294,8 @@ def _medir_deformacao_glb_lbs(gltf: dict, binario: bytes) -> dict[str, Any]:
                 ratio = math.dist(posed[u], posed[v]) / r_len
                 if ratio > clip_max_e[e_idx]:
                     clip_max_e[e_idx] = ratio
+            if observar is not None:
+                observar(nome, t_cur, posed, edges_validas, clip_max_e)
         res_c = _resumir_ratios(clip_max_e)
         clipes_res.append({"nome": nome, **res_c})
     return {"fonte": "glb_lbs", **_agregar_pico_clipes(clipes_res), "arestas_avaliadas": len(edges_validas), "clipes": clipes_res}

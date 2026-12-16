@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import cache
+from .canonical import revisao_pos
 from .spec import resolver_item
 
 __all__ = ["diagnosticar_miss", "extrair_campos_provider", "material_chave_cache"]
@@ -104,6 +105,7 @@ def material_chave_cache(
     """Material que gerou a chave (mesmos insumos de ``canonical.chave_cache``) + campos em claro."""
     return {
         "item": resolver_item(item),
+        "revisao_pos": revisao_pos(),
         "pipeline": pipeline_version,
         "providers": {item["rota"]: _versao_provider(provider)},
         "provider_campos": extrair_campos_provider(item, provider),
@@ -177,6 +179,10 @@ def diagnosticar_miss(
             "depois": material_atual.get("pipeline"),
         }
     _diff_dict("item", anterior.get("item"), material_atual.get("item"), dif)
+    if anterior.get("revisao_pos") != material_atual.get("revisao_pos"):
+        dif["revisao_pos"] = {
+            "antes": anterior.get("revisao_pos"), "depois": material_atual.get("revisao_pos"),
+        }
     campos_prov: dict[str, dict] = {}
     if "provider_campos" in anterior:
         _diff_dict(

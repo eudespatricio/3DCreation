@@ -160,3 +160,21 @@ def lock_destino(destino: Path, run_id: str, esperar: bool = True, timeout_s: in
         caminho_lock_destino(destino), run_id, "destino", esperar=esperar, timeout_s=timeout_s
     ) as info:
         yield info
+
+
+@contextmanager
+def uso_estado(*, exclusivo: bool = False):
+    """Runs compartilham a raiz. GC aplicado só opera sem usuários ativos."""
+    raiz = paths.raiz_estado()
+    raiz.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:
+        raise erro_recurso("lock de estado indisponivel")
+    fd = os.open(raiz, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if exclusivo else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise erro_recurso("estado em uso por run ou gc") from None
+        yield
+    finally:
+        os.close(fd)

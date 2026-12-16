@@ -128,7 +128,7 @@ def construir_parser() -> argparse.ArgumentParser:
     mi.add_argument("--json", action="store_true")
 
     a = sub.add_parser("allowlist", help="autoriza destinos de publicacao")
-    a.add_argument("acao", choices=["list", "add", "remove"])
+    a.add_argument("acao", choices=["list", "add", "remove", "diagnostico"])
     a.add_argument("caminho", nargs="?")
     a.add_argument("--json", action="store_true")
 

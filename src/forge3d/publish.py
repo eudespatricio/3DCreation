@@ -1,7 +1,7 @@
 """Publicacao: a **unica** escrita no destino (I3), manifesto, indice e ledger.
 
 Regras: arquivo entra por ``rename`` dentro do proprio destino (atomico no mesmo filesystem);
-o manifesto e escrito por ultimo, para que sua presenca signifique "o asset esta completo".
+o manifesto entra por ultimo. Para ler um conjunto use publicacao.coordenar.
 """
 
 from __future__ import annotations
@@ -9,12 +9,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import __version__, locks, profiles
+from . import __version__, profiles
+from .publicacao import coordenar, publicar
 from .cache import _dir_cache, ler_cache, salvar_cache  # noqa: F401
 from .errors import ForgeError, erro_manifesto
 from .index import _conexao, _indice_remover, _indice_upsert, consultar, registrar_ledger  # noqa: F401
@@ -409,86 +409,12 @@ def _fsync_dir(pasta: Path) -> None:
         os.close(fd)
 
 
-def _coletar_orfaos(destino: Path, manifesto: dict) -> list[Path]:
-    """Identifica arquivos do manifesto ANTERIOR ausentes no novo, garantindo escopo no destino."""
-    anterior = destino / f"{manifesto['asset_id']}.manifest.json"
-    if not anterior.is_file():
-        return []
-    try:
-        antigo = json.loads(anterior.read_text(encoding="utf-8"))
-    except ValueError:
-        return []
-    novos = {a["caminho"] for a in manifesto.get("files", [])}
-    orfaos: list[Path] = []
-    for arq in antigo.get("files", []):
-        nome = arq.get("caminho", "")
-        if nome and nome not in novos:
-            orfaos.append(_caminho_seguro(destino, nome))
-    return orfaos
-
-
-def _escrever_texto_atomico(alvo: Path, tmp: Path, conteudo: str) -> None:
-    try:
-        with open(tmp, "w", encoding="utf-8") as fsai:
-            fsai.write(conteudo)
-            fsai.flush()
-            os.fsync(fsai.fileno())
-        os.replace(tmp, alvo)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
-def publicar(origem: Path, destino: Path, manifesto: dict, run_id: str) -> list[dict]:
-    """Copia staging->destino por rename, grava manifesto com fsync e remove orfaos por ultimo."""
-    with locks.lock_destino(destino, run_id):
-        destino.mkdir(parents=True, exist_ok=True)
-        orfaos = _coletar_orfaos(destino, manifesto)
-        publicados = []
-        for arq in manifesto["files"]:
-            nome = arq["caminho"]
-            origem_arq = _caminho_seguro(origem, nome)
-            alvo = _caminho_seguro(destino, nome)
-            if not origem_arq.is_file():
-                raise erro_manifesto(f"arquivo ausente no staging: {nome}", arquivo=nome)
-            alvo.parent.mkdir(parents=True, exist_ok=True)
-            tmp = alvo.parent / f".{alvo.name}.{run_id}.tmp"
-            try:
-                with open(origem_arq, "rb") as fent, open(tmp, "wb") as fsai:
-                    shutil.copyfileobj(fent, fsai)
-                    fsai.flush()
-                    os.fsync(fsai.fileno())
-                os.replace(tmp, alvo)
-            except BaseException:
-                tmp.unlink(missing_ok=True)
-                raise
-            publicados.append(
-                {"id": manifesto["asset_id"], "caminho": nome, "sha256": arq["sha256"]}
-            )
-
-        nome_manifesto = f"{manifesto['asset_id']}.manifest.json"
-        alvo_manifesto = _caminho_seguro(destino, nome_manifesto)
-        tmp_manifesto = destino / f".{nome_manifesto}.{run_id}.tmp"
-        _escrever_texto_atomico(
-            alvo_manifesto,
-            tmp_manifesto,
-            json.dumps(manifesto, sort_keys=True, indent=1, ensure_ascii=False) + "\n",
-        )
-
-        for orfao in orfaos:
-            if orfao.is_file():
-                orfao.unlink()
-        _fsync_dir(destino)
-        _indice_upsert(manifesto, destino)
-        return publicados
-
-
 def expurgar_orfaos_destino(
     destino: Path, manifestos_publicados: list[dict], run_id: str
 ) -> list[str]:
     """Remove manifestos legados e seus arquivos nao pertencentes ao lote atual no destino."""
     removidos: list[str] = []
-    with locks.lock_destino(destino, run_id):
+    with coordenar(destino, run_id):
         mantidos: set[Path] = set()
         for man in manifestos_publicados:
             try:

@@ -27,6 +27,7 @@ from .sync_godot import (
     detectar_raiz_godot,
     gerar_assets_gd,
 )
+from .publicacao import leitor
 from .sync_rojo import gerar_assets_lua
 
 __all__ = ["executar", "gerar_assets_gd", "gerar_assets_lua"]
@@ -35,6 +36,7 @@ __all__ = ["executar", "gerar_assets_gd", "gerar_assets_lua"]
 _COMPAT_INTERNOS = (_atualizar_import_sidecar_glb, _eh_metadado_godot, _validar_alvo)
 
 
+@leitor
 def executar(
     origem_raw: str | os.PathLike,
     para_raw: str | os.PathLike,

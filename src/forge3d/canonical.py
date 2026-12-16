@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+from pathlib import Path
 from typing import Any
 
 __all__ = ["canon", "sha256_bytes", "sha256_arquivo", "hash_curto", "chave_cache"]
@@ -44,10 +46,20 @@ def chave_cache(
 
     Qualquer mudanca em qualquer um dos quatro invalida o cache — de proposito.
     """
-    material = {
+    material: dict[str, object] = {
+        "revisao_pos": revisao_pos(),
         "item": item_resolvido,
         "pipeline": pipeline_version,
         "providers": provider_versoes,
         "perfil": perfil_resolvido,
     }
     return hashlib.sha256(canon(material)).hexdigest()
+
+
+def revisao_pos() -> str:
+    """D6 inclui a revisão do pós e o conteúdo de um script explícito, sem expor caminho."""
+    nome = os.environ.get("FORGE3D_BLENDER_SCRIPT")
+    base = "019-maos-1"
+    if nome and Path(nome).is_file():
+        return base + "+" + sha256_arquivo(nome)
+    return base

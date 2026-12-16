@@ -48,6 +48,13 @@ def _tamanho(p: Path) -> int:
 
 def executar(manter_dias: int = 30, aplicar: bool = False) -> dict:
     """Lista (e opcionalmente remove) cache/runs/staging mais velhos que ``manter_dias``."""
+    if aplicar:
+        with locks.uso_estado(exclusivo=True):
+            return _executar(manter_dias, aplicar=True)
+    return _executar(manter_dias, aplicar=False)
+
+
+def _executar(manter_dias: int, aplicar: bool) -> dict:
     if int(manter_dias) < 1:
         from .errors import erro_spec
 
@@ -60,7 +67,7 @@ def executar(manter_dias: int = 30, aplicar: bool = False) -> dict:
         (paths.dir_runs(), "runs"),
         (paths.dir_staging(), "staging"),
     ):
-        if not base.is_dir():
+        if base.is_symlink() or not base.is_dir():
             continue
         for p in sorted(base.iterdir()):
             if p.is_symlink() or not p.is_dir() or p.name.startswith("."):
@@ -72,6 +79,10 @@ def executar(manter_dias: int = 30, aplicar: bool = False) -> dict:
             except OSError:
                 continue
             if idade < float(manter_dias):
+                continue
+            # Proteger destinos explicitamente autorizados dentro de uma raiz
+            # de retenção, inclusive durante uma recuperação pendente.
+            if any(p.rglob("*.manifest.json")) or any(p.rglob(".forge-*")):
                 continue
             alvos.append(
                 {
@@ -99,4 +110,11 @@ def executar(manter_dias: int = 30, aplicar: bool = False) -> dict:
         "total": len(alvos),
         "bytes": sum(a["bytes"] for a in alvos),
         "alvos": alvos,
+        "por_tipo": {
+            tipo: {
+                "total": sum(a["tipo"] == tipo for a in alvos),
+                "bytes": sum(a["bytes"] for a in alvos if a["tipo"] == tipo),
+                "removidos": sum(a["removido"] for a in alvos if a["tipo"] == tipo),
+            } for tipo in ("staging", "runs", "cache")
+        },
     }

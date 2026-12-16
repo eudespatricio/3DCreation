@@ -14,9 +14,21 @@ logger = logging.getLogger(__name__)
 
 
 def _escrever_json(caminho: Path, obj: dict) -> None:
-    caminho.write_text(
-        json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    import os
+    from tempfile import NamedTemporaryFile
+    from .publicacao import _sincronizar
+
+    with NamedTemporaryFile("w", dir=caminho.parent, delete=False, encoding="utf-8") as tmp:
+        try:
+            json.dump(obj, tmp, sort_keys=True, indent=1, ensure_ascii=False, allow_nan=False)
+            tmp.write("\n")
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            tmp.close()
+            os.replace(tmp.name, caminho)
+            _sincronizar(caminho.parent)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 def _contar_primitivas_glb(caminho: Path) -> int:
@@ -31,74 +43,34 @@ def _contar_primitivas_glb(caminho: Path) -> int:
 
 def _medir_item_g11(item: dict, staging: dict) -> dict:
     """Extrai metricas reais do item staged para avaliacao do Gate G11 (inclui partes[] F07)."""
-    iid = str(item["id"])
-    origem: Path = staging["origem"]
-    resultado: dict = staging["resultado"]
-    relatorio_qc: dict = staging["relatorio_qc"]
-    manifesto: dict = staging["manifesto"]
+    from .verify_g11 import _medir_manifesto_g11
 
-    texturas: list[dict] = []
-    for arq in resultado.get("arquivos", []):
-        papel = str(arq.get("papel") or "")
-        if papel not in qc.PAPEIS_TEXTURA:
-            continue
-        p_tex = origem / str(arq.get("caminho") or "")
-        px = 1024
-        if p_tex.is_file():
-            dims = qc._validar_bytes_imagem(p_tex.read_bytes())
-            if dims:
-                px = max(dims)
-        canais = 1 if papel in ("roughness", "metallic") else 4
-        texturas.append({"id": f"{iid}:{arq['caminho']}", "px": px, "canais": canais})
+    resultado = staging["resultado"]
+    origem = staging["origem"]
+    man = {"asset_id": item["id"], "files": resultado.get("arquivos", []),
+           "quantidade_cena": item.get("quantidade_cena", 1),
+           "partes": resultado.get("partes") or item.get("partes"), **staging["manifesto"]}
+    prim = sum(_contar_primitivas_glb(origem / a["caminho"]) for a in man["files"] if a["papel"] == "parte")
+    return _medir_manifesto_g11(man, origem, staging["relatorio_qc"], item, prim)
 
-    g4 = next((g for g in relatorio_qc.get("gates", []) if g.get("id") == "G4"), None)
-    for idx, emb in enumerate(((g4 or {}).get("medido") or {}).get("embutidas") or []):
-        px_list = emb.get("px")
-        if isinstance(px_list, list) and px_list:
-            texturas.append({"id": f"{iid}:emb:{idx}", "px": max(int(x) for x in px_list), "canais": 4})
 
-    partes_res = resultado.get("partes") or manifesto.get("partes") or item.get("partes") or []
-    arqs_parte = [a for a in resultado.get("arquivos", []) if a.get("papel") == "parte"]
-    prim_partes = 0
-    if arqs_parte:
-        for arq in arqs_parte:
-            p_glb = origem / str(arq.get("caminho") or "")
-            prim_partes += _contar_primitivas_glb(p_glb) if p_glb.is_file() else 1
-    elif partes_res:
-        for p in partes_res:
-            rel = str(p.get("arquivo") or f"{p.get('nome', '')}.glb") if isinstance(p, dict) else ""
-            p_cand = origem / rel if rel else None
-            prim_partes += _contar_primitivas_glb(p_cand) if (p_cand and p_cand.is_file()) else 1
+def medir_cena(destino, staged, itens, perfil, limpar):
+    from .verify import _avaliar
+    from .verify_g11 import _verificar_g11_destino
 
-    primitivas = max(1, int(relatorio_qc["medidas"].get("primitivas") or 1), prim_partes)
-    tris = int(relatorio_qc["medidas"]["triangulos"])
-    if partes_res:
-        tris_partes = sum(int(p.get("triangulos") or 0) for p in partes_res if isinstance(p, dict))
-        if tris_partes > 0:
-            tris = max(tris, tris_partes)
-
-    eh_pbr = (
-        item.get("material") == "pbr"
-        or bool(item.get("pbr_zonas"))
-        or bool(item.get("material_procedural"))
-    )
-    skinned = (
-        bool(item.get("auto_rig"))
-        or bool(item.get("skinned"))
-        or bool((manifesto.get("anexo") or {}).get("skinned"))
-        or bool((item.get("rig") or {}).get("modo"))
-        or bool((manifesto.get("rig") or {}).get("modo"))
-    )
-    return {
-        "id": iid,
-        "tris": tris,
-        "primitivas": primitivas,
-        "quantidade_cena": int(item.get("quantidade_cena", 1)),
-        "mesh_key": str(item.get("mesh_key") or iid),
-        "material_key": f"pbr:{iid}" if eh_pbr else "palette_padrao",
-        "skinned": skinned,
-        "texturas": texturas,
-    }
+    avaliados: list[tuple[dict, dict, dict]] = []
+    erros = []
+    if not limpar and destino.is_dir():
+        excluir = {f"{s['id']}.manifest.json" for s in staged}
+        erros = _avaliar(destino, mantidos=avaliados, excluir=excluir)["erros"]
+    for s in staged:
+        dados = s["_staging"]
+        avaliados.append((dados["manifesto"], perfil, _medir_item_g11(itens[s["id"]], dados)))
+    avaliados.sort(key=lambda a: a[0]["asset_id"])
+    rel = _verificar_g11_destino(avaliados, destino.name, [])
+    if erros:
+        rel.update(status="falhou", codigo="FORGE-E-QC-SCENE", erros_mantidos=erros)
+    return rel
 
 
 def _estado_por_codigo(codigo: str) -> str:

@@ -19,13 +19,13 @@ from . import (
     __version__,
     config,
     doctor,
+    locks,
     paths,
     pipeline_overlap,
     plan,
-    profiles,
+    publicacao,
     providers,
     publish,
-    qc,
     spec,
 )
 from .canonical import canon, sha256_bytes
@@ -36,12 +36,13 @@ from .pipeline_report import (
     _escrever_json,
     _estado_por_codigo,
     _medir_item_g11,
+    medir_cena,
     _resumo,
 )
 
 __all__ = ["novo_id", "executar", "verificar"]
 
-_REEXPORTS = (_clipes_pedidos, _esqueleto_divergente, providers)
+_REEXPORTS = (_medir_item_g11, _clipes_pedidos, _esqueleto_divergente, providers)
 
 
 def novo_id() -> str:
@@ -164,7 +165,7 @@ def executar(
 ) -> tuple[dict, int]:
     """``overlap``: None = auto/``FORGE3D_OVERLAP``; ``warm_worker``: None = auto/ativo, False = single-shot."""
     ctx_ww = contextlib.nullcontext() if plano_apenas else _warm_worker(warm_worker)
-    with ctx_ww:
+    with locks.uso_estado(), ctx_ww:
         return _executar(
             caminho,
             plano_apenas=plano_apenas,
@@ -274,7 +275,7 @@ def _executar(
     isolamento = req.get("isolamento", "padrao")
     ignorar_cache = no_cache or (isolamento == "estrito")
     deve_limpar = clean_dest or bool(req.get("limpar_destino", False))
-    aplicar_g11 = ("orcamento_cena" in spec_doc) or (
+    aplicar_g11 = not plano_apenas or "orcamento_cena" in spec_doc or (
         spec_doc.get("schema") in ("forge3d/spec@6", "forge3d/spec@7")
     )
 
@@ -355,48 +356,44 @@ def _executar(
         itens, codigos = _executar_serial(tarefas, por_id, **kw_lote)
     relatorio["itens"].extend(itens)
 
-    # Gate G11 (orcamento_cena) avalia ANTES de publicar qualquer arquivo no destino (I3 + I5).
-    g11_falhou = False
-    staged_itens = [s for s in relatorio["itens"] if "_staging" in s]
-    if aplicar_g11 and staged_itens:
-        itens_medidos_g11 = [
-            _medir_item_g11(por_id[s["id"]], s["_staging"]) for s in staged_itens
-        ]
-        rel_g11 = qc.verificar_g11_orcamento_cena(
-            itens_medidos_g11,
-            limite_cena=profiles.orcamento_cena_perfil(perfil, spec_doc),
-        )
-        relatorio["orcamento_cena"] = rel_g11
-        if rel_g11["status"] == "falhou":
-            g11_falhou = True
-            for s in staged_itens:
-                s.pop("_staging", None)
-                s["estado"] = "reprovado"
-                s["qc"] = "reprovado"
-                s["codigo"] = "FORGE-E-QC-SCENE"
-                s["razao"] = "Gate G11 reprovou orcamento_cena"
-                s["artefatos"] = []
-                s["manifesto"] = None
-                s["manifesto_doc"] = None
-            relatorio["erro"] = {
-                "codigo": "FORGE-E-QC-SCENE",
-                "mensagem": "Gate G11 reprovou orcamento_cena",
-                "detalhes": rel_g11,
-            }
-            codigos = [EXIT_QC]
+    limpar = deve_limpar and all(c == EXIT_OK for c in codigos)
+    with publicacao.lote(destino, run_id, limpar) as expurgados:
+        # Gate G11 (orcamento_cena) avalia ANTES de publicar qualquer arquivo no destino (I3 + I5).
+        g11_falhou = False
+        staged_itens = [s for s in relatorio["itens"] if "_staging" in s]
+        if aplicar_g11 and staged_itens:
+            rel_g11 = medir_cena(destino, staged_itens, por_id, perfil, limpar)
+            relatorio["orcamento_cena"] = rel_g11
+            if rel_g11["status"] == "falhou":
+                g11_falhou = True
+                for s in staged_itens:
+                    s.pop("_staging", None)
+                    s["estado"] = "reprovado"
+                    s["qc"] = "reprovado"
+                    s["codigo"] = "FORGE-E-QC-SCENE"
+                    s["razao"] = "Gate G11 reprovou orcamento_cena"
+                    s["artefatos"] = []
+                    s["manifesto"] = None
+                    s["manifesto_doc"] = None
+                relatorio["erro"] = {
+                    "codigo": "FORGE-E-QC-SCENE",
+                    "mensagem": "Gate G11 reprovou orcamento_cena",
+                    "detalhes": rel_g11,
+                }
+                codigos = [EXIT_QC]
 
-    if not g11_falhou:
-        for s in staged_itens:
-            staging = s.pop("_staging")
-            if publicar_arquivos:
-                artefatos = publish.publicar(
-                    staging["origem"], destino, staging["manifesto"], run_id
-                )
-                s["artefatos"] = artefatos
-                s["manifesto"] = f"{s['id']}.manifest.json"
-                s["manifesto_doc"] = staging["manifesto"]
-                relatorio["artifacts"].extend(artefatos)
-                manifestos_publicados.append(staging["manifesto"])
+        if not g11_falhou:
+            for s in staged_itens:
+                staging = s.pop("_staging")
+                if publicar_arquivos:
+                    artefatos = publish.publicar(
+                        staging["origem"], destino, staging["manifesto"], run_id
+                    )
+                    s["artefatos"] = artefatos
+                    s["manifesto"] = f"{s['id']}.manifest.json"
+                    s["manifesto_doc"] = staging["manifesto"]
+                    relatorio["artifacts"].extend(artefatos)
+                    manifestos_publicados.append(staging["manifesto"])
 
     codigo_saida = EXIT_QC if g11_falhou else _agregar(codigos, relatorio["itens"])
     relatorio["exit"] = codigo_saida
@@ -404,7 +401,6 @@ def _executar(
 
     if publicar_arquivos and deve_limpar:
         if codigo_saida == EXIT_OK and manifestos_publicados:
-            expurgados = publish.expurgar_orfaos_destino(destino, manifestos_publicados, run_id)
             if expurgados:
                 relatorio["expurgados"] = expurgados
         elif codigo_saida != EXIT_OK:

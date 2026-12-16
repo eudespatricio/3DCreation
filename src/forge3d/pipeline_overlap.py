@@ -104,7 +104,10 @@ def overlap_ativo(tarefas: list[dict], *, overlap: bool | None = None) -> bool:
     gpu = sum(1 for t in tarefas if _executa_trabalho(t) and _usa_gpu(str(t["rota"])))
     if gpu < 2:
         return False
-    mem_total_mb, mem_disp_mb = _ler_ram_host_mb()
+    return ram_suficiente(*_ler_ram_host_mb())
+
+
+def ram_suficiente(mem_total_mb: int | None, mem_disp_mb: int | None) -> bool:
     if mem_total_mb is not None and mem_total_mb < _MIN_RAM_TOTAL_OVERLAP_MB:
         return False
     if mem_disp_mb is not None and mem_disp_mb < _MIN_RAM_DISP_OVERLAP_MB:

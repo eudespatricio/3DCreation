@@ -15,6 +15,7 @@ import yaml
 
 from .. import PIPELINE_VERSION, __version__, config, doctor, index, paths, profiles, publish, rbx
 from ..errors import ForgeError
+from .documentos_run import ler_documento
 from .state import (
     erro_nao_encontrado,
     erro_proibido,
@@ -456,14 +457,14 @@ def listar_runs(limit: int = 50) -> dict[str, Any]:
     saida: list[dict[str, Any]] = []
     for d in subdirs[: max(1, min(500, int(limit)))]:
         arq_p, arq_r = d / "plano.json", d / "relatorio.json"
-        plano, rel = _ler_json_opcional(arq_p), _ler_json_opcional(arq_r)
+        plano, rel = ler_documento(arq_p), ler_documento(arq_r)
         fonte = rel or plano or {}
         saida.append({
             "run_id": d.name, "comando": fonte.get("comando", "run" if rel else "plan"),
             "projeto": fonte.get("projeto", ""), "perfil": fonte.get("perfil", ""), "destino": fonte.get("destino", ""),
             "exit": rel.get("exit") if isinstance(rel, dict) else None,
             "resumo": rel.get("resumo") if isinstance(rel, dict) else (plano.get("resumo") if isinstance(plano, dict) else None),
-            "orcamento_cena": fonte.get("orcamento_cena"), "tem_plano": arq_p.is_file(), "tem_relatorio": arq_r.is_file(),
+            "orcamento_cena": fonte.get("orcamento_cena"), "tem_plano": plano is not None, "tem_relatorio": rel is not None,
         })
     return {"ok": True, "total": len(subdirs), "runs": saida}
 
@@ -473,7 +474,10 @@ def obter_run(run_id_raw: str) -> dict[str, Any]:
     pasta = (paths.dir_runs() / rid).resolve(strict=False)
     if not pasta.is_relative_to(paths.dir_runs().resolve(strict=False)) or not pasta.is_dir():
         raise erro_nao_encontrado(f"run nao encontrado: {rid}", run_id=rid)
-    return {"ok": True, "run_id": rid, "plano": _ler_json_opcional(pasta / "plano.json"), "relatorio": _ler_json_opcional(pasta / "relatorio.json")}
+    plano, rel = ler_documento(pasta / "plano.json"), ler_documento(pasta / "relatorio.json")
+    if plano is None and rel is None:
+        raise erro_nao_encontrado(f"run sem documentos completos: {rid}", run_id=rid)
+    return {"ok": True, "run_id": rid, "plano": plano, "relatorio": rel}
 
 
 def listar_ledger(limit: int = 100) -> dict[str, Any]:

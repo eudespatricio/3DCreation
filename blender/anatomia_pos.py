@@ -125,6 +125,7 @@ def preparar_low(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv):
             if rig or alpha or ctx.get("eh_armadura_modular") or bruto.get("armadura_modular"):
                 raise ValueError("não reconstruir rig, recorte ou armadura modular")
             info["anatomia"]["exterior"] = reconstruir(obj)
+            d["solido"] = obj
             info["anatomia"]["motivo"] = "reconstruída a superfície externa"
         except ValueError as exc:
             info["anatomia"]["motivo"] = str(exc)

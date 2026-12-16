@@ -481,7 +481,7 @@ def _atribuir_pesos_inverso(
     if dados and eh_aa:
         pesos_por_vertice.update(dados["rows"])
     regularizar_joelhos(pesos_por_vertice, adj, h)
-    if dados or estado().get("modo") == "protegida":
+    if dados or estado().get("modo") == "protegida" or estado().get("solido") == obj:
         if __package__:
             from .dedos_contato import suavizar_cintura_escapular
         else:

@@ -191,7 +191,7 @@ def test_escopo_solido(monkeypatch):
     monkeypatch.delenv("FORGE3D_ANATOMIA", raising=False)
     a = revisao_pos()
     monkeypatch.setenv("FORGE3D_ANATOMIA", "solida")
-    assert revisao_pos() != a
+    assert revisao_pos() != a and "+ombro2" in revisao_pos()
     assert not selecionar(pedido(), "solida")[0]
     assert not selecionar(pedido("corpo_solido", "luvas"), "solida")[0]
     job = pedido("corpo_solido")

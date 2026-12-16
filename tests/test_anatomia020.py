@@ -185,3 +185,57 @@ def test_premium_exige_coluna_e_orcamento(monkeypatch):
     a = revisao_pos()
     monkeypatch.setenv("FORGE3D_ANATOMIA", "livres")
     assert a != revisao_pos()
+
+
+def test_escopo_solido(monkeypatch):
+    monkeypatch.delenv("FORGE3D_ANATOMIA", raising=False)
+    a = revisao_pos()
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "solida")
+    assert revisao_pos() != a
+    assert not selecionar(pedido(), "solida")[0]
+    assert not selecionar(pedido("corpo_solido", "luvas"), "solida")[0]
+    job = pedido("corpo_solido")
+    assert selecionar(job, "solida")[0] == "solida"
+    job["item"]["parte"] = "capa"
+    assert not selecionar(job, "solida")[0]
+
+
+@pytest.mark.blender
+def test_preencher_exterior(tmp_path):
+    import json
+    import subprocess
+    from pathlib import Path
+
+    from forge3d.post import binario
+
+    job = tmp_path / "job.json"
+    script = tmp_path / "volume.py"
+    job.write_text(json.dumps({"lib": str(Path(__file__).resolve().parents[1] / "blender")}))
+    script.write_text("""
+from pathlib import Path
+import json,sys,numpy as np
+p = Path(sys.argv[-1])
+sys.path.insert(0,json.loads(p.read_text())["lib"])
+from corpo_solido import preencher, fechar, extrair, raster
+m = np.zeros((33,34,35),bool)
+m[6:26,7:27,8:28] = True
+casca = m.copy()
+casca[7:25,8:26,9:27] = False
+assert np.array_equal(preencher(casca),m)
+casca[6,12,12] = False
+assert not preencher(casca)[10,10,10]
+r = fechar(casca, 1)
+v,f = extrair(r)
+assert np.array_equal(r,m) and len(f)==6*400
+assert len(v)-len(f)==2
+assert np.all(np.isclose(np.ptp(v,axis=0),20))
+assert np.all(np.linalg.norm(np.diff(v[f],axis=1),axis=2)==1)
+t = v[f][:,[0,1,2]]
+assert raster(t, m.shape).any()
+p.with_suffix(".res").write_text(json.dumps({"ok":True}))
+""")
+    subprocess.run(
+        [binario(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(script), "--", str(job)],
+        check=True, timeout=60, capture_output=True,
+    )
+    assert json.loads(job.with_suffix(".res").read_text())["ok"]

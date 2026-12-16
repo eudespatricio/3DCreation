@@ -13,7 +13,7 @@ ACOES = {"idle", "walk", "run", "attack", "slash_combo", "cast", "block", "death
 def selecionar(job, modo):
     item = job["item"]
     tags = set(item.get("tags", ()))
-    if modo not in {"apoio", "livres", "protegida", "modular", "premium"}:
+    if modo not in {"apoio", "livres", "protegida", "modular", "premium", "solida"}:
         return "", "desativado"
     if item.get("tipo") != "personagem_humanoide" or item.get("animacoes"):
         return "", "tipo ou movimento externo"
@@ -31,6 +31,14 @@ def selecionar(job, modo):
     if modo == "apoio":
         return modo, "somente locomoção procedural"
     protegida = tags & {"luvas", "luva", "gloves", "dedos_unidos"}
+    if modo == "solida":
+        if protegida or "corpo_solido" not in tags or item.get("parte") not in (None, "", "corpo"):
+            return "", "exige volume corporal contínuo declarado"
+        if item.get("rota") != "import" or not item.get("auto_rig") or item.get("frente_origem") not in ("+Y", "-Y"):
+            return "", "esperado corpo importado com orientação"
+        if not 1.2 <= float(item.get("altura_metros") or 0) <= 2.4:
+            return "", "escala fora do domínio"
+        return modo, "examinar casca"
     if modo == "protegida":
         if not protegida or not item.get("auto_rig") or item.get("rota") != "import":
             return "", "esperada luva ou mão unida em malha de importação sem rig"
@@ -108,6 +116,19 @@ def preparar_low(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv):
         return br._preparar_low_antes_escala(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv)
 
     d = estado()
+    if d.get("modo") == "solida":
+        if __package__:
+            from .corpo_solido import reconstruir
+        else:
+            from corpo_solido import reconstruir
+        try:
+            if rig or alpha or ctx.get("eh_armadura_modular") or bruto.get("armadura_modular"):
+                raise ValueError("não reconstruir rig, recorte ou armadura modular")
+            info["anatomia"]["exterior"] = reconstruir(obj)
+            info["anatomia"]["motivo"] = "reconstruída a superfície externa"
+        except ValueError as exc:
+            info["anatomia"]["motivo"] = str(exc)
+        return comum()
     if d.get("modo") not in ("livres", "premium"):
         return comum()
     raiz = Path(os.getenv("FORGE3D_MPFB_DADOS", ""))

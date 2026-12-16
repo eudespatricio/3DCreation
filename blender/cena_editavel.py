@@ -36,10 +36,19 @@ def guardar(obj, rig, saida_dir, clipes):
         if origem.suffix.lower() != ".png" or origem.resolve().parent != pasta.resolve() or origem.is_symlink():
             raise ValueError("mapa externo ao staging")
         data = origem.read_bytes()
-        if img.packed_file:
-            img.unpack(method="REMOVE")
-        img.filepath_raw = "//" + origem.name
-        img.pack(data=data, data_len=len(data))
-        if not img.packed_file:
+        # Encurtar filepath_raw deixa parte da origem após o NUL do campo C.
+        # Um bloco novo nunca recebe o caminho absoluto do arquivo de trabalho.
+        copia = bpy.data.images.new(origem.name, width=img.size[0], height=img.size[1])
+        copia.source = "FILE"
+        copia.filepath_raw = "//" + origem.name
+        copia.colorspace_settings.name = img.colorspace_settings.name
+        copia.alpha_mode = img.alpha_mode
+        copia.pack(data=data, data_len=len(data))
+        if not copia.packed_file or copia.packed_file.data != data:
             raise ValueError("imagem não incorporada")
+        for mat in obj.data.materials:
+            if mat and mat.node_tree:
+                for node in mat.node_tree.nodes:
+                    if node.type == "TEX_IMAGE" and node.image == img:
+                        node.image = copia
     bpy.data.libraries.write(str(arquivo), {cena, *acoes}, path_remap="NONE", fake_user=True, compress=False)

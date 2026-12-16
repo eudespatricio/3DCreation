@@ -63,6 +63,8 @@ def revisao_pos() -> str:
     modo = os.getenv("FORGE3D_ANATOMIA", "")
     if modo in ("livres", "apoio", "protegida", "modular", "premium"):
         base += "+" + modo
+        if modo == "premium":
+            base += "+mao2"
         if modo in ("livres", "premium"):
             dados = os.getenv("FORGE3D_MPFB_DADOS", "")
             for rel in ("3dobjs/base.obj", "rigs/standard/weights.default.json"):
@@ -72,7 +74,7 @@ def revisao_pos() -> str:
                 except OSError:
                     base += "+ilegivel"
     if os.getenv("FORGE3D_CENA_EDITAVEL") == "1":
-        base += "+fonte1"
+        base += "+fonte2"
     if nome and Path(nome).is_file():
         return base + "+" + sha256_arquivo(nome)
     return base

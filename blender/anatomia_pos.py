@@ -130,7 +130,8 @@ def preparar_low(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv):
     def montar(o, **kw):
         m = autorig.estimar_marcos(o)
         proporcoes(m, o.dimensions.z, detalhado)
-        rows, bones, diag = mt.adaptar(o, m, template, 0.76 if detalhado else 0.19)
+        fracao = 0.52 if d["modo"] == "premium" else (0.76 if detalhado else 0.19)
+        rows, bones, diag = mt.adaptar(o, m, template, fracao)
         if diag["faces"] > ctx["limite_tris"] or diag["volume"] <= 0:
             raise ValueError("volume ou orçamento incompatível")
         for lado in "LR":

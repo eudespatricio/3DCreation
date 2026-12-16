@@ -169,6 +169,7 @@ job.with_suffix(".res").write_text(json.dumps({
         [binario(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(script), "--", str(job)],
         check=True, timeout=60,
     )
+    assert tmp_path.name.encode() not in (tmp_path / "producao.blend").read_bytes()
     assert json.loads(job.with_suffix(".res").read_text()) == {"mapas": ["//mapa.png"], "acoes": ["idle"], "objetos": 2}
 
 

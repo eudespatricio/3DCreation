@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Quaternion, Vector
 
 
-def resolver_queda(mesh, rig, unidade, giro):
+def resolver_queda(mesh, rig, unidade, giro, *, detalhado=False):
     sc = bpy.context.scene
     ad = rig.animation_data
     if ad.action:
@@ -50,6 +50,11 @@ def resolver_queda(mesh, rig, unidade, giro):
     maximos = np.array([10, 15, 27, 14, 14, 18, 18, 31, 31] + ([] if r else [16]), float)
     if not r:
         maximos[1] = maximos[-1] = 0.001
+    if detalhado:
+        if r:
+            raise ValueError("queda detalhada exige coluna segmentada")
+        ajuste.append("Chest")
+        maximos = np.append(maximos, 0.001)
     rot = rig.matrix_world.to_quaternion()
     inv = rig.matrix_world.to_3x3().inverted_safe()
     if raiz.parent:
@@ -83,6 +88,13 @@ def resolver_queda(mesh, rig, unidade, giro):
     amostras = {}
     for f in range(ini, fim + 1):
         sc.frame_set(f)
+        if detalhado:
+            # Repartir o impacto entre pelve e tronco, evitando dobrar o colar.
+            t = max(0.0, min(1.0, (f - ini - 7) / 7))
+            for nome in ("Spine", "Chest"):
+                p = bones[nome]
+                p.rotation_quaternion = p.rotation_quaternion.slerp(Quaternion(), 0.5 * t * t * (3 - 2 * t))
+            bpy.context.view_layer.update()
         amostras[f] = (
             {p.name: p.matrix_basis.copy() for p in bones},
             {a: rot @ bones[a].matrix.to_quaternion() for a in ajuste},
@@ -97,7 +109,8 @@ def resolver_queda(mesh, rig, unidade, giro):
             p.matrix_basis = bases[p.name]
         bpy.context.view_layer.update()
         bruto = distancias()
-        x = min(1.0, max(0.0, (f - ini - 16.0) / 4))
+        transicao = (f - ini - 17.0) / 7 if detalhado else (f - ini - 16.0) / 4
+        x = min(1.0, max(0.0, transicao))
         peso = x * x * (3.0 - 2 * x)
         if not r and f - ini <= 17:
             peso = 0.0

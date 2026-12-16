@@ -13,7 +13,7 @@ ACOES = {"idle", "walk", "run", "attack", "slash_combo", "cast", "block", "death
 def selecionar(job, modo):
     item = job["item"]
     tags = set(item.get("tags", ()))
-    if modo not in {"apoio", "livres", "protegida", "modular"}:
+    if modo not in {"apoio", "livres", "protegida", "modular", "premium"}:
         return "", "desativado"
     if item.get("tipo") != "personagem_humanoide" or item.get("animacoes"):
         return "", "tipo ou movimento externo"
@@ -22,6 +22,8 @@ def selecionar(job, modo):
     esq = item.get("esqueleto") or (item.get("rig") or {}).get("esqueleto")
     if esq not in {"godot-humanoid-aa@1", "r15@1"}:
         return "", "esqueleto sem calibração"
+    if modo == "premium" and (esq != "godot-humanoid-aa@1" or (item.get("limite_triangulos") or 0) < 30000):
+        return "", "perfil ou orçamento fora da linha detalhada"
     if modo == "modular":
         if not item.get("template_humanoide"):
             return "", "sem template"
@@ -106,7 +108,7 @@ def preparar_low(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv):
         return br._preparar_low_antes_escala(obj, ctx, info, alpha, bruto, rig, cfg, retopo, decimar, uv)
 
     d = estado()
-    if d.get("modo") != "livres":
+    if d.get("modo") not in ("livres", "premium"):
         return comum()
     raiz = Path(os.getenv("FORGE3D_MPFB_DADOS", ""))
     try:
@@ -189,6 +191,6 @@ def animar_com_apoio(obj, rig, job, perfil, animar):
         if acao.name in ("walk", "run"):
             info[acao.name] = estabilizar(obj, rig, acao, unidade)
         elif acao.name == "death" and enxerto(obj):
-            dados = resolver_queda(obj, rig, unidade, 0)
+            dados = resolver_queda(obj, rig, unidade, 0, detalhado=d["modo"] == "premium")
             info["queda"] = dados[max(dados)]["medidas"]
     return resultado

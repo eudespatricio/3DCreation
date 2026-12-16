@@ -170,3 +170,17 @@ job.with_suffix(".res").write_text(json.dumps({
         check=True, timeout=60,
     )
     assert json.loads(job.with_suffix(".res").read_text()) == {"mapas": ["//mapa.png"], "acoes": ["idle"], "objetos": 2}
+
+
+def test_premium_exige_coluna_e_orcamento(monkeypatch):
+    j = pedido("maos_livres")
+    j["item"]["limite_triangulos"] = 32000
+    assert not selecionar(j, "premium")[0]
+    j["item"]["esqueleto"] = "godot-humanoid-aa@1"
+    assert selecionar(j, "premium")[0] == "premium"
+    j["item"]["limite_triangulos"] = 16000
+    assert not selecionar(j, "premium")[0]
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "premium")
+    a = revisao_pos()
+    monkeypatch.setenv("FORGE3D_ANATOMIA", "livres")
+    assert a != revisao_pos()

@@ -61,9 +61,9 @@ def revisao_pos() -> str:
     nome = os.environ.get("FORGE3D_BLENDER_SCRIPT")
     base = "020-apoio-1"
     modo = os.getenv("FORGE3D_ANATOMIA", "")
-    if modo in ("livres", "apoio", "protegida", "modular"):
+    if modo in ("livres", "apoio", "protegida", "modular", "premium"):
         base += "+" + modo
-        if modo == "livres":
+        if modo in ("livres", "premium"):
             dados = os.getenv("FORGE3D_MPFB_DADOS", "")
             for rel in ("3dobjs/base.obj", "rigs/standard/weights.default.json"):
                 try:

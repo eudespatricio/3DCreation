@@ -10,7 +10,7 @@ RAIZ="$(mktemp -d)"
 trap 'rm -rf "$RAIZ"' EXIT
 export XDG_CONFIG_HOME="$RAIZ/config"
 export XDG_STATE_HOME="$RAIZ/state"
-unset FORGE3D_ROOT 2>/dev/null || true
+unset FORGE3D_HOME FORGE3D_CONFIG FORGE3D_JSON_OUT PYTHONPATH FORGE3D_ROOT 2>/dev/null || true
 
 echo "== build do wheel =="
 uv build --wheel --out-dir "$RAIZ/dist" > "$RAIZ/build.log" 2>&1 || {

@@ -14,7 +14,7 @@ ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
 ORIG_XDG_STATE_HOME="${XDG_STATE_HOME:-}"
 export XDG_CONFIG_HOME="$RAIZ/config"
 export XDG_STATE_HOME="$RAIZ/state"
-unset FORGE3D_ROOT 2>/dev/null || true
+unset FORGE3D_HOME FORGE3D_CONFIG FORGE3D_JSON_OUT PYTHONPATH FORGE3D_ROOT 2>/dev/null || true
 DESTINO="$RAIZ/saida"
 
 run() { "$FORGE3D" "$@"; }
@@ -129,6 +129,8 @@ if [ -n "$GODOT_BIN" ]; then
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import.gd"
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_lod_col.gd"
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_materials.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_sockets.gd"
+    rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_textures.gd"
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_rig.gd"
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/scene_post_import_plugin.gd"
     rodar_godot_check --headless --path tools/godot_project --script "$(pwd)/tools/godot_post_import_check.gd" -- "$GLB"

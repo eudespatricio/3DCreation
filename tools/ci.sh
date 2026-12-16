@@ -13,5 +13,6 @@ fi
 if "$PY" -m mypy --version >/dev/null 2>&1; then
     "$PY" -m mypy src
 fi
+"$PY" tools/check_linhas.py
 bash tools/check-contexto.sh
 "$PY" tools/check-p0.py

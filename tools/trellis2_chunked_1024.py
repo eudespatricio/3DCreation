@@ -17,13 +17,6 @@ from pathlib import Path
 from typing import Any
 
 _ALLOC_CONF = "expandable_segments:True,max_split_size_mb:512"
-for _k, _v in (("PYTORCH_ALLOC_CONF", _ALLOC_CONF), ("PYTORCH_CUDA_ALLOC_CONF", _ALLOC_CONF), ("OPENCV_IO_ENABLE_OPENEXR", "1"), ("ATTN_BACKEND", "flash_attn"), ("FORGE3D_TRELLIS2_SDNQ", "off"), ("FORGE3D_TRELLIS2_KEEP_LOADED", "0"), ("FORGE3D_TRELLIS2_TO_GLB_PERFIL", "p5b")):
-    os.environ.setdefault(_k, _v)
-
-_TOOLS_DIR = Path(__file__).resolve().parent
-if str(_TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_DIR))
-
 _CHUNK_TEXELS = 250_000
 
 
@@ -226,7 +219,7 @@ def _bake_chunked_texture(
     return {"texture_size": int(texture_size), "glb": str(dest_glb), "glb_bytes": int(dest_glb.stat().st_size), "faces": int(f_np.shape[0]), "valid_texels": n_valid, "bake_wall_s": round(time.monotonic() - t0, 3), "bake_peak_vram_mib": round(torch.cuda.max_memory_allocated() / (1024**2), 1)}
 
 
-def _run_stage4(run_dir: Path, decimation_target: int = 160_000) -> dict[str, Any]:
+def _run_stage4(run_dir: Path, decimation_target: int = 160_000, texture_size: int = 2048) -> dict[str, Any]:
     import cumesh
     import numpy as np
     import torch
@@ -282,35 +275,28 @@ def _run_stage4(run_dir: Path, decimation_target: int = 160_000) -> dict[str, An
     _free_cuda(torch)
     remesh_peak = round(torch.cuda.max_memory_allocated() / (1024**2), 1)
 
-    res_2k = _bake_chunked_texture(out_v, out_f, out_uv, out_n, orig_v_cpu, orig_f_cpu, tex["coords"], tex["feats"], grid_size, aabb_cpu, voxel_size, tex["pbr_attr_layout"], 2048, True, run_dir / "modelo_2048.glb")
     best_glb = run_dir / "modelo.glb"
-    shutil.copyfile(run_dir / "modelo_2048.glb", best_glb)
-    res_4k: dict[str, Any] | None = None
-    if res_2k["bake_peak_vram_mib"] < 3276.8:
-        try:
-            res_4k = _bake_chunked_texture(out_v, out_f, out_uv, out_n, orig_v_cpu, orig_f_cpu, tex["coords"], tex["feats"], grid_size, aabb_cpu, voxel_size, tex["pbr_attr_layout"], 4096, True, run_dir / "modelo_4096.glb")
-            shutil.copyfile(run_dir / "modelo_4096.glb", best_glb)
-        except (RuntimeError, ValueError, OSError) as exc:
-            sys.stderr.write(f"[trellis2_chunked_1024] aviso bake 4096 falhou ({exc}); mantendo 2048\n")
-            res_4k = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    bake = _bake_chunked_texture(out_v, out_f, out_uv, out_n, orig_v_cpu, orig_f_cpu, tex["coords"], tex["feats"], grid_size, aabb_cpu, voxel_size, tex["pbr_attr_layout"], texture_size, True, best_glb)
     return {
         "ok": True, "stage": "stage4", "n_tokens": int(tex["n_tokens"]), "res": int(tex["res"]),
         "faces": int(out_f.shape[0]), "glb": str(best_glb), "glb_bytes": int(best_glb.stat().st_size),
-        "texture_size": 4096 if (res_4k and res_4k.get("glb")) else 2048, "bake_2048": res_2k, "bake_4096": res_4k,
-        "wall_s": round(time.monotonic() - t0, 3), "peak_vram_mib": max(remesh_peak, res_2k["bake_peak_vram_mib"], float((res_4k or {}).get("bake_peak_vram_mib") or 0.0)),
+        "texture_size": texture_size, f"bake_{texture_size}": bake,
+        "wall_s": round(time.monotonic() - t0, 3), "peak_vram_mib": max(remesh_peak, bake["bake_peak_vram_mib"]),
     }
 
 
 def executar_chunked_1024(
     imagem_path: Path | str, out_glb: Path | str, *, models_dir: Path | str, repo_dir: Path | str,
     run_dir: Path | str | None = None, seed: int = 42, max_tokens: int = 20000,
-    decimation_target: int = 160000, keep_intermediates: bool = False,
+    decimation_target: int = 160000, keep_intermediates: bool = False, quant: str | None = None, texture_size: int = 2048,
 ) -> dict[str, Any]:
     """Executa pipeline 1024_cascade em 4 subprocessos isolados e grava ``out_glb``."""
     img_p, glb_p = Path(imagem_path).expanduser().resolve(), Path(out_glb).expanduser().resolve()
     mod_p, rep_p = Path(models_dir).expanduser().resolve(), Path(repo_dir).expanduser().resolve()
     glb_p.parent.mkdir(parents=True, exist_ok=True)
-    quant = os.environ.get("FORGE3D_TRELLIS2_QUANT", "Q8_0").strip().upper() or "Q8_0"
+    if not 256 <= texture_size <= 4096:
+        raise ValueError("texture_size fora de 256..4096")
+    quant = (quant or os.environ.get("FORGE3D_TRELLIS2_QUANT", "Q8_0")).strip().upper() or "Q8_0"
     tmp_ctx = tempfile.TemporaryDirectory(prefix="f3d_t2_c1024_") if run_dir is None else None
     work_dir = Path(tmp_ctx.name) if tmp_ctx is not None else Path(run_dir).expanduser().resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -318,7 +304,7 @@ def executar_chunked_1024(
     t_all = time.monotonic()
     try:
         for st in ("stage1", "stage2", "stage3", "stage4"):
-            cmd = [sys.executable, str(Path(__file__).resolve()), "--stage", st, "--imagem", str(img_p), "--run-dir", str(work_dir), "--models-dir", str(mod_p), "--repo-dir", str(rep_p), "--seed", str(int(seed)), "--max-tokens", str(int(max_tokens)), "--decimation-target", str(int(decimation_target)), "--quant", quant]
+            cmd = [sys.executable, str(Path(__file__).resolve()), "--stage", st, "--imagem", str(img_p), "--run-dir", str(work_dir), "--models-dir", str(mod_p), "--repo-dir", str(rep_p), "--seed", str(int(seed)), "--max-tokens", str(int(max_tokens)), "--decimation-target", str(int(decimation_target)), "--quant", quant, "--texture-size", str(texture_size)]
             proc = subprocess.run(cmd, capture_output=False)
             st_json = work_dir / f"{st}_result.json"
             summary["stages"][st] = json.loads(st_json.read_text(encoding="utf-8")) if st_json.is_file() else {"ok": False, "exit_code": proc.returncode}
@@ -333,12 +319,12 @@ def executar_chunked_1024(
         st4 = summary["stages"]["stage4"]
         summary.update({
             "ok": True, "exit_code": 0, "glb": str(glb_p), "glb_bytes": int(glb_p.stat().st_size),
-            "faces": int(st4.get("faces") or 0), "texture_size": int(st4.get("texture_size") or 2048),
+            "faces": int(st4.get("faces") or 0), "texture_size": int(st4.get("texture_size") or texture_size),
             "n_tokens": int(st4.get("n_tokens") or 0), "total_wall_s": round(time.monotonic() - t_all, 3),
             "peak_vram_mib": max(float(s.get("peak_vram_mib") or 0.0) for s in summary["stages"].values()),
         })
         if not keep_intermediates and tmp_ctx is None:
-            for nm in ("slats.pt", "decoded_shape.pt", "tex_attrs.pt", "modelo_2048.glb", "modelo_4096.glb"):
+            for nm in ("slats.pt", "decoded_shape.pt", "tex_attrs.pt"):
                 (work_dir / nm).unlink(missing_ok=True)
         return summary
     finally:
@@ -351,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     for fl, kw in (
         ("--stage", {"choices": ("orchestrate", "stage1", "stage2", "stage3", "stage4"), "default": "orchestrate"}),
         ("--imagem", {"required": True}), ("--out-glb", {"default": ""}), ("--run-dir", {"required": True}),
-        ("--models-dir", {"required": True}), ("--repo-dir", {"required": True}), ("--quant", {"default": "Q8_0"}),
+        ("--models-dir", {"required": True}), ("--repo-dir", {"required": True}), ("--quant", {"default": None}), ("--texture-size", {"type": int, "default": 2048}),
         ("--max-tokens", {"type": int, "default": 20000}), ("--seed", {"type": int, "default": 42}),
         ("--decimation-target", {"type": int, "default": 160000}), ("--keep-intermediates", {"action": "store_true"}),
     ):
@@ -360,12 +346,20 @@ def main(argv: list[str] | None = None) -> int:
     run_dir, mod_d, rep_d = Path(args.run_dir), Path(args.models_dir), Path(args.repo_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     if args.stage == "orchestrate":
-        res = executar_chunked_1024(args.imagem, Path(args.out_glb) if args.out_glb else (run_dir / "modelo.glb"), models_dir=mod_d, repo_dir=rep_d, run_dir=run_dir, seed=args.seed, max_tokens=args.max_tokens, decimation_target=args.decimation_target, keep_intermediates=args.keep_intermediates)
+        res = executar_chunked_1024(args.imagem, Path(args.out_glb) if args.out_glb else (run_dir / "modelo.glb"), models_dir=mod_d, repo_dir=rep_d, run_dir=run_dir, seed=args.seed, max_tokens=args.max_tokens, decimation_target=args.decimation_target, keep_intermediates=args.keep_intermediates, quant=args.quant, texture_size=args.texture_size)
         (run_dir / "result.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         return 0
     try:
-        dispatch = {"stage1": lambda: _run_stage1(Path(args.imagem), run_dir, mod_d, rep_d, args.max_tokens, args.seed, args.quant), "stage2": lambda: _run_stage2(run_dir, mod_d, rep_d, args.quant), "stage3": lambda: _run_stage3(run_dir, mod_d, rep_d, args.quant), "stage4": lambda: _run_stage4(run_dir, args.decimation_target)}
-        (run_dir / f"{args.stage}_result.json").write_text(json.dumps(dispatch[args.stage](), indent=2) + "\n", encoding="utf-8")
+        dispatch = {"stage1": lambda: _run_stage1(Path(args.imagem), run_dir, mod_d, rep_d, args.max_tokens, args.seed, args.quant or "Q8_0"), "stage2": lambda: _run_stage2(run_dir, mod_d, rep_d, args.quant or "Q8_0"), "stage3": lambda: _run_stage3(run_dir, mod_d, rep_d, args.quant or "Q8_0"), "stage4": lambda: _run_stage4(run_dir, args.decimation_target, args.texture_size)}
+        res = dispatch[args.stage]()
+        res["parametros"] = {
+            "quant_recebida": args.quant or "Q8_0",
+            "carrega_pipeline": args.stage != "stage4",
+            "texture_size_recebido": args.texture_size,
+        }
+        if args.stage == "stage1":
+            res["parametros"].update(seed=args.seed, max_tokens=args.max_tokens, steps=[12, 25, 25])
+        (run_dir / f"{args.stage}_result.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         return 0
     except Exception as exc:  # noqa: BLE001 - worker registra erro em JSON + stderr
         res_err = {"ok": False, "stage": args.stage, "error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc(limit=12)}
@@ -375,4 +369,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Estes padrões pertencem somente ao processo de estágio.
+    for _k, _v in (("PYTORCH_ALLOC_CONF", _ALLOC_CONF), ("PYTORCH_CUDA_ALLOC_CONF", _ALLOC_CONF), ("OPENCV_IO_ENABLE_OPENEXR", "1"), ("ATTN_BACKEND", "flash_attn"), ("FORGE3D_TRELLIS2_SDNQ", "off"), ("FORGE3D_TRELLIS2_KEEP_LOADED", "0"), ("FORGE3D_TRELLIS2_TO_GLB_PERFIL", "p5b")):
+        os.environ.setdefault(_k, _v)
     raise SystemExit(main())

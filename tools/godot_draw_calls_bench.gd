@@ -388,8 +388,8 @@ func _process(_delta: float) -> bool:
 			"engine": {
 				"godot_version": Engine.get_version_info().get("string", ""),
 				"display_driver": DisplayServer.get_name(),
-				"rendering_driver": RenderingServer.get_current_rendering_driver_name(),
-				"rendering_method": RenderingServer.get_current_rendering_method(),
+				"rendering_driver": _renderer_info("get_current_rendering_driver_name"),
+				"rendering_method": _renderer_info("get_current_rendering_method"),
 				"video_adapter": RenderingServer.get_video_adapter_name(),
 			},
 			"config": {
@@ -440,3 +440,11 @@ func _process(_delta: float) -> bool:
 		return true
 
 	return false
+
+
+# 4.3 não expõe esses metadados. Preservar as medições sem inferir o driver.
+func _renderer_info(metodo: String) -> String:
+	var servidor := Engine.get_singleton("RenderingServer")
+	if servidor != null and servidor.has_method(metodo):
+		return str(servidor.call(metodo))
+	return "indisponivel"

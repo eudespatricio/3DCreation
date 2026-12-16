@@ -90,32 +90,14 @@ def _reconstruir_item_g11_de_manifesto(
     gltf, binario = qc.ler_glb_bin(glb_path)
     info = qc.analisar(gltf, binario)
 
-    texturas: list[dict[str, Any]] = []
-    for arq in manifesto.get("files") or []:
-        papel = str(arq.get("papel") or "")
-        if papel not in qc.PAPEIS_TEXTURA:
-            continue
-        p_tex = pasta / str(arq.get("caminho") or "")
-        px = 1024
-        if p_tex.is_file():
-            dims = qc._validar_bytes_imagem(p_tex.read_bytes())
-            if dims:
-                px = max(dims)
-        canais = 1 if papel in ("roughness", "metallic") else 4
-        texturas.append({"id": f"{iid}:{arq['caminho']}", "px": px, "canais": canais})
+    from forge3d.verify_g11 import _medir_manifesto_g11
 
-    gates = (manifesto.get("qc") or {}).get("gates") or []
-    g4 = next((g for g in gates if isinstance(g, dict) and g.get("id") == "G4"), None)
-    embutidas = ((g4 or {}).get("medido") or {}).get("embutidas")
-    if embutidas is None:
-        embutidas = qc._imagens_embutidas(gltf, binario, 8192)
-    for idx, emb in enumerate(embutidas or []):
-        px_list = emb.get("px")
-        if isinstance(px_list, list) and px_list:
-            texturas.append(
-                {"id": f"{iid}:emb:{idx}", "px": max(int(x) for x in px_list), "canais": 4}
-            )
-
+    # Recalcular o G4 com o binário atual, inclusive para manifestos sem hashes de imagens.
+    embutidas = qc._imagens_embutidas(gltf, binario, 8192)
+    revalidado = {"medidas": info, "gates": [{"id": "G4", "medido": {"embutidas": embutidas}}]}
+    entrada = _medir_manifesto_g11(
+        dict(manifesto, asset_id=iid), pasta, revalidado, item_spec or {}
+    )
     qtd = int(
         (item_spec or {}).get(
             "quantidade_cena",
@@ -144,16 +126,13 @@ def _reconstruir_item_g11_de_manifesto(
         )
 
     return {
-        "id": iid,
+        **entrada,
         "glb": str(glb_path.resolve()),
-        "tris": int(info["triangulos"]),
-        "primitivas": int(info["primitivas"]),
         "materiais": int(info["materiais"]),
         "quantidade_cena": qtd,
         "mesh_key": str((item_spec or {}).get("mesh_key") or iid),
         "material_key": f"pbr:{iid}" if eh_pbr else "palette_padrao",
         "skinned": skinned,
-        "texturas": texturas,
     }
 
 

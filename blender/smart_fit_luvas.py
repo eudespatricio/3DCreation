@@ -8,6 +8,7 @@ import sys
 from typing import Any, Sequence
 
 if __package__:
+    from .smart_fit_luvas_refino import _ajustar_folga_luvas
     from .smart_fit_armadura import _bone_world_pos, _clamp, _dividir_ilhas_lr, _finalizar_armadura, _get_bone, _preparar_armadura, _segmento_braco_luva
     from .smart_fit_contato import HAS_BPY, BVHTree, Vector, _bvh_mundo, _limpar_topologia_smart_fit, bmesh
     from .smart_fit_luvas_casca import _garantir_densidade_uv_limpa, _pctl, _solidificar_para_fora_com_uv, _sstep, _subdividir_arestas_longas_mao, _tentar_extrair_casca_externa
@@ -16,6 +17,7 @@ else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
+    from smart_fit_luvas_refino import _ajustar_folga_luvas
     from smart_fit_armadura import _bone_world_pos, _clamp, _dividir_ilhas_lr, _finalizar_armadura, _get_bone, _preparar_armadura, _segmento_braco_luva  # type: ignore[import-not-found]
     from smart_fit_contato import HAS_BPY, BVHTree, Vector, _bvh_mundo, _limpar_topologia_smart_fit, bmesh  # type: ignore[import-not-found]
     from smart_fit_luvas_casca import _garantir_densidade_uv_limpa, _pctl, _solidificar_para_fora_com_uv, _sstep, _subdividir_arestas_longas_mao, _tentar_extrair_casca_externa  # type: ignore[import-not-found]
@@ -465,7 +467,7 @@ def posicionar_luvas_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m: fl
     peca_obj.data.update()
     if not reconstruida:
         return _finalizar_armadura(peca_obj, corpo_obj, folga_eff, "luvas_anatomico", casca_oca_reconstruida=False)
-    _subdividir_arestas_longas_mao(peca_obj, None, frames_by_side, info["cx"], sign_l, folga_eff, limite_triangulos, thr_m=0.024, passes=5, budget_frac=0.96)
+    _subdividir_arestas_longas_mao(peca_obj, None, frames_by_side, info["cx"], sign_l, folga_eff, limite_triangulos, thr_m=0.024, passes=5, budget_frac=0.90)
     verts = peca_obj.data.vertices
     orig_mapped, push_kw = [v.co.copy() for v in verts], {"frames_by_side": frames_by_side, "cx": info["cx"], "sign_l": sign_l}
     emp = _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0006, max_iters=44, max_step=0.0045, **push_kw)
@@ -475,13 +477,15 @@ def posicionar_luvas_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m: fl
         emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0006, max_iters=36, max_step=0.0045, **push_kw)
         _relaxar_picos_bvh(peca_obj, corpo_obj, orig_mapped, folga_eff, max_passes=4)
     _subdividir_arestas_longas_mao(peca_obj, None, frames_by_side, info["cx"], sign_l, folga_eff, limite_triangulos, thr_m=0.023, passes=6)
+    emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0006, max_iters=32, **push_kw)
     _solidificar_para_fora_com_uv(peca_obj, corpo_obj, thickness_m=0.0024)
     col_tri, pen_v, min_sd, dist_fin = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
-    if col_tri > 0 or pen_v > 0:
-        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff, max_iters=24, max_step=0.0045, **push_kw)
-        col_tri, pen_v, min_sd, dist_fin = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
+    if col_tri > 0 or pen_v > 0 or min_sd < folga_eff:
+        emp += _push_local_suave_bvh(peca_obj, corpo_obj, folga_eff + 0.0006, max_iters=36, max_step=0.0045, **push_kw)
+    emp += _ajustar_folga_luvas(peca_obj, corpo_obj, folga_eff)
     nao_manifold = _limpar_topologia_smart_fit(peca_obj)
     _garantir_densidade_uv_limpa(peca_obj, grid=448)
+    col_tri, pen_v, min_sd, dist_fin = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
     return {
         "aplicado": True, "metodo": "luvas_anatomico", "folga_m": float(folga_eff),
         "empurrados": int(emp), "nao_manifold": int(nao_manifold), "distancia_min_m": round(float(dist_fin), 6),

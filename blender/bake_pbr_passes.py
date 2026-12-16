@@ -314,12 +314,12 @@ def _executar_passes_cycles(
         if usar_pbr_nativo and high_mats_nativos:
             tokens_bc = _nat.configurar_saida_basecolor_emit_nativos(high_mats_nativos)
             try:
-                _cfg._executar_bake_seguro(cena, type="EMIT")
+                _cfg._executar_bake_seguro(cena, mapa="baseColor", type="EMIT")
             finally:
                 _nat.restaurar_saidas_nativos(tokens_bc)
         elif usar_emit_proc and proc_mod is not None:
             proc_mod.configurar_saida_albedo_emit(high_mat)
-            _cfg._executar_bake_seguro(cena, type="EMIT")
+            _cfg._executar_bake_seguro(cena, mapa="baseColor", type="EMIT")
             proc_mod.configurar_saida_pbr_bsdf(high_mat)
         else:
             bsdf_h = high_mat.node_tree.nodes.get("Principled BSDF") if high_mat else None
@@ -330,7 +330,7 @@ def _executar_passes_cycles(
             cena.render.bake.use_pass_direct = False
             cena.render.bake.use_pass_indirect = False
             cena.render.bake.use_pass_color = True
-            _cfg._executar_bake_seguro(cena, type="DIFFUSE")
+            _cfg._executar_bake_seguro(cena, mapa="baseColor", type="DIFFUSE")
             if bsdf_h is not None and met_ant is not None:
                 bsdf_h.inputs["Metallic"].default_value = met_ant
         img_bc = _maps._salvar_e_recarregar_png(img_bc_tmp, path_bc, "sRGB", cena)
@@ -344,7 +344,7 @@ def _executar_passes_cycles(
         cena.render.bake.normal_space = "TANGENT"
         cena.render.bake.normal_r, cena.render.bake.normal_g, cena.render.bake.normal_b = "POS_X", "POS_Y", "POS_Z"
         _preparar_pass_bake(cena, obj, high_obj, low_bake_mat, tex_bake, img_nm_tmp, samples_bake, margem_sub)
-        _cfg._executar_bake_seguro(cena, type="NORMAL")
+        _cfg._executar_bake_seguro(cena, mapa="normal", type="NORMAL")
         _maps._corrigir_normais_invertidas(img_nm_tmp, px_sub)
         img_nm = _maps._salvar_e_recarregar_png(img_nm_tmp, path_nm, "Non-Color", cena)
         img_nm_tmp = None
@@ -353,7 +353,7 @@ def _executar_passes_cycles(
         img_ao_tmp = bpy.data.images.new(f"{nome_base}_ao_tmp", width=px_sub, height=px_sub, alpha=False)
         img_ao_tmp.colorspace_settings.name = "Non-Color"
         _preparar_pass_bake(cena, obj, high_obj, low_bake_mat, tex_bake, img_ao_tmp, samples_ao, margem_sub)
-        _cfg._executar_bake_seguro(cena, type="AO")
+        _cfg._executar_bake_seguro(cena, mapa="ao", type="AO")
 
         if usar_pbr_nativo and high_mats_nativos:
             img_hints_tmp = bpy.data.images.new(f"{nome_base}_hints_tmp", width=px_sub, height=px_sub, alpha=False)
@@ -361,7 +361,7 @@ def _executar_passes_cycles(
             _preparar_pass_bake(cena, obj, high_obj, low_bake_mat, tex_bake, img_hints_tmp, samples_bake, margem_sub)
             tokens_orm = _nat.configurar_saida_orm_emit_nativos(high_mats_nativos)
             try:
-                _cfg._executar_bake_seguro(cena, type="EMIT")
+                _cfg._executar_bake_seguro(cena, mapa="orm", type="EMIT")
             finally:
                 _nat.restaurar_saidas_nativos(tokens_orm)
             em_nat_ok = (
@@ -375,7 +375,7 @@ def _executar_passes_cycles(
                 _preparar_pass_bake(cena, obj, high_obj, low_bake_mat, tex_bake, img_em_nativo, samples_bake, margem_sub)
                 tokens_em = _nat.configurar_saida_emissive_emit_nativos(high_mats_nativos)
                 try:
-                    _cfg._executar_bake_seguro(cena, type="EMIT")
+                    _cfg._executar_bake_seguro(cena, mapa="emissive", type="EMIT")
                 finally:
                     _nat.restaurar_saidas_nativos(tokens_em)
         elif usar_emit_proc and proc_mod is not None:
@@ -383,7 +383,7 @@ def _executar_passes_cycles(
             img_hints_tmp = bpy.data.images.new(f"{nome_base}_hints_tmp", width=px_sub, height=px_sub, alpha=False)
             img_hints_tmp.colorspace_settings.name = "Non-Color"
             _preparar_pass_bake(cena, obj, high_obj, low_bake_mat, tex_bake, img_hints_tmp, samples_bake, margem_sub)
-            _cfg._executar_bake_seguro(cena, type="EMIT")
+            _cfg._executar_bake_seguro(cena, mapa="orm", type="EMIT")
             proc_mod.configurar_saida_pbr_bsdf(high_mat)
         elif img_met is not None or img_rough is not None or bool(vistas_hints):
             high_hints_mat = _sh._criar_material_high_hints_emit(
@@ -401,7 +401,7 @@ def _executar_passes_cycles(
             img_hints_tmp = bpy.data.images.new(f"{nome_base}_hints_tmp", width=px_sub, height=px_sub, alpha=False)
             img_hints_tmp.colorspace_settings.name = "Non-Color"
             _preparar_pass_bake(cena, obj, high_obj, low_bake_mat, tex_bake, img_hints_tmp, 1, margem_sub)
-            _cfg._executar_bake_seguro(cena, type="EMIT")
+            _cfg._executar_bake_seguro(cena, mapa="orm", type="EMIT")
     except Exception:
         tex_bake.image = None
         if high_hints_mat is not None:

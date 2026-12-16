@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import bpy
 from mathutils import Matrix, Vector
 
@@ -251,6 +253,7 @@ def _dist_ponto_segmento(p: Vector, a: Vector, b: Vector) -> float:
     return (p - proj).length
 
 
+@lru_cache(maxsize=512)
 def _lado_osso(nome: str) -> str:
     if nome.endswith(".L") or nome.startswith("Left"):
         return "L"

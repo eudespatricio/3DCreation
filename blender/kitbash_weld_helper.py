@@ -16,7 +16,6 @@ try:
 except ImportError:  # pragma: no cover - permite import puro numpy fora do Blender
     bmesh = None  # type: ignore[assignment]
 
-
 def _componentes_faces(bm) -> list[list]:
     bm.faces.ensure_lookup_table()
     vistos: set[int] = set()
@@ -36,7 +35,6 @@ def _componentes_faces(bm) -> list[list]:
                         pilha.append(fn)
         comps.append(comp)
     return comps
-
 
 def _garantir_tabelas_bm(bm) -> None:
     for seq in (bm.verts, bm.edges, bm.faces):
@@ -265,6 +263,8 @@ def sellar_costuras_kitbash(
 
 def aplicar_emissivo_gema_opcional(base_color_srgb, *, limiar_sat: float = 0.45, limiar_val: float = 0.25) -> np.ndarray | None:
     """Extrai mapa emissivo RGB (H, W, 3) apenas para regioes saturadas de gema; None se ausentes."""
+    if np is None:
+        return None
     arr = np.asarray(base_color_srgb, dtype=np.float32)
     if arr.ndim != 3 or arr.shape[2] < 3 or arr.size == 0:
         return None

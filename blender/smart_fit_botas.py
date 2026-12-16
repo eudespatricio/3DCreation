@@ -140,6 +140,8 @@ def _limpar_casca_e_sola_botas(peca_obj, limite_triangulos: int | None = None) -
     _exigir_bpy()
     if len(peca_obj.data.polygons) < 120:
         return False
+    n_original = len(peca_obj.data.polygons)
+    cavidade = False
     h8 = tuple(Vector((math.cos(0.25 * math.pi * k), math.sin(0.25 * math.pi * k), 0.0)) for k in range(8))
     bm, to_del, cuts_by_side = bmesh.new(), [], []
     try:
@@ -167,7 +169,14 @@ def _limpar_casca_e_sola_botas(peca_obj, limite_triangulos: int | None = None) -
                 continue
             keep = set(max(_ilhas_bm(list(ext_faces), lambda f, s=ext_faces: [f2 for e in f.edges for f2 in e.link_faces if f2 in s]), key=len))
             top_cap = {f for f in keep if f.calc_center_median().z >= z0 + 0.85 * h and abs(f.normal.normalized().z) > 0.65}
-            if (trapped >= 12 or top_cap) and (sub2 := _ilhas_bm(list(k2 := keep - top_cap), lambda f, s=k2: [f2 for e in f.edges for f2 in e.link_faces if f2 in s])):
+            # Uma tampa simples tem apenas o contorno ou um vértice central.
+            # Um anel interno coplanar exige reconstrução mesmo sem cavidade.
+            sola = {f for f in keep if all(v.co.z <= z0 + 1e-5 for v in f.verts)}
+            internos = {v for f in sola for v in f.verts if all(g in sola for g in v.link_faces)}
+            simples = bool(sola) and len(internos) <= 1
+            if trapped >= 12:
+                cavidade = True
+            if (trapped >= 12 or (top_cap and not simples)) and (sub2 := _ilhas_bm(list(k2 := keep - top_cap), lambda f, s=k2: [f2 for e in f.edges for f2 in e.link_faces if f2 in s])):
                 kept_set = set(max(sub2, key=len))
                 to_del.extend(f for f in f_list if f not in kept_set)
         if not to_del:
@@ -181,6 +190,9 @@ def _limpar_casca_e_sola_botas(peca_obj, limite_triangulos: int | None = None) -
         bm.free()
 
     lim_tris = int(limite_triangulos) if (limite_triangulos and int(limite_triangulos) >= 800) else 12000
+    if cavidade:
+        # Reservar espaço para ambas as paredes e o aro na solidificação.
+        lim_tris = min(lim_tris, n_original)
     for lim_m in (180, 60):
         n_cur = len(peca_obj.data.polygons)
         alvo_cur = max(400, (lim_tris - 2 * n_open - lim_m) // 2)
@@ -303,7 +315,8 @@ def posicionar_botas_anatomico(
         peca_obj.data.update()
 
         if casca_limpa:
-            z_sole_in, z_sole_floor = c_min_z - 0.0008, c_min_z - 0.0040
+            z_sole_in = c_min_z - folga_alvo
+            z_sole_floor = z_sole_in - 0.0030
             emp = _push_outside_body(peca_obj, alvo_eff, folga_alvo, floor_z=z_sole_in)
             emp1, _ct, _pv, _msd, _df = _garantir_colisao_dupla(peca_obj, alvo_eff, corpo_obj, folga_alvo, folga_eff, layered, floor_z=z_sole_in)
             emp += emp1

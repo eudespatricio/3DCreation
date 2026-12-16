@@ -51,16 +51,10 @@ def _smoothstep(edge0, edge1, x):
     return (t * t * (3.0 - 2.0 * t)).astype(np.float32)
 
 
-def _bilinear_sample_rgba(arr, u, v):
-    h, w = arr.shape[:2]
-    x = np.clip(u, 0.0, 1.0) * max(w - 1, 1)
-    y = np.clip(v, 0.0, 1.0) * max(h - 1, 1)
-    x0 = np.floor(x).astype(np.int32)
-    y0 = np.floor(y).astype(np.int32)
-    x1 = np.minimum(x0 + 1, w - 1)
-    y1 = np.minimum(y0 + 1, h - 1)
-    fx, fy = (x - x0)[..., None], (y - y0)[..., None]
-    return (arr[y0, x0] * (1.0 - fx) + arr[y0, x1] * fx) * (1.0 - fy) + (arr[y1, x0] * (1.0 - fx) + arr[y1, x1] * fx) * fy
+if __package__:
+    from .amostragem_uv import bilinear as _bilinear_sample_rgba
+else:
+    from amostragem_uv import bilinear as _bilinear_sample_rgba
 
 
 def _box_blur_2d(arr, radius: int = 2, passes: int = 2):

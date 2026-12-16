@@ -22,7 +22,6 @@ else:
 
 PISO_PX_ORCAMENTO = 512
 
-
 def _criar_material_alvo_bake(nome_mat: str):
     """Material temporario no objeto low-poly com o ``ShaderNodeTexImage`` alvo ativo."""
     mat = bpy.data.materials.new(nome_mat)
@@ -33,16 +32,20 @@ def _criar_material_alvo_bake(nome_mat: str):
     nt.nodes.active = tex
     return mat, tex
 
-
 def _salvar_e_recarregar_png(img, caminho: str, colorspace: str, cena):
     """Salva PNG RGB 8-bit com compressao 90 e recarrega do disco para embutir comprimido no GLB."""
     cena.render.image_settings.compression = 90
-    img.save_render(filepath=caminho, scene=cena)
+    modo = cena.render.image_settings.color_mode
+    try:
+        if colorspace == "sRGB" and img.depth in (32, 64, 128):
+            cena.render.image_settings.color_mode = "RGBA"
+        img.save_render(filepath=caminho, scene=cena)
+    finally:
+        cena.render.image_settings.color_mode = modo
     bpy.data.images.remove(img)
     recarregada = bpy.data.images.load(caminho, check_existing=False)
     recarregada.colorspace_settings.name = colorspace
     return recarregada
-
 
 def _empacotar_orm(
     img_ao,
@@ -89,7 +92,6 @@ def _empacotar_orm(
     img_orm.colorspace_settings.name = "Non-Color"
     img_orm.pixels.foreach_set(orm_buf)
     return img_orm
-
 
 def _extrair_canais_roblox(img_orm, saida_dir: str, nome_base: str, px: int, cena) -> list[dict]:
     """Salva PNGs individuais Non-Color de Roughness (G) e Metallic (B) para Roblox SurfaceAppearance."""

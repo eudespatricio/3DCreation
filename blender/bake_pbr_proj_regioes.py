@@ -16,12 +16,14 @@ except ImportError:  # pragma: no cover - permite import puro numpy fora do Blen
     bpy = Vector = None  # type: ignore[assignment,misc]
 
 if __package__:
+    from .amostragem_uv import _amostrar_reg, _misturar
     from . import bake_pbr_bleed_pele as _bleed_pele, bake_pbr_config as _cfg, bake_pbr_maps as _maps
     from . import bake_pbr_rosto_proj as _rpj, bake_pbr_semantico as _sem
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
+    from amostragem_uv import _amostrar_reg, _misturar
     import bake_pbr_bleed_pele as _bleed_pele, bake_pbr_config as _cfg, bake_pbr_maps as _maps  # noqa: E401
     import bake_pbr_rosto_proj as _rpj, bake_pbr_semantico as _sem  # noqa: E401
 
@@ -132,23 +134,6 @@ def _ler_img_np(path: str, cs: str) -> np.ndarray:
     finally:
         if im.name in bpy.data.images and im.users == 0:
             bpy.data.images.remove(im)
-
-
-def _amostrar_reg(src: np.ndarray, reg: dict, um: np.ndarray, vm: np.ndarray) -> np.ndarray:
-    u0, u1, v0, v1, (rx0, rx1), (rz0, rz1) = *reg["src_bbox"], reg["region_x"], reg["region_z"]
-    us = u0 + (0.5 + reg["su"] * ((um - rx0) / max(rx1 - rx0, 1e-5) - 0.5) + reg["du"]) * (u1 - u0)
-    vs = v0 + (0.5 + reg["sv"] * ((vm - rz0) / max(rz1 - rz0, 1e-5) - 0.5) + reg["dv"]) * (v1 - v0)
-    s = _rpj._bilinear_sample_rgba(src, us, vs)
-    s[:, :, 3] *= ((us >= 0.0) & (us <= 1.0) & (vs >= 0.0) & (vs <= 1.0)).astype(np.float32)
-    return s
-
-
-def _misturar(proj_rgb: np.ndarray, proj_w: np.ndarray, rgb: np.ndarray, w: np.ndarray, base: np.ndarray, valid: np.ndarray, s: float = 0.30):
-    m = valid & (w > 0.15) & (w < 0.78)
-    if int(np.count_nonzero(m)) >= 200:
-        g = np.clip(base[m].mean(axis=0) / np.maximum(rgb[m].mean(axis=0), 0.05), 0.85, 1.18)
-        rgb = np.clip(rgb * (1.0 + s * (g - 1.0))[None, None, :], 0.0, 1.0)
-    return proj_rgb * (1.0 - w[..., None]) + rgb * w[..., None], np.maximum(proj_w, w)
 
 
 def _carregar_concept_rgba(path: str, bg_thresh: float = 0.095) -> tuple[np.ndarray, tuple[float, float, float, float]]:
@@ -311,20 +296,24 @@ def aplicar_projecao_regioes_apose(
     mats_ant, poly_idx = list(obj.data.materials), [int(p.material_index) for p in obj.data.polygons]
     bc_lin = _bleed_pele._imagem_bc_pixels_lineares(img_bc)
     try:
-        braw = _sem._img_para_np(img_bc)[:, :, :3]
+        entrada = _sem._img_para_np(img_bc)
+        alfa = _sem._redim_2d(entrada[:, :, 3:4], px, px).copy()
+        braw = entrada[:, :, :3]
+        del entrada
         base_bc = _bleed_pele._linear_para_srgb_np(braw) if bc_lin else np.clip(braw, 0.0, 1.0)
         if base_bc.shape[:2] != (px, px):
             base_bc = base_bc[np.ix_(np.linspace(0, base_bc.shape[0] - 1, px).astype(np.int32), np.linspace(0, base_bc.shape[1] - 1, px).astype(np.int32))]
+        del braw
         pos_n, nrm_w, valid, b_masks = _assar_canais_uv(cena, obj, mn, mx, px)
         yn, zn, ny, u_f, u_b = pos_n[:, :, 1], pos_n[:, :, 2], nrm_w[:, :, 1], 1.0 - pos_n[:, :, 0], pos_n[:, :, 0]
         proj_rgb, proj_w, near_cu, camadas, membros = base_bc.copy(), np.zeros((px, px), dtype=np.float32), np.zeros((px, px), dtype=np.float32), {}, {}
         with tempfile.TemporaryDirectory(prefix=f"f3d_proj_{nome_base}_") as tmpd:
             nat_f, dfy, dfa = _render_orto_canonico(cena, obj, mn, mx, img_bc, "front", tmpd)
-            vis_f = ((yn >= _rpj._bilinear_sample_rgba(dfy[..., None], u_f, zn)[:, :, 0] - 0.085) & (_rpj._bilinear_sample_rgba(dfa[..., None], u_f, zn)[:, :, 0] > 0.5)).astype(np.float32)
+            vis_f = _sem.visibilidade_suave(_rpj._bilinear_sample_rgba(dfy[..., None], u_f, zn)[:, :, 0] - yn, _rpj._bilinear_sample_rgba(dfa[..., None], u_f, zn)[:, :, 0])
             cf_vis, nat_b, cb_vis = _rpj._smoothstep(0.28, 0.72, +ny) * vis_f, None, np.zeros_like(vis_f)
             if tb or (cu_d.get("torso_costas") and os.path.isfile(str(cu_d["torso_costas"]))):
                 nat_b, dby, dba = _render_orto_canonico(cena, obj, mn, mx, img_bc, "back", tmpd)
-                cb_vis = _rpj._smoothstep(0.28, 0.72, -ny) * ((yn <= _rpj._bilinear_sample_rgba(dby[..., None], u_b, zn)[:, :, 0] + 0.085) & (_rpj._bilinear_sample_rgba(dba[..., None], u_b, zn)[:, :, 0] > 0.5)).astype(np.float32)
+                cb_vis = _rpj._smoothstep(0.28, 0.72, -ny) * _sem.visibilidade_suave(yn - _rpj._bilinear_sample_rgba(dby[..., None], u_b, zn)[:, :, 0], _rpj._bilinear_sample_rgba(dba[..., None], u_b, zn)[:, :, 0])
             if tf and front_path:
                 cf, cfb = _carregar_concept_rgba(front_path)
                 camadas["front"] = rf = registrar_camada_4dof(nat_f, cf, cfb)
@@ -332,12 +321,14 @@ def aplicar_projecao_regioes_apose(
                     att, membros = _avaliar_guarda_membros(nat_f, cf, rf, u_f, zn, rig_obj=rig_obj)
                     sf = _amostrar_reg(cf, rf, u_f, zn)
                     proj_rgb, proj_w = _misturar(proj_rgb, proj_w, sf[:, :, :3], cf_vis * sf[:, :, 3] * att * 0.90, base_bc, valid, 0.35)
+                    del sf, att
             if tb and back_path and nat_b is not None:
                 cb, cbb = _carregar_concept_rgba(back_path)
                 camadas["back"] = rb = registrar_camada_4dof(nat_b, cb, cbb)
                 if rb["aceito"]:
                     sb = _amostrar_reg(cb, rb, u_b, zn)
                     proj_rgb, proj_w = _misturar(proj_rgb, proj_w, sb[:, :, :3], cb_vis * sb[:, :, 3] * (0.65 if multiview_back_nativo else 0.90), proj_rgb, valid, 0.35)
+                    del sb
             vg_n, dx_m, dz_m = {vg.index: vg.name for vg in getattr(obj, "vertex_groups", ())}, max(float(mx[0] - mn[0]), 1e-6), max(float(mx[2] - mn[2]), 1e-6)
             mesh_asp = max(dx_m / dz_m, 1e-6)
 
@@ -368,6 +359,7 @@ def aplicar_projecao_regioes_apose(
                         e14 = _amostrar_reg(np.dstack([ca[:, :, :3], erodir_alpha_px(ra, 14)]), rt, uc, zn)[:, :, 3]
                         near_cu = np.maximum(near_cu, ((rs > 0.05) & (e14 < 0.95)).astype(np.float32) * vw)
                         proj_rgb, proj_w = _misturar(proj_rgb, proj_w, st[:, :, :3], vw * m_torso_b * st[:, :, 3], proj_rgb, valid, 0.25)
+                        del st, rs, e14
             if (rp := cu_d.get("rosto")) and os.path.isfile(rp):
                 hr, hbb = _carregar_concept_rgba(rp)
                 h_uc, h_rz, hz_min = _reg_vg(frozenset({"Head"}), (0.77, 1.0), 0.03, 0.0, 0.765, w_min=0.70)
@@ -375,12 +367,15 @@ def aplicar_projecao_regioes_apose(
                 if rh["aceito"]:
                     sh = _amostrar_reg(hr, rh, u_f, zn)
                     proj_rgb, proj_w = _misturar(proj_rgb, proj_w, sh[:, :, :3], _rpj._smoothstep(0.30, 0.72, +ny) * vis_f * _rpj._smoothstep(hz_min + 0.01, hz_min + 0.035, zn) * b_masks["w_head"] * sh[:, :, 3], proj_rgb, valid, 0.25)
+                    del sh
+        del base_bc
         ok = any(bool(v.get("aceito")) for v in camadas.values())
         if ok:
             bo = _rpj._srgb_to_lin(proj_rgb) if bc_lin else proj_rgb
-            img_bc.pixels.foreach_set(np.concatenate([np.clip(bo, 0.0, 1.0), np.ones((px, px, 1), dtype=np.float32)], axis=-1).astype(np.float32, copy=False).ravel())
+            img_bc.pixels.foreach_set(np.concatenate([np.clip(bo, 0.0, 1.0), alfa], axis=-1).astype(np.float32, copy=False).ravel())
             _cfg._configurar_render_png_linear(cena)
             img_bc = _maps._salvar_e_recarregar_png(img_bc, path_bc, "sRGB", cena)
+            del bo, alfa
             if img_nm is not None and path_nm:
                 base_nm = _sem._img_para_np(img_nm)[:, :, :3]
                 nh, nw = base_nm.shape[:2]

@@ -8,6 +8,7 @@ import sys
 from typing import Any, Sequence
 
 if __package__:
+    from .smart_fit_luvas_refino import _subdividir_arestas_longas_mao
     from .smart_fit_armadura import _clamp
     from .smart_fit_contato import BVHTree, Vector, _bvh_mundo, bmesh, bpy
     from .smart_fit_elmo import _percentil
@@ -16,6 +17,7 @@ else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
+    from smart_fit_luvas_refino import _subdividir_arestas_longas_mao
     from smart_fit_armadura import _clamp  # type: ignore[import-not-found]
     from smart_fit_contato import BVHTree, Vector, _bvh_mundo, bmesh, bpy  # type: ignore[import-not-found]
     from smart_fit_elmo import _percentil  # type: ignore[import-not-found]
@@ -420,49 +422,6 @@ def _solidificar_para_fora_com_uv(peca_obj, corpo_obj, thickness_m: float = 0.00
         _gravar_bm(peca_obj, bm)
     finally:
         bm_c.free()
-
-
-def _subdividir_arestas_longas_mao(
-    peca_obj, corpo_obj, frames_by_side: dict[str, Any], cx: float, sign_l: float,
-    folga_alvo: float, limite_triangulos: int | None, *, thr_m: float = 0.016, passes: int = 4, budget_frac: float = 1.0,
-) -> int:
-    """Subdivide arestas longas na luva (dentro do orcamento) para evitar pontes/espinhos."""
-    lim = int(limite_triangulos) if (limite_triangulos and int(limite_triangulos) >= 800) else 6000
-    bvh_c, bm_c = _bvh_mundo(corpo_obj) if corpo_obj is not None else (None, None)
-    bm = bmesh.new()
-    added = 0
-    try:
-        bm.from_mesh(peca_obj.data)
-        n_open = sum(1 for e in bm.edges if e.is_boundary)
-        lim_eff = int((lim - 2 * n_open - 40) * budget_frac)
-        for _ in range(passes):
-            if 2 * len(bm.faces) >= lim_eff:
-                break
-            cands = sorted(((e.calc_length(), e) for e in bm.edges if not e.is_boundary and e.calc_length() > thr_m), key=lambda x: x[0], reverse=True)
-            if not cands:
-                break
-            cut_len = max(thr_m, 0.55 * cands[0][0])
-            long_e = [e for edge_len, e in cands if edge_len >= cut_len][:max(0, (lim_eff - 2 * len(bm.faces)) // 5)]
-            if not long_e:
-                break
-            ret = bmesh.ops.subdivide_edges(bm, edges=long_e, cuts=1, use_grid_fill=False)
-            new_vs = [g for g in ret["geom_split"] if isinstance(g, bmesh.types.BMVert)]
-            if (ngs := [f for f in bm.faces if len(f.verts) > 3]):
-                bmesh.ops.triangulate(bm, faces=ngs)
-            for v in new_vs:
-                if bvh_c is not None:
-                    loc, nrm, _, _ = bvh_c.find_nearest(v.co)
-                    if loc is not None and nrm is not None and (sd := float((v.co - loc).dot(nrm))) < folga_alvo + 0.0006:
-                        v.co = v.co + nrm * (folga_alvo + 0.0006 - sd)
-                added += 1
-        if added:
-            _gravar_bm(peca_obj, bm)
-        else:
-            bm.free()
-    finally:
-        if bm_c is not None:
-            bm_c.free()
-    return added
 
 
 def _garantir_densidade_uv_limpa(peca_obj, grid: int = 448) -> int:

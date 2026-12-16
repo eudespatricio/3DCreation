@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cache
 import heapq
 import os
 import sys
@@ -379,6 +380,7 @@ def _suavizar_aneis_juntas(
     pai_map = {o["nome"]: o["pai"] for o in ossos if o.get("pai")}
     bloqueados = pares_bloqueados or set()
 
+    @cache
     def _junta_valida(a: str, b: str) -> bool:
         if a == b:
             return True
@@ -429,12 +431,17 @@ def _suavizar_aneis_juntas(
                 continue
             acum: dict[str, float] = {n: w * (1.0 - alpha) for n, w in ws_i}
             fator = alpha / float(len(viz_list))
+            # A admissibilidade por osso e vertice e constante neste passo.
+            admissiveis: dict[str, bool] = {}
             for vj, _c in viz_list:
                 for n, w in pesos_por_vertice.get(vj, ()):
                     # Preserva ossos ja coerentes em ws_i (ex.: Chest <-> UpperArm via Shoulder) sem violar pares_bloqueados.
-                    if not (_junta_valida(d_i, n) or (n in self_names and frozenset((d_i, n)) not in bloqueados)):
-                        continue
-                    if permitido_fn is not None and not permitido_fn(n, vi):
+                    if n not in admissiveis:
+                        coerente = _junta_valida(d_i, n) or (
+                            n in self_names and frozenset((d_i, n)) not in bloqueados
+                        )
+                        admissiveis[n] = coerente and (permitido_fn is None or permitido_fn(n, vi))
+                    if not admissiveis[n]:
                         continue
                     acum[n] = acum.get(n, 0.0) + w * fator
             novos[vi] = _normalizar_top4([(w, n) for n, w in acum.items() if w > 1e-6], max_k=max_k)

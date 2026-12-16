@@ -11,6 +11,7 @@ from mathutils import Vector
 if __package__:
     from .autorig_const import _DEDOS_NOMES, _OSSOS_AA_EXTRAS, _OSSOS_DEDOS, _RAIZES, _centroide, _clamped, _dist_ponto_segmento, _lado_osso
     from .autorig_grafo import _grafo_superficie, _ilhas_vertices, _limites_anatomicos, _normalizar_top4, _osso_permitido, _osso_permitido_semente, _suavizar_aneis_juntas
+    from .dedos_contato import familias_unidas, regularizar_joelhos
     from .autorig_ossos import _quadro_mao
     from .autorig_pesos_coerencia import MAX_INFLUENCIAS_VERTICE, construir_hierarquia_ossos, filtrar_pesos_coerentes
     from .autorig_pesos_geo import _pesos_ilha_geodesicos
@@ -20,6 +21,7 @@ else:
         sys.path.insert(0, _BLENDER_DIR)
     from autorig_const import _DEDOS_NOMES, _OSSOS_AA_EXTRAS, _OSSOS_DEDOS, _RAIZES, _centroide, _clamped, _dist_ponto_segmento, _lado_osso
     from autorig_grafo import _grafo_superficie, _ilhas_vertices, _limites_anatomicos, _normalizar_top4, _osso_permitido, _osso_permitido_semente, _suavizar_aneis_juntas
+    from dedos_contato import familias_unidas, regularizar_joelhos
     from autorig_ossos import _quadro_mao
     from autorig_pesos_coerencia import MAX_INFLUENCIAS_VERTICE, construir_hierarquia_ossos, filtrar_pesos_coerentes
     from autorig_pesos_geo import _pesos_ilha_geodesicos
@@ -241,17 +243,19 @@ def _refinar_pesos_aa_56(
     _, dist_hier_aa, _ = construir_hierarquia_ossos(ossos)
     if adj is not None:
         dom_aa = {vi: ws[0][0] for vi, ws in pesos_por_vertice.items() if ws}
-        mitten_lados: set[str] = set()
+        pontes: dict[str, list] = {"L": [], "R": []}
         for vi, di in dom_aa.items():
             if di not in _OSSOS_DEDOS or vert_ilha_tam.get(vi, 0) < 80:
                 continue
             for vj, _ in adj[vi]:
                 dj = dom_aa.get(vj)
                 if dj and dj in _OSSOS_DEDOS and vert_ilha_tam.get(vj, 0) >= 80 and dist_hier_aa.get(di, {}).get(dj, 99) >= 3:
-                    mitten_lados.add(_lado_osso(di))
-        if mitten_lados:
+                    if _lado_osso(di) == _lado_osso(dj):
+                        pontes[_lado_osso(di)].append((vi, vj))
+        unidas = {lado: familias_unidas(dom_aa, pares) for lado, pares in pontes.items()}
+        if any(unidas.values()):
             for vi, ws in list(pesos_por_vertice.items()):
-                if ws and vert_ilha_tam.get(vi, 0) >= 80 and ws[0][0] in _OSSOS_DEDOS and _lado_osso(ws[0][0]) in mitten_lados:
+                if ws and vert_ilha_tam.get(vi, 0) >= 80 and ws[0][0] in _OSSOS_DEDOS and ws[0][0][:-3] in unidas[_lado_osso(ws[0][0])]:
                     lado_m = _lado_osso(ws[0][0])
                     hand_m = f"Hand.{lado_m}"
                     dedo1 = f"{ws[0][0].rstrip('.LR123')}1.{lado_m}"
@@ -469,6 +473,7 @@ def _atribuir_pesos_inverso(
     if eh_aa:
         _refinar_pesos_aa_56(obj, ossos, m, coords, coords_xyz, ilhas, pesos_por_vertice, adj=adj)
 
+    regularizar_joelhos(pesos_por_vertice, adj, h)
     alvo = indices if indices is not None else range(n_total)
     for vi in alvo:
         for nome, peso in pesos_por_vertice.get(vi, ()):

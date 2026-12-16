@@ -31,7 +31,10 @@ else:
 _VG_HEAD = frozenset({"Head", "Neck"})
 _VG_TORSO = frozenset({"UpperTorso", "LowerTorso", "Spine", "Spine1", "Spine2", "Chest", "UpperChest", "Hips", "Shoulder.L", "Shoulder.R"})
 _VG_ARMS = frozenset({"UpperArm.L", "UpperArm.R", "LowerArm.L", "LowerArm.R", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm"})
-_VG_HANDS = frozenset({"Hand.L", "Hand.R", "LeftHand", "RightHand"})
+_VG_HANDS = frozenset({"Hand.L", "Hand.R", "LeftHand", "RightHand"}) | frozenset(
+    f"{nome}{i}.{lado}" for nome in ("Thumb", "Index", "Middle", "Ring", "Little")
+    for i in (1, 2, 3) for lado in "LR"
+)
 
 
 def _rgb_to_hsv_np(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -101,6 +104,12 @@ def calcular_pbr_semantico_np(
     met_cal = np.clip(np.where(dielectric, 0.0, met_cal), 0.0, 1.0).astype(np.float32)
     rgh_cal = np.clip(w_skin * r_skin + w_hair * 0.62 + w_ivory * r_ivory + w_leather * r_leather + w_gold * r_gold + w_steel * r_steel, 0.22, 0.85).astype(np.float32)
 
+    # Tecidos escuros frios com resposta fosca na fonte. Manter couro quente
+    # e metais intactos. A máscara não deduz a classe só pela luminância.
+    tecido = valid & m_leather & (chroma_rb < -.015) & (met_in < .1) & (rgh_in > .62)
+    mistura = _rpj._box_blur_2d(tecido.astype(np.float32), radius=1, passes=2)
+    rgh_cal += tecido * mistura * (np.clip(rgh_in, .78, .85) - rgh_cal)
+
     ivory_nbr = _rpj._box_blur_2d(m_ivory.astype(np.float32), radius=5, passes=2)
     blotch = valid & (is_torso | is_arm) & (val < 0.09) & (ivory_nbr > 0.45)
     n_blotch = int(np.count_nonzero(blotch))
@@ -116,6 +125,7 @@ def calcular_pbr_semantico_np(
         "frac_hair": round(float(np.count_nonzero(m_hair & valid)) / vc, 4),
         "frac_gold": round(float(np.count_nonzero(m_gold & valid)) / vc, 4),
         "frac_steel": round(float(np.count_nonzero(m_steel & valid)) / vc, 4),
+        "frac_tecido": round(float(np.count_nonzero(tecido)) / vc, 4),
         "frac_leather": round(float(np.count_nonzero(m_leather & valid)) / vc, 4),
         "frac_ivory": round(float(np.count_nonzero(m_ivory & valid)) / vc, 4),
         "blotches_levantados": n_blotch,
@@ -248,7 +258,30 @@ def aplicar_pbr_semantico(
     h_arr[:, :, 0], h_arr[:, :, 1] = met_out, rgh_out
     img_hints_tmp.pixels.foreach_set(h_arr.ravel())
     if stats.get("blotches_levantados", 0) > 0:
-        bc_new_full = np.maximum(bc_srgb_full, _redim_2d(bc_out, bh, bw))
+        mudou = _redim_2d(np.any(bc_out > bc_srgb, axis=2), bh, bw)
+        bc_new_full = bc_srgb_full.copy()
+        bc_new_full[mudou] = np.maximum(bc_srgb_full[mudou], _redim_2d(bc_out, bh, bw)[mudou])
         bc_write = _rpj._srgb_to_lin(bc_new_full) if bc_linear else bc_new_full
         img_bc.pixels.foreach_set(np.concatenate([np.clip(bc_write, 0.0, 1.0), bc_arr[:, :, 3:4]], axis=-1).astype(np.float32).ravel())
     return stats
+
+
+def visibilidade_suave(atraso, alfa):
+    """Atenua gradualmente no limite de oclusão da câmera ortográfica."""
+    return (1.0 - _rpj._smoothstep(.045, .085, atraso)) * _rpj._smoothstep(.5, .95, alfa)
+
+
+def persistir_cor(cena, img_bc, caminho, stats):
+    """A correção deve sobreviver mesmo que a etapa de bleed não escreva."""
+    if not stats.get("blotches_levantados"):
+        return img_bc
+    if __package__:
+        from . import bake_pbr_maps as maps
+    else:
+        import bake_pbr_maps as maps
+    anterior = _cfg._capturar_estado_cena(cena)
+    try:
+        _cfg._configurar_render_png_linear(cena)
+        return maps._salvar_e_recarregar_png(img_bc, caminho, "sRGB", cena)
+    finally:
+        _cfg._restaurar_estado_cena(cena, anterior)

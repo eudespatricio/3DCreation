@@ -16,54 +16,13 @@ except ImportError:  # pragma: no cover - permite import puro em testes fora do 
 
 if __package__:
     from . import postprocess_uv_boost as _uvb
+    from .uv_anatomia import _VG_HEAD, _VG_LIMBS, _classificar_faces_por_vg, _corrigir_pincas_triangulares
 else:
     _BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
     if _BLENDER_DIR not in sys.path:
         sys.path.insert(0, _BLENDER_DIR)
     import postprocess_uv_boost as _uvb
-
-_VG_HEAD = frozenset({"Head", "Neck"})
-_VG_TORSO = frozenset({
-    "UpperTorso", "LowerTorso", "Spine", "Spine1", "Spine2",
-    "Chest", "UpperChest", "Hips", "Shoulder.L", "Shoulder.R",
-})
-_VG_LIMBS = frozenset({
-    "UpperArm.L", "UpperArm.R", "LowerArm.L", "LowerArm.R", "Hand.L", "Hand.R",
-    "UpperLeg.L", "UpperLeg.R", "LowerLeg.L", "LowerLeg.R", "Foot.L", "Foot.R", "Toe.L", "Toe.R",
-    "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand",
-    "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
-})
-
-
-def _cat_grupo(nome: str) -> str:
-    return "head" if nome in _VG_HEAD else ("torso" if nome in _VG_TORSO else ("limbs" if nome in _VG_LIMBS else "other"))
-
-
-def _classificar_faces_por_vg(obj) -> tuple[dict[int, str], set[int], set[int]]:
-    mesh = obj.data
-    vg_cat = {vg.index: _cat_grupo(vg.name) for vg in obj.vertex_groups}
-    v_dom: dict[int, tuple[str, float]] = {}
-    for v in mesh.vertices:
-        acc = {"head": 0.0, "torso": 0.0, "limbs": 0.0, "other": 0.0}
-        for g in v.groups:
-            acc[vg_cat.get(g.group, "other")] += float(g.weight)
-        best_c = max(acc, key=lambda k: acc[k])
-        v_dom[v.index] = (best_c, acc[best_c])
-    cat_face: dict[int, str] = {}
-    head_faces, limb_faces = set(), set()
-    for p in mesh.polygons:
-        acc = {"head": 0.0, "torso": 0.0, "limbs": 0.0, "other": 0.0}
-        for vi in p.vertices:
-            c, w = v_dom.get(vi, ("other", 0.0))
-            acc[c] += w if w > 0.0 else 0.01
-        dom = max(acc, key=lambda k: acc[k])
-        cat_face[p.index] = dom
-        if dom == "head":
-            head_faces.add(p.index)
-        elif dom == "limbs":
-            limb_faces.add(p.index)
-    return cat_face, head_faces, limb_faces
-
+    from uv_anatomia import _VG_HEAD, _VG_LIMBS, _classificar_faces_por_vg, _corrigir_pincas_triangulares
 
 def _stats_regioes_uv(
     mesh, uv_buf, face_set: set[int], hair_set: set[int], limb_set: set[int]
@@ -201,7 +160,7 @@ def _empacotar_ilhas_uv(obj, uv0_nome: str, margin: float) -> None:
 
 def aplicar_uv_boost_regioes(
     obj, *, tipo_item: str = "personagem_humanoide", qualidade: str = "ultra",
-    fator_face: float = 2.0, fator_torso: float = 1.30, fator_limbs: float = 1.12,
+    fator_face: float = 2.0, fator_torso: float = 1.30, fator_limbs: float = 1.12, fator_maos: float | None = None,
     min_limbs_ratio: float = 0.95, min_uv_total: float = 0.55, passo_recuo: float = 0.15,
     margin: float = 0.003, max_densidade_razao: float = 850.0, min_poligonos: int = 400,
 ) -> dict:
@@ -256,12 +215,22 @@ def aplicar_uv_boost_regioes(
     uv_act.data.foreach_get("uv", uv_backup)
 
     tot_b, face_b, hair_b, limbs_b, dens_b = _stats_regioes_uv(mesh, uv_backup, front_faces, hair_faces, limb_faces)
+    hands = {i for i, c in cat_face.items() if c == "hands"}
+    hands_b, _ = _uvb._area_uv_subset_buf(mesh, uv_backup, hands)
     cur_torso, f_limbs = max(1.0, float(fator_torso)), max(1.0, float(fator_limbs))
 
     active_ant = bpy.context.view_layer.objects.active
     sel_ant = [o for o in bpy.context.view_layer.objects if o.select_get()]
     try:
-        _dividir_ilha_cabeca_mista(obj, uv0_nome, head_faces, front_faces, cx_h, cy_h, h_mesh, margin, uv_backup)
+        if fator_maos is None:
+            _dividir_ilha_cabeca_mista(obj, uv0_nome, head_faces, front_faces, cx_h, cy_h, h_mesh, margin, uv_backup)
+        else:
+            # Recorte UV rígido. Não refazer o unwrap do rosto ao aumentar a mão.
+            _corrigir_pincas_triangulares(obj.data, uv0_nome)
+            uv = obj.data.uv_layers[uv0_nome].data
+            for i in front_faces:
+                for j in obj.data.polygons[i].loop_indices:
+                    uv[j].uv.x += 4.0
         uv_base_split = array("f", [0.0] * (n_loops * 2))
         obj.data.uv_layers[uv0_nome].data.foreach_get("uv", uv_base_split)
         r_min_g, _, _ = _uvb._metricas_densidade_uv_buf(obj.data, uv_base_split, None)
@@ -283,13 +252,20 @@ def aplicar_uv_boost_regioes(
                     return {**base_res, "motivo": "uv_layer_ausente"}
                 for ilha in _uvb._ilhas_uv_subset(bm, uv_lay):
                     counts = {"head": 0, "torso": 0, "limbs": 0, "other": 0}
+                    if fator_maos is not None:
+                        counts["hands"] = 0
                     for f in ilha:
-                        counts[cat_face.get(f.index, "other")] += 1
+                        cat = cat_face.get(f.index, "other")
+                        counts["limbs" if cat == "hands" and fator_maos is None else cat] += 1
                     dom_il = max(counts, key=lambda k: counts[k])
-                    if dom_il == "head":
+                    if fator_maos is not None and ilha[0].index in front_faces:
+                        sc = cur_face
+                    elif dom_il == "head":
                         ny_m = sum((nrm_mat @ f.normal).normalized().y for f in ilha) / float(len(ilha))
                         my_i = sum((mw @ f.calc_center_median()).y for f in ilha) / float(len(ilha))
                         sc = cur_face if (ny_m > 0.15 and my_i >= cy_h - 0.05 * depth_h) else 1.0
+                    elif dom_il == "hands" and fator_maos is not None:
+                        sc = max(1.0, float(fator_maos))
                     else:
                         sc = cur_torso if dom_il == "torso" else (f_limbs if dom_il == "limbs" else 1.0)
                     _escalar_loops_uv([lp for f in ilha for lp in f.loops], uv_lay, sc)
@@ -306,8 +282,11 @@ def aplicar_uv_boost_regioes(
 
             tot_a, face_a, hair_a, limbs_a, dens_a = _stats_regioes_uv(obj.data, uv_cur, front_faces, hair_faces, limb_faces)
             l_ratio = (limbs_a / limbs_b) if limbs_b > 1e-8 else 1.0
+            hands_a, valid = _uvb._area_uv_subset_buf(obj.data, uv_cur, hands)
             ok_guarda = (
+                valid and hands_a >= float(min_limbs_ratio) * hands_b and
                 ((limbs_b <= 1e-8) or (limbs_a >= float(min_limbs_ratio) * limbs_b))
+                and (fator_maos is None or (hands_a >= hands_b and face_a >= face_b))
                 and (tot_a >= float(min_uv_total)) and (dens_a < float(max_densidade_razao))
                 and not _uvb.tem_uv_sobreposta(obj)
             )
@@ -322,6 +301,7 @@ def aplicar_uv_boost_regioes(
                     "uv_total_before": round(tot_b, 5), "uv_total_after": round(tot_a, 5),
                     "uv_face_before": round(face_b, 5), "uv_face_after": round(face_a, 5),
                     "uv_hair_before": round(hair_b, 5), "uv_hair_after": round(hair_a, 5),
+                    "uv_hands_before": round(hands_b, 5), "uv_hands_after": round(hands_a if ok_guarda else hands_b, 5),
                     "uv_limbs_before": round(limbs_b, 5), "uv_limbs_after": round(limbs_a, 5),
                     "limbs_ratio": round(l_ratio, 4), "densidade_razao_est": round(dens_a, 2), "passos_recuo": passos,
                 }

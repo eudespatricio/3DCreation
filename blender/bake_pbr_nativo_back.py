@@ -34,139 +34,41 @@ else:
     import bake_pbr_shaders as _sh
 
 
-def _srgb_to_linear_val(c: float) -> float:
-    c = 0.0 if c < 0.0 else (1.0 if c > 1.0 else c)
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
+if __package__:
+    from .bake_pbr_alpha import (  # noqa: F401
+        _srgb_to_linear_val,
+        _linear_to_srgb_val,
+        _srgb_to_linear_np,
+        _linear_to_srgb_np,
+        _erodir_fg_3x3_np,
+        _erodir_suavizar_alpha_vista_buf,
+    )
+    from .bake_pbr_buffers import (  # noqa: F401
+        _ler_mascara_hints_dieletrico,
+        _ler_mascara_hints_valid,
+        _mesclar_vista_buffers,
+    )
+else:
+    import sys
+    from pathlib import Path as _ModulePath
 
-def _linear_to_srgb_val(c: float) -> float:
-    c = 0.0 if c < 0.0 else (1.0 if c > 1.0 else c)
-    return c * 12.92 if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
-
-
-def _srgb_to_linear_np(arr):
-    c = np.clip(arr, 0.0, 1.0)
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-
-
-def _linear_to_srgb_np(arr):
-    c = np.clip(arr, 0.0, 1.0)
-    return np.where(c <= 0.0031308, c * 12.92, 1.055 * (c ** (1.0 / 2.4)) - 0.055)
-
-
-def _erodir_fg_3x3_np(fg):
-    pad = np.pad(fg, 1, mode="edge")
-    res = fg.copy()
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            if dy != 0 or dx != 0:
-                res &= pad[1 + dy : 1 + dy + fg.shape[0], 1 + dx : 1 + dx + fg.shape[1]]
-    return res
-
-
-def _erodir_suavizar_alpha_vista_buf(
-    rgba_buf, w: int, h: int, *, erode_px: int = 2, feather_px: int = 4
-):
-    """Erode a borda de cutout e suaviza (smoothstep) o alpha interno para evitar franja na projecao."""
-    if w <= 0 or h <= 0:
-        return rgba_buf
-    er_n, ft_n = max(0, int(erode_px)), max(0, int(feather_px))
-    if er_n == 0 and ft_n == 0:
-        return rgba_buf
-
-    if np is not None:
-        arr = np.asarray(rgba_buf, dtype=np.float32).reshape(h, w, 4).copy()
-        alpha_orig = np.clip(arr[:, :, 3], 0.0, 1.0)
-        fg = alpha_orig >= 0.95
-        if np.any(fg) and not np.all(fg):
-            for _ in range(er_n):
-                fg = _erodir_fg_3x3_np(fg)
-                if not np.any(fg):
-                    break
-            if ft_n > 0 and np.any(fg):
-                dist = np.zeros((h, w), dtype=np.float32)
-                cur = fg.copy()
-                for passo in range(1, ft_n + 1):
-                    nxt = _erodir_fg_3x3_np(cur)
-                    borda = cur & (~nxt)
-                    if np.any(borda):
-                        dist[borda] = float(passo)
-                    cur = nxt
-                    if not np.any(cur):
-                        break
-                if np.any(cur):
-                    dist[cur] = float(ft_n + 1)
-                t = np.clip(dist / float(ft_n + 1), 0.0, 1.0)
-                soft_a = t * t * (3.0 - 2.0 * t)
-                arr[:, :, 3] = np.where(fg, np.minimum(alpha_orig, soft_a), 0.0)
-            else:
-                arr[:, :, 3] = np.where(fg, alpha_orig, 0.0)
-        else:
-            arr[:, :, 3] = alpha_orig
-        if isinstance(rgba_buf, np.ndarray):
-            out = rgba_buf.copy()
-            out[...] = arr.reshape(rgba_buf.shape).astype(rgba_buf.dtype, copy=False)
-            return out
-        if isinstance(rgba_buf, array):
-            out_a = array("f")
-            out_a.frombytes(np.ascontiguousarray(arr, dtype=np.float32).tobytes())
-            return out_a
-        return arr.ravel().tolist()
-
-    n_px = w * h
-    alpha_orig = [max(0.0, min(1.0, float(rgba_buf[i * 4 + 3]))) for i in range(n_px)]
-    fg = [a >= 0.95 for a in alpha_orig]
-    if not any(fg) or all(fg):
-        return list(rgba_buf) if isinstance(rgba_buf, list) else array("f", rgba_buf)
-
-    def _erode_py(mask: list[bool]) -> list[bool]:
-        out = [False] * n_px
-        for y in range(h):
-            for x in range(w):
-                idx = y * w + x
-                if not mask[idx]:
-                    continue
-                ok = True
-                for dy in (-1, 0, 1):
-                    row = min(h - 1, max(0, y + dy)) * w
-                    for dx in (-1, 0, 1):
-                        if not mask[row + min(w - 1, max(0, x + dx))]:
-                            ok = False
-                            break
-                    if not ok:
-                        break
-                out[idx] = ok
-        return out
-
-    for _ in range(er_n):
-        fg = _erode_py(fg)
-        if not any(fg):
-            break
-    soft = [1.0 if m else 0.0 for m in fg]
-    if ft_n > 0 and any(fg):
-        dist = [0.0] * n_px
-        cur = list(fg)
-        for passo in range(1, ft_n + 1):
-            nxt = _erode_py(cur)
-            any_cur = False
-            for idx in range(n_px):
-                if cur[idx] and not nxt[idx]:
-                    dist[idx] = float(passo)
-                if nxt[idx]:
-                    any_cur = True
-            cur = nxt
-            if not any_cur:
-                break
-        for idx in range(n_px):
-            if cur[idx]:
-                dist[idx] = float(ft_n + 1)
-            t = max(0.0, min(1.0, dist[idx] / float(ft_n + 1)))
-            soft[idx] = t * t * (3.0 - 2.0 * t)
-    out_buf = array("f", rgba_buf) if isinstance(rgba_buf, array) else list(rgba_buf)
-    for idx in range(n_px):
-        out_buf[idx * 4 + 3] = min(alpha_orig[idx], soft[idx]) if fg[idx] else 0.0
-    return out_buf
-
+    _module_dir = str(_ModulePath(__file__).resolve().parent)
+    if _module_dir not in sys.path:
+        sys.path.insert(0, _module_dir)
+    from bake_pbr_alpha import (  # noqa: F401
+        _srgb_to_linear_val,
+        _linear_to_srgb_val,
+        _srgb_to_linear_np,
+        _linear_to_srgb_np,
+        _erodir_fg_3x3_np,
+        _erodir_suavizar_alpha_vista_buf,
+    )
+    from bake_pbr_buffers import (  # noqa: F401
+        _ler_mascara_hints_dieletrico,
+        _ler_mascara_hints_valid,
+        _mesclar_vista_buffers,
+    )
 
 def _montar_mat_rgb_vista(nome_mat: str, uv_tmp_nome: str, img_vista):
     mat, tex_alvo = _maps._criar_material_alvo_bake(nome_mat)
@@ -239,143 +141,6 @@ def _executar_bake_emit_simples(cena, obj, mat, tex_alvo, img_alvo, px: int) -> 
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
     _cfg._executar_bake_seguro(cena, type="EMIT")
-
-
-def _ler_mascara_hints_dieletrico(img_hints_valid, px: int):
-    if img_hints_valid is None or not getattr(img_hints_valid, "size", None):
-        return None, None
-    hw, hh = int(img_hints_valid.size[0]), int(img_hints_valid.size[1])
-    total_h = hw * hh * 4
-    if hw <= 0 or hh <= 0 or len(getattr(img_hints_valid, "pixels", ())) != total_h:
-        return None, None
-    hbuf = array("f", [0.0]) * total_h
-    img_hints_valid.pixels.foreach_get(hbuf)
-    if np is not None:
-        hb = np.frombuffer(hbuf, dtype=np.float32).reshape(hh, hw, 4)
-        if (hw, hh) != (px, px):
-            sy = (np.arange(px) * hh) // px
-            sx = (np.arange(px) * hw) // px
-            hb = hb[sy[:, None], sx[None, :], :]
-        valid = hb[:, :, 2] >= 0.5
-        return valid, valid & (hb[:, :, 0] < 0.35)
-    if (hw, hh) == (px, px):
-        valid = [hbuf[i + 2] >= 0.5 for i in range(0, total_h, 4)]
-        diel = [valid[idx] and hbuf[idx * 4] < 0.35 for idx in range(px * px)]
-        return valid, diel
-    ys = [min(hh - 1, (y * hh) // px) for y in range(px)]
-    xs = [min(hw - 1, (x * hw) // px) for x in range(px)]
-    valid, diel = [], []
-    for sy in ys:
-        row = sy * hw
-        for sx in xs:
-            off = (row + sx) * 4
-            v_ok = hbuf[off + 2] >= 0.5
-            valid.append(v_ok)
-            diel.append(v_ok and hbuf[off] < 0.35)
-    return valid, diel
-
-
-def _ler_mascara_hints_valid(img_hints_valid, px: int):
-    return _ler_mascara_hints_dieletrico(img_hints_valid, px)[0]
-
-
-def _mesclar_vista_buffers(
-    bc_buf, vw_buf, w_buf, px: int, peso_max: float, valid_hints,
-    *, gain_min: float = 0.80, gain_max: float = 1.25, diel_mask=None,
-    ganho_por_canal: bool = False,
-) -> tuple[float, int]:
-    total_f = px * px * 4
-    g_min, g_max = float(gain_min), float(gain_max)
-    if np is not None:
-        bc_arr = np.frombuffer(bc_buf, dtype=np.float32).reshape(px, px, 4)
-        vw_arr = np.frombuffer(vw_buf, dtype=np.float32).reshape(px, px, 4)
-        w_arr = np.frombuffer(w_buf, dtype=np.float32).reshape(px, px, 4)[:, :, 0]
-
-        bc_lin = _srgb_to_linear_np(bc_arr[:, :, :3])
-        vw_lin = _srgb_to_linear_np(vw_arr[:, :, :3])
-        lum_nat = 0.2126 * bc_lin[:, :, 0] + 0.7152 * bc_lin[:, :, 1] + 0.0722 * bc_lin[:, :, 2]
-        lum_vw = 0.2126 * vw_lin[:, :, 0] + 0.7152 * vw_lin[:, :, 1] + 0.0722 * vw_lin[:, :, 2]
-        gain_mask = (w_arr >= 0.55) & (lum_nat > 0.01)
-        if valid_hints is not None:
-            gain_mask &= np.asarray(valid_hints, dtype=bool).reshape(px, px)
-        if diel_mask is not None:
-            diel_gain = gain_mask & np.asarray(diel_mask, dtype=bool).reshape(px, px)
-            if int(np.count_nonzero(diel_gain)) >= 64:
-                gain_mask = diel_gain
-        cnt_ov = int(np.count_nonzero(gain_mask))
-        gain_c = None
-        if ganho_por_canal:
-            if cnt_ov >= 64:
-                soma_nat_c = np.sum(bc_lin[gain_mask], axis=0)
-                soma_vw_c = np.maximum(np.sum(vw_lin[gain_mask], axis=0), 1e-4)
-                gain_c = np.clip(soma_nat_c / soma_vw_c, g_min, g_max).astype(np.float32)
-                gain = float(0.2126 * gain_c[0] + 0.7152 * gain_c[1] + 0.0722 * gain_c[2])
-            else:
-                gain_c = np.ones(3, dtype=np.float32)
-                gain = 1.0
-        else:
-            soma_vw = float(np.sum(lum_vw[gain_mask])) if cnt_ov >= 16 else 0.0
-            gain = max(g_min, min(g_max, float(np.sum(lum_nat[gain_mask])) / soma_vw)) if (cnt_ov >= 16 and soma_vw > 1e-4) else 1.0
-
-        blend_mask = w_arr > 0.01
-        n_blend = int(np.count_nonzero(blend_mask))
-        if n_blend > 0:
-            w_eff = np.minimum(w_arr[blend_mask], peso_max)[:, None]
-            t_sh = np.clip((lum_vw[blend_mask] - 0.02) / 0.10, 0.0, 1.0)
-            smooth_sh = (t_sh * t_sh * (3.0 - 2.0 * t_sh))[:, None]
-            if gain_c is not None:
-                gain_eff = np.where(gain_c[None, :] > 1.0, 1.0 + (gain_c[None, :] - 1.0) * smooth_sh, gain_c[None, :])
-            elif gain > 1.0:
-                gain_eff = 1.0 + (gain - 1.0) * smooth_sh
-            else:
-                gain_eff = gain
-            vw_sc = np.clip(vw_lin[blend_mask] * gain_eff, 0.0, 1.0)
-            out_lin = np.clip(bc_lin[blend_mask] * (1.0 - w_eff) + vw_sc * w_eff, 0.0, 1.0)
-            bc_arr[blend_mask, :3] = _linear_to_srgb_np(out_lin)
-        return gain, n_blend
-
-    soma_nat = soma_vw = soma_nat_diel = soma_vw_diel = 0.0
-    cnt_ov = cnt_diel = 0
-    for p_idx, i in enumerate(range(0, total_f, 4)):
-        if w_buf[i] < 0.55 or (valid_hints is not None and not valid_hints[p_idx]):
-            continue
-        r_l, g_l, b_l = _srgb_to_linear_val(bc_buf[i]), _srgb_to_linear_val(bc_buf[i + 1]), _srgb_to_linear_val(bc_buf[i + 2])
-        lum_nat = 0.2126 * r_l + 0.7152 * g_l + 0.0722 * b_l
-        if lum_nat <= 0.01:
-            continue
-        vr_l, vg_l, vb_l = _srgb_to_linear_val(vw_buf[i]), _srgb_to_linear_val(vw_buf[i + 1]), _srgb_to_linear_val(vw_buf[i + 2])
-        lum_vw = 0.2126 * vr_l + 0.7152 * vg_l + 0.0722 * vb_l
-        soma_nat += lum_nat
-        soma_vw += lum_vw
-        cnt_ov += 1
-        if diel_mask is not None and diel_mask[p_idx]:
-            soma_nat_diel += lum_nat
-            soma_vw_diel += lum_vw
-            cnt_diel += 1
-    if diel_mask is not None and cnt_diel >= 64:
-        soma_nat, soma_vw, cnt_ov = soma_nat_diel, soma_vw_diel, cnt_diel
-    gain = max(g_min, min(g_max, soma_nat / soma_vw)) if (cnt_ov >= 16 and soma_vw > 1e-4) else 1.0
-
-    n_blend = 0
-    for i in range(0, total_f, 4):
-        w = w_buf[i]
-        if w <= 0.01:
-            continue
-        w_eff = peso_max if w > peso_max else w
-        inv_w = 1.0 - w_eff
-        v_lin_rgb = (_srgb_to_linear_val(vw_buf[i]), _srgb_to_linear_val(vw_buf[i + 1]), _srgb_to_linear_val(vw_buf[i + 2]))
-        if gain > 1.0:
-            lum_v = 0.2126 * v_lin_rgb[0] + 0.7152 * v_lin_rgb[1] + 0.0722 * v_lin_rgb[2]
-            t_sh = max(0.0, min(1.0, (lum_v - 0.02) / 0.10))
-            gain_eff = 1.0 + (gain - 1.0) * (t_sh * t_sh * (3.0 - 2.0 * t_sh))
-        else:
-            gain_eff = gain
-        for c_k in range(3):
-            b_lin = _srgb_to_linear_val(bc_buf[i + c_k])
-            v_lin = min(1.0, v_lin_rgb[c_k] * gain_eff)
-            bc_buf[i + c_k] = _linear_to_srgb_val(min(1.0, max(0.0, b_lin * inv_w + v_lin * w_eff)))
-        n_blend += 1
-    return gain, n_blend
 
 
 def _aplicar_vista_ortografica_pbr_nativo(

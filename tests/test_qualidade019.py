@@ -119,3 +119,10 @@ def test_padding_entre_ilhas_independentes():
     faces = [((0.,0.),(.5,0.),(.5,.8)), ((.55,.1),(.55,.2),(.6,.1))]
     assert distancia_ilhas(faces,100) == pytest.approx(5.)
     assert distancia_ilhas(faces[:1],100) is None
+
+
+def test_transformacao_uv_em_tecido():
+    from tools.auditar_superficie import amostra_uv
+
+    assert amostra_uv(.3, .7, {}) == (.3, .7)
+    assert amostra_uv(.4, .6, {"offset": [0, -2.8], "scale": [3.8, 3.8]}) == pytest.approx((.52, .48))

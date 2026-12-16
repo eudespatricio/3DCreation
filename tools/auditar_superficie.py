@@ -1,4 +1,4 @@
-"""Audita densidade, costuras e materiais em uma primitiva glTF de personagem."""
+"""Audita densidade, costuras e materiais por primitiva glTF de personagem."""
 
 import argparse
 import io
@@ -77,15 +77,32 @@ def metricas(path, metros=1.0):
     g,b = ler_glb_bin(path)
     skin, = g["skins"]
     nomes = [g["nodes"][j]["name"] for j in skin["joints"]]
-    prim, = g["meshes"][0]["primitives"]
+    prims = g["meshes"][0]["primitives"]
+    if len(prims) == 1:
+        return _medir(g, b, prims[0], nomes, metros)
+    return {"primitivas": [
+        dict(indice=i, material=p["material"], **_medir(g, b, p, nomes, metros))
+        for i, p in enumerate(prims)
+    ]}
+
+
+def _medir(g, b, prim, nomes, metros):
     def ler(nome):
         return _accessor(g,b,prim["attributes"][nome])
     pos, uv, joints, weights = map(ler, ("POSITION", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"))
     indices = [int(t[0]) for t in _accessor(g,b,prim["indices"])]
     mat = g["materials"][prim["material"]]
     maps = {}
-    for chave,tex in [("orm",mat["occlusionTexture"]),("normal",mat["normalTexture"]),
-                      ("albedo",mat["pbrMetallicRoughness"]["baseColorTexture"])]:
+    slots = {"orm": mat.get("occlusionTexture"), "normal": mat.get("normalTexture"),
+             "albedo": mat["pbrMetallicRoughness"]["baseColorTexture"]}
+    transforms = {}
+    for chave, tex in slots.items():
+        if tex is None:
+            continue
+        ext = tex.get("extensions", {}).get("KHR_texture_transform", {})
+        if ext.get("texCoord", tex.get("texCoord", 0)) or ext.get("rotation", 0):
+            raise ValueError("esperado primeiro canal UV sem rotação")
+        transforms[chave] = ext
         view = g["bufferViews"][g["images"][g["textures"][tex["index"]]["source"]]["bufferView"]]
         offset = view.get("byteOffset",0)
         img = Image.open(io.BytesIO(b[offset:offset+view["byteLength"]]))
@@ -108,8 +125,13 @@ def metricas(path, metros=1.0):
             continue
         u,v = [sum(q)/3 for q in zip(*st)]
         dados = []
-        for img in maps.values():
-            dados.extend(img.getpixel((max(0,min(img.width-1,int(img.width*u))),max(0,min(img.height-1,int(img.height*v))))))
+        for papel in slots:
+            if papel not in maps:
+                dados.extend([None]*3)
+                continue
+            img, ext = maps[papel], transforms[papel]
+            s, t = amostra_uv(u, v, ext)
+            dados.extend(img.getpixel((min(img.width-1, int(img.width*s)), min(img.height-1, int(img.height*t)))))
         grupos[cat].append((a,area_uv,*dados))
     px = maps["albedo"].width
     report = {}
@@ -118,11 +140,20 @@ def metricas(path, metros=1.0):
         dens = [px*math.sqrt(v/x) for x,v in zip(a,st)]
         report[cat] = dict(area_m2=sum(a), uv=sum(st), px_m=px*math.sqrt(sum(st)/sum(a)),
                            cv_densidade=statistics.pstdev(dens)/statistics.mean(dens),
-                           centroides=len(rows), media_orm_normal_rgb=[statistics.mean(c)/255 for c in cores])
+                           centroides=len(rows), media_orm_normal_rgb=[statistics.mean(c)/255 if c[0] is not None else None for c in cores])
     margem = min(min(u,1-u,v,1-v) for u,v in uv)*px
     faces = [tuple(uv[j] for j in indices[i:i+3]) for i in range(0,len(indices),3)]
     return dict(padding_min_px=distancia_ilhas(faces,px), regioes=report, borda_min_px=margem, costuras=sum(len(s)>1 for s in arestas.values()),
-                resolucao={k:v.size for k,v in maps.items()})
+                resolucao={k:v.size for k,v in maps.items()},
+                transformacoes=transforms, densidade="UV original antes da repetição")
+
+
+def amostra_uv(u, v, ext):
+    if not ext:
+        return max(0, min(1, u)), max(0, min(1, v))
+    sx, sy = ext.get("scale", (1, 1))
+    x, y = ext.get("offset", (0, 0))
+    return (u*sx+x) % 1, (v*sy+y) % 1
 
 
 if __name__ == "__main__":

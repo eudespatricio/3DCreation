@@ -277,6 +277,9 @@ def _unificar_atlas_multicamadas(obj, saida: str, tex_px: int) -> str:
         obj.data.materials.clear()
         for bm_mat, _em, _dst, _bsdf in bake_entries:
             obj.data.materials.append(bm_mat)
+        # Limpar os slots zera os índices por face. Manter a correspondência no bake.
+        for poly, indice in zip(obj.data.polygons, ant[6], strict=True):
+            poly.material_index = indice
         uv_atlas_ref = obj.data.uv_layers.get(uv_atlas_name)
         if uv_atlas_ref is None:
             raise RuntimeError(f"camada UV ausente apos smart_project: {uv_atlas_name}")

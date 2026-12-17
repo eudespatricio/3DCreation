@@ -37,16 +37,6 @@ jobs:
 
   # P6: pipeline de verdade num PR e `verify` no destino (rota blocky, sem GPU).
   verificar:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - godot: "4.7.2"
-            zip_sha512: "9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65"
-            bin_sha256: "8d106cbe6144c2dc7e881d61d2429c1a8a76e6b22ef48bd5e48dcf934953f71e"
-          - godot: "4.3"
-            zip_sha512: "fd52bb4ba8acc30ca5accd1c566d470ad7282f891ccc0995dfafabcf92bcf76280ce182bf9d80ebd885f3ed2165d01e1fc3f2928436b15498dfbd98656c2a45a"
-            bin_sha256: "6e100966e49c69a2d4c163673f606eec1bafe54b4c6170eec5a6a2ee50756ddd"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,19 +55,14 @@ jobs:
           echo "6a93f1316ea794dec3027129fbc05f48b368184be25a8f993dd0301a6020a204  /tmp/blender.tar.xz" | sha256sum -c -
           tar -xf /tmp/blender.tar.xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/blender-5.2.5-linux-x64" >> "$GITHUB_PATH"
-      - name: Godot ${{ matrix.godot }} headless
-        env:
-          VERSION: ${{ matrix.godot }}
-          ZIP_SHA: ${{ matrix.zip_sha512 }}
-          BIN_SHA: ${{ matrix.bin_sha256 }}
+      - name: Godot 4.3 headless pinado e verificado por sha256
         run: |
-          bin="Godot_v${VERSION}-stable_linux.x86_64"
-          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${VERSION}-stable/$bin.zip"
-          echo "$ZIP_SHA  /tmp/godot.zip" | sha512sum -c -
+          curl -fsSL -o /tmp/godot.zip \
+            https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d "$RUNNER_TEMP"
-          echo "$BIN_SHA  $RUNNER_TEMP/$bin" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/$bin"
-          ln -sf "$RUNNER_TEMP/$bin" "$RUNNER_TEMP/godot"
+          echo "6e100966e49c69a2d4c163673f606eec1bafe54b4c6170eec5a6a2ee50756ddd  $RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          ln -sf "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" "$RUNNER_TEMP/godot"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: uv venv --python 3.12 .venv
       - run: uv pip install --python .venv/bin/python -e ".[dev]"

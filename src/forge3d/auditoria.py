@@ -136,7 +136,15 @@ def auditar(args) -> tuple[dict,int]:
             if uso == "avaliacao":
                 rel["ativos"] = relatar_ativos(Path(args.destino).resolve())
             else:
-                _,rel["entrega"] = entrega(Path(args.destino),uso)
+                pasta = Path(args.destino).resolve()
+                ativos = relatar_ativos(pasta)
+                negados = [{"id": a["asset"], "motivos": a["usos"][uso]["bloqueios"]} for a in ativos
+                           if a["usos"][uso]["estado"] != "verificado"]
+                if negados:
+                    raise erro_licenca("entrega bloqueada para " + uso, itens=negados)
+                from .publicacao import coordenar
+                with coordenar(pasta, "audit-licenses"):
+                    _,rel["entrega"] = entrega(pasta,uso)
         else:
             from .licencas import novas_dependencias
             raiz = paths.raiz_dados()

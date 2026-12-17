@@ -143,7 +143,7 @@ def processos(pasta: Path, raster: Path) -> list[dict]:
         if any("nvdiff" in nome.lower() for nome in nomes):
             raise erro_licenca("backend restrito observado em processo")
         uv = dados.get("raster")
-        if uv is not None and (uv.get("arquivo") != "raster_uv.py" or uv.get("sha256") != sha(raster)
+        if uv is not None and (not isinstance(uv,dict) or uv.get("arquivo") != "raster_uv.py" or uv.get("sha256") != sha(raster)
                                or (uv.get("venv") is not True and uv.get("adjacente") is not True)):
             raise erro_licenca("origem ou hash do raster divergente")
         saida.append(dict(pid=int(dados["pid"]), pai=int(dados["pai"]), evidencia=sha(arquivo),

@@ -129,6 +129,8 @@ def test_entrega_controlada(tmp_path,monkeypatch):
     ativo, = relatar_ativos(dest)
     assert ativo["usos"]["game-ready"]["estado"] == "verificado"
     assert ativo["usos"]["premium"]["estado"] == "bloqueado"
+    for uso, codigo in (("game-ready",0), ("premium",5)):
+        assert main(["audit-licenses","--destino",str(dest),"--finalidade",uso,"--json"]) == codigo
     rel = empacotar(dest,"game-ready")
     arq = paths.raiz_estado()/rel["pacote"]
     assert offline(arq,"game-ready")["asset"] == "prova.bloco.01"

@@ -46,7 +46,9 @@ def chave_cache(
 
     Qualquer mudanca em qualquer um dos quatro invalida o cache — de proposito.
     """
+    from .licencas import revisao
     material: dict[str, object] = {
+        "direitos": revisao(item_resolvido),
         "revisao_pos": revisao_pos(),
         "item": item_resolvido,
         "pipeline": pipeline_version,

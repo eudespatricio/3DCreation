@@ -202,7 +202,7 @@ def preparar_item_bruto(
 
     modelo_meta = str((bruto.meta or {}).get("modelo") or "").strip()
     licenca = providers.licenca_de(modelo_meta) if modelo_meta else dict(provider.licenca)
-    if not licenca.get("uso_comercial", False):
+    if licenca.get("uso_comercial") is not True:
         raise erro_licenca(
             f"provider '{provider.nome}' sem uso comercial permitido (I7)",
             modelo=licenca.get("modelo", modelo_meta or provider.nome),
@@ -406,6 +406,9 @@ def finalizar_item_cpu(
         origem = Path(resultado["dir_final"])
         estado = "publicado" if publicar_arquivos else "aprovado_nao_publicado"
 
+    from .licencas import fontes_ok, marcar
+    if not fontes_ok(licenca, resultado) or not fontes_ok(resultado.get("licenca", licenca), resultado):
+        raise erro_licenca("licença de fonte ou cache recusada")
     manifesto = publish.montar_manifesto(
         item=item,
         spec_doc=spec_doc,
@@ -419,6 +422,7 @@ def finalizar_item_cpu(
         run_id=run_id,
     )
 
+    marcar(manifesto, spec_doc, item)
     publica_agora = publicar_arquivos and not adiar_publicacao
     artefatos: list[dict] = []
     if publica_agora:

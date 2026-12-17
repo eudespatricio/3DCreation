@@ -23,7 +23,7 @@ class ImportProvider:
     determinism = "D1"
     usa_gpu = False
     licenca = {
-        "modelo": "asset de autoria propria",
+        "modelo": "entrada externa sem cessao presumida",
         "uso_comercial": True,
         "notice": "Asset fornecido pelo projeto; autoria e licenca sao responsabilidade do projeto.",
     }

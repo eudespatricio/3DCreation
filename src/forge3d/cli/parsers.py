@@ -37,6 +37,8 @@ def construir_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"forge3d {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    from ..auditoria import argumentos
+    argumentos(sub)
     d = sub.add_parser("doctor", help="diagnostico do ambiente")
     d.add_argument("--json", action="store_true")
 

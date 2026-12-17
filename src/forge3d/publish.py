@@ -183,9 +183,10 @@ def montar_manifesto(
             **({"seed": int(item["seed"])} if "seed" in item else {}),
         }
     }
+    from .licencas import fontes_ok
     licenca_manifesto = {
         "modelo": licenca["modelo"],
-        "uso_comercial": bool(licenca["uso_comercial"]),
+        "uso_comercial": fontes_ok(licenca, resultado),
         "notice": licenca["notice"],
     }
     concept = resultado.get("concept")
@@ -375,7 +376,7 @@ def montar_manifesto(
         "files": arquivos,
         "qc": {"aprovado": bool(relatorio_qc["aprovado"]), "gates": relatorio_qc["gates"]},
         "licenca": licenca_manifesto,
-        "origem_spec": {"arquivo": spec_doc.get("_arquivo", "?"), "hash": spec_hash},
+        "origem_spec": {"arquivo": "lote", "hash": spec_hash},
         "run_id": run_id,
         "created_at": created_at or _agora(),
     }

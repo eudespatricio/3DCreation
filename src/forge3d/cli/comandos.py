@@ -77,6 +77,19 @@ def despachar(argv: list[str]) -> int:
 
 
 def _executar(args) -> int:
+    if args.cmd == "audit-licenses":
+        from ..auditoria import auditar
+        rel, codigo = auditar(args)
+        if args.json:
+            emit_json(rel)
+        elif "entrega" in rel:
+            print("Entrega verificada", rel["entrega"])
+        else:
+            for nome, itens in rel["sbom"]["ambientes"].items():
+                print(nome, len(itens), "distribuições. Restritos", rel["restritos_instalados"][nome])
+            for rota, usos in rel["rotas"].items():
+                print(rota, {k: v["bloqueios"] for k, v in usos.items()})
+        return codigo
     if args.cmd == "doctor":
         return _doctor(args)
     if args.cmd == "validate":

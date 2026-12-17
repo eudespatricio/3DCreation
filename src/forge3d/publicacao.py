@@ -97,7 +97,11 @@ def _preparar(area: Path, destino: Path, entradas: list) -> dict[Path, Path]:
     arquivos: dict[Path, Path] = {}
     manifestos: dict[Path, Path] = {}
     for origem, man in entradas:
-        if not man["qc"]["aprovado"] or not man["licenca"]["uso_comercial"]:
+        from .licencas import comprovantes, finalidade
+        from .errors import erro_licenca
+        if man["licenca"]["uso_comercial"] is not True:
+            raise erro_licenca("licença recusada")
+        if not man["qc"]["aprovado"]:
             raise erro_manifesto("publicacao sem QC ou licenca")
         for arq in man["files"]:
             nome = arq["caminho"]
@@ -126,6 +130,15 @@ def _preparar(area: Path, destino: Path, entradas: list) -> dict[Path, Path]:
         if alvo in manifestos:
             raise erro_manifesto(f"manifesto duplicado: {alvo.name}")
         manifestos[alvo] = tmp
+        if finalidade() != "avaliacao":
+            for nome, conteudo in comprovantes(man, finalidade()).items():
+                dst = _caminho_seguro(destino, nome)
+                recibo = area / f"extra-{len(arquivos)}"
+                with recibo.open("xb") as out:
+                    out.write(conteudo)
+                    out.flush()
+                    os.fsync(out.fileno())
+                arquivos[dst] = recibo
     return arquivos | manifestos
 
 
@@ -140,6 +153,10 @@ def _retiradas(destino, novos, limpar):
         antigos = {_caminho_seguro(destino, f["caminho"]) for f in man["files"]}
         if p in novos or limpar:
             obsoletos.update(antigos)
+            for ext in (".receipt.json", ".NOTICE"):
+                extra = _caminho_seguro(destino, man["asset_id"] + ext)
+                if extra.is_file():
+                    obsoletos.add(extra)
             if p not in novos:
                 obsoletos.add(p)
                 ids.append(man["asset_id"])
@@ -187,6 +204,11 @@ def _ativar(destino: Path, entradas: list, run_id: str, limpar: bool) -> list[st
                     index.gravar_asset(con, man, destino)
                 for iid in ids:
                     con.execute("DELETE FROM assets WHERE destino=? AND asset_id=?", (str(destino), iid))
+                from .licencas import finalidade, comprovantes, ambiente
+                if finalidade() != "avaliacao":
+                    ambiente()
+                    for _, man in entradas:
+                        comprovantes(man, finalidade())
                 for alvo, tmp in novos.items():
                     os.replace(tmp, alvo)
                 for alvo in retirar:

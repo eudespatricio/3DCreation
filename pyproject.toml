@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forge3d"
-version = "0.9.20"
+version = "0.9.21"
 description = "Esteira de assets 3D por demanda: lote declarativo -> GLB verificado. Independente de projeto."
 requires-python = ">=3.12"
 dependencies = [
@@ -35,6 +35,10 @@ packages = ["src/forge3d"]
 testpaths = ["tests"]
 pythonpath = ["src", ".", "tools"]
 markers = [
+  "recursos: dados locais e venv de processamento CPU",
+  "captura: requer MediaPipe e modelo de captura offline",
+  "mpfb: requer extensao MPFB e recursos locais",
+  "raster: venv tecnica CPU com Numba e NumPy",
   "blender: exige o binario do Blender 5.2",
   "godot: exige o binario do Godot 4 em headless",
   "lento: execucao de ponta a ponta, varios segundos",

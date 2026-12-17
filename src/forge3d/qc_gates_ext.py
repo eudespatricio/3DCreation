@@ -141,7 +141,8 @@ def _avaliar_g7(
 
 def _avaliar_g8(resultado: dict) -> dict:
     licenca = resultado.get("licenca") or {}
-    lic_ok = bool(licenca.get("uso_comercial"))
+    from .licencas import fontes_ok
+    lic_ok = fontes_ok(licenca, resultado)
     return {
         "id": "G8",
         "status": "ok" if lic_ok else "falhou",

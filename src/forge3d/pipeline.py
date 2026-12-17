@@ -356,6 +356,10 @@ def _executar(
         itens, codigos = _executar_serial(tarefas, por_id, **kw_lote)
     relatorio["itens"].extend(itens)
 
+    from .licencas import finalidade, validar_lote
+    validar_lote(spec_doc)
+    if finalidade() != "avaliacao" and any(c != EXIT_OK for c in codigos):
+        publicar_arquivos = False
     limpar = deve_limpar and all(c == EXIT_OK for c in codigos)
     with publicacao.lote(destino, run_id, limpar) as expurgados:
         # Gate G11 (orcamento_cena) avalia ANTES de publicar qualquer arquivo no destino (I3 + I5).

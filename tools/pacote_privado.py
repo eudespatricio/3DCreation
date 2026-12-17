@@ -32,7 +32,8 @@ def licenca(doc):
     exigir(isinstance(aviso, str) and aviso.strip().lower() not in {"", "?", "unknown", "pendente", "indeterminada"},
            "crédito indeterminado")
     # A prévia nunca concede direitos, inclusive em importações declaradas pelo usuário.
-    exigir(doc["modelo"] == "asset de autoria propria", "créditos de terceiros exigem revisão específica")
+    exigir(doc["modelo"] == "asset de autoria propria" or
+           (doc["modelo"] == "entrada externa sem cessao presumida" and " | Forge3D/1 avaliacao " in aviso), "créditos de terceiros exigem revisão específica")
 
 
 def conferir_json(valor):
@@ -169,7 +170,7 @@ Optional external maps use sRGB base color, linear OpenGL +Y tangent normal and 
 Check contact during motion. Main mesh only. No colliders, extra LODs or engine runtime warranty.
 See ficha.json for clips, dimensions and files. Run sha256sum -c SHA256SUMS to check contents.
 
-Créditos / Credits · Modelo importado declarado próprio, autoria a confirmar. Rig e movimento procedurais Forge3D.
+Créditos / Credits · Entrada externa, direitos de cada fonte sujeitos a revisão. Rig e movimento procedurais Forge3D.
 Imported model declared original, authorship to be confirmed. Procedural rig and animation by Forge3D.
 """
 

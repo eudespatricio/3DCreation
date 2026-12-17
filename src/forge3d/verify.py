@@ -83,6 +83,8 @@ def _avaliar(destino: Path, only: str | None = None, *, mantidos=None, excluir=(
         if problemas:
             erros.append({"manifesto": caminho.name, "erro": "schema", "detalhes": problemas})
             continue
+        from .licencas import exigir_destino
+        exigir_destino(destino, man)
         checar_hash = pedidos is None or "hash" in pedidos
         if checar_hash and not man["qc"]["aprovado"]:
             erros.append({"manifesto": caminho.name, "erro": "manifesto publicado sem QC aprovado"})

@@ -1,0 +1,368 @@
+{
+  "aviso": "Asset gerado proceduralmente por Forge3D na rota blocky.",
+  "blender": {
+    "binario": "aad8ce949a2e411cbf84eb993a68e2191b39a28a0f63c6dc9e1ca4f4a3a9fbd7",
+    "copyright.txt": "770e6530a763692598a4d52431be0c4bda4499550b7c38cceda2053241453d73",
+    "license/spdx/GPL-2.0-or-later.txt": "a3ade2b6d18c7c30d89faec2ba913283fb2d56370137ea90cfa20891414492f8"
+  },
+  "componentes": {
+    "blender": {
+      "depende": [],
+      "licenca_sha256": "4fd450492fef473bf115ed074d7e7f20b905b04e2567b865b8350289e39759e8",
+      "origem": "https://www.blender.org/about/license/",
+      "pendencias": [],
+      "sha256": "119b19a9c4df07b311b0e73c99aa0d4d1862493714def58c68426e6cec92d548",
+      "spdx": "GPL-2.0-or-later",
+      "texto": "Blender 5.2.5 LTS somente em subprocesso. Sem distribuição do programa.",
+      "tipo": "ferramenta",
+      "usos": [
+        "avaliacao",
+        "jogo",
+        "game-ready"
+      ],
+      "versao": "5.2.5"
+    },
+    "core": {
+      "depende": [],
+      "licenca_sha256": "de45838ba344b5a3eba3fbd043850bf96e57b3212460f927319e4b2f4790134f",
+      "origem": "a58d8a56b3537421ff4ad9a6f25bcb82a05c130bd5a9cd6fa3c1328dbacfb105",
+      "pendencias": [],
+      "sha256": "b3d5d0ca0749862c7d9a4758b4aab5315c6db1de3b7a507b0e302409943f04d7",
+      "spdx": "LicenseRef-InternalTool",
+      "texto": "Ferramentas internas sem distribuição de software. Conferir os textos pelos hashes do núcleo.",
+      "tipo": "ferramenta",
+      "usos": [
+        "avaliacao",
+        "jogo",
+        "game-ready"
+      ],
+      "versao": "0.9.21"
+    },
+    "primitiva": {
+      "depende": [
+        "core",
+        "blender"
+      ],
+      "licenca_sha256": "7f8682357a9a3cf5bac3788526f4b03292edc07cd8879493cf512ceee2514c3f",
+      "origem": "tests/fixtures/licenca_bloco.yaml",
+      "pendencias": [],
+      "sha256": "68e8b078c84276008b38cac3441afb4e55eb44d0fe298ba5b954f1a1574c56ff",
+      "spdx": "LicenseRef-Fixture",
+      "texto": "Geometria e atlas sintéticos do teste Forge3D. Simulação de integração e revenda, sem licença de venda real.",
+      "tipo": "fixture",
+      "usos": [
+        "avaliacao",
+        "jogo",
+        "game-ready"
+      ],
+      "versao": "0.9.21"
+    }
+  },
+  "declaracoes": [
+    [
+      "jsonschema>=4.21,<5",
+      "PyYAML>=6.0,<7",
+      "Pillow>=10,<12"
+    ],
+    {
+      "dev": [
+        "pytest>=8",
+        "ruff>=0.4",
+        "mypy>=1.10"
+      ]
+    },
+    [
+      "hatchling"
+    ]
+  ],
+  "id": "prova.bloco.01",
+  "identificadores": [
+    "LicenseRef-Fixture",
+    "LicenseRef-InternalTool",
+    "MIT",
+    "Apache-2.0",
+    "PIL",
+    "PSF-2.0",
+    "GPL-3.0-or-later",
+    "GPL-2.0-or-later"
+  ],
+  "imports": {
+    "blender": [
+      "bl_ext",
+      "bmesh",
+      "bpy",
+      "bpy_extras",
+      "io_scene_gltf2",
+      "mathutils",
+      "numpy"
+    ],
+    "src": [
+      "PIL",
+      "jsonschema",
+      "packaging",
+      "yaml"
+    ],
+    "tools": [
+      "PIL",
+      "bmesh",
+      "bpy",
+      "cumesh",
+      "cv2",
+      "diffusers",
+      "flex_gemm",
+      "gradio_client",
+      "jsonschema",
+      "mathutils",
+      "mcubes",
+      "mediapipe",
+      "numba",
+      "numpy",
+      "o_voxel",
+      "onnxruntime",
+      "rembg",
+      "sageattention",
+      "torch",
+      "trellis2_gguf",
+      "trimesh",
+      "tsr",
+      "yaml",
+      "triton"
+    ]
+  },
+  "nucleo": {
+    "attrs": {
+      "declaracao": "MIT",
+      "licencas": {
+        "attrs-26.1.0.dist-info/licenses/LICENSE": "882115c95dfc2af1eeb6714f8ec6d5cbcabf667caff8729f42420da63f714e9f"
+      },
+      "sha256": "6339024e2faf7d539222efd00eceec6f7e82df5432c937a2d7276c47cbb69d3d",
+      "versao": "26.1.0"
+    },
+    "jsonschema": {
+      "declaracao": "MIT",
+      "licencas": {
+        "jsonschema-4.26.0.dist-info/licenses/COPYING": "4f92a015a13c4d1a040bef018aa13430b4f1bc73b41b16bb846c346766de7439"
+      },
+      "sha256": "85ae28599168b03e047b6e6ab27b98735a0415c701761647e60f5cc557a0ce4c",
+      "versao": "4.26.0"
+    },
+    "jsonschema-specifications": {
+      "declaracao": "MIT",
+      "licencas": {
+        "jsonschema_specifications-2025.9.1.dist-info/licenses/COPYING": "42dcd63495f87b4eb7c7757afa379bb55a53f94afd7a5f657d9adf57236e515c"
+      },
+      "sha256": "c707eb44469e0ff36015aea5f0747ae6f33076364015808aa15d8c389ca24940",
+      "versao": "2025.9.1"
+    },
+    "pillow": {
+      "declaracao": "MIT-CMU",
+      "licencas": {
+        "pillow-11.3.0.dist-info/licenses/LICENSE": "2c40a7d8894126ff7a993a752505b915694aafe7a620889ef368acbf54b87144"
+      },
+      "sha256": "ded66b5c71e817ed87fca4ac8478aeed959d339418ac7c96c558f3dc474c5618",
+      "versao": "11.3.0"
+    },
+    "pyyaml": {
+      "declaracao": "MIT",
+      "licencas": {
+        "pyyaml-6.0.3.dist-info/licenses/LICENSE": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+      },
+      "sha256": "27ad1e61114e8568b6c123f7f13b2ac394a2dd0e31ce7aa84a6f0d4523a48122",
+      "versao": "6.0.3"
+    },
+    "referencing": {
+      "declaracao": "MIT",
+      "licencas": {
+        "referencing-0.37.0.dist-info/licenses/COPYING": "42dcd63495f87b4eb7c7757afa379bb55a53f94afd7a5f657d9adf57236e515c"
+      },
+      "sha256": "ffe723d7d56212d09ddbc2b608750ffe64e326f450783a461ddddadd8a10e55e",
+      "versao": "0.37.0"
+    },
+    "rpds-py": {
+      "declaracao": "MIT",
+      "licencas": {
+        "rpds_py-2026.9.1.dist-info/licenses/LICENSE": "314e4e91be3baa93c0fb4bccc9e4e97cd643eb839b065af921782c2175fe9909"
+      },
+      "sha256": "f261c69da32f8ef888bea6bebc5b1bb967febea453279c2ba6cce80efb334553",
+      "versao": "2026.9.1"
+    },
+    "typing-extensions": {
+      "declaracao": "PSF-2.0",
+      "licencas": {
+        "typing_extensions-4.16.0.dist-info/licenses/LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+      },
+      "sha256": "b7f1343bb529517aed65e40bc042971228db1789b16b57e0b711930f4f2f9be1",
+      "versao": "4.16.0"
+    }
+  },
+  "pendentes": {
+    "captura": [
+      "modelo e autorização da gravação"
+    ],
+    "concept": [
+      "backend e termos na geração",
+      "pesos de recorte"
+    ],
+    "import": [
+      "direitos de cada fonte e derivado"
+    ],
+    "modular": [
+      "catálogo e materiais"
+    ],
+    "template": [
+      "recursos MPFB individuais"
+    ],
+    "trellis2": [
+      "dinov3",
+      "proveniência de pesos e conversões GGUF/SDNQ",
+      "kernels",
+      "entradas"
+    ]
+  },
+  "providers": {
+    "geometry": {
+      "license": "procedural (sem modelo de terceiro)",
+      "name": "blocky",
+      "seed": 124,
+      "version": "0.2.3"
+    }
+  },
+  "receita": "c370edf77513fe4fa5b446eb5039d0139939d9a8a8e450e382e5839b155d8fa1",
+  "restritos": [
+    "nvdiffrast",
+    "nvdiffrec",
+    "nvdiffrec-render",
+    "-nvdiffrast-c"
+  ],
+  "saida": "fde732a99cb2b17dd8a64830d7bbf9eec3c9f075bd41c474ca1731b821e1d6b4",
+  "schema": "forge3d/politica@1",
+  "transformacao": {
+    "blender/acabamento_maos.py": "90206337ed6d3579c37a8acac743b36df005ad8d6feeacf41977e6e04f525626",
+    "blender/amostragem_uv.py": "d125576548206e2ffdb1b4be90b663283be52712e8c61b79527fc4d6f94d536f",
+    "blender/anatomia_pos.py": "9244198fa563eda3f40db7d4ee8040766b3c41128c72204bf723480d31590236",
+    "blender/apoio_malha.py": "db6b9ce871f56c6f8609cb46897ce6d1cfae74a747863e3278d255251d7558f0",
+    "blender/armor_acessorios.py": "4b856f06b57c0571c974e2c5f66058878f461c110d0c53db993640573a872aac",
+    "blender/armor_escudo.py": "bce1e77ea02198f8daf8413349c0ec79d84e8e943ead724e74f2bda6b7f3d48a",
+    "blender/armor_estilo.py": "237d4218e9c63f2758ce5b3ca62b4255d9292409d1f50bd3e4635c2873d0c633",
+    "blender/armor_finalizacao.py": "0428c4a24c6b3f17c61a83b53dd1b0bbfed55ee50aec2950fb627669e233da4b",
+    "blender/armor_manifold.py": "923139c2c94553074b4045398265c5e4bd19f6586935ca78d5e37e475186c8dd",
+    "blender/armor_materiais.py": "91de20d5723e3fb3bb3ef882dc2810a29c8271ca2551c42cdc2e06cd8054e3c9",
+    "blender/armor_mochila_capa.py": "d95e056da35f8a42f9efc661ce6e432ba2823a88564849e747d77d3f967f55b9",
+    "blender/armor_primitivas.py": "fcd1d3393ffad35ad3ca67a1750885d76b812590c46022c1c470c4b933e3701b",
+    "blender/armor_socket.py": "e4c7abf2dde9ece3b4ea2a8a3826593752f5dda0111dd5712f9d6b84f6314dd7",
+    "blender/armor_texturas.py": "f4f8e3212276277fe29fbd713c9a6426a8663fad74ef2b0125242efaa8fedcc2",
+    "blender/armor_transferencia.py": "d24713c4e4d9b7438225ff0b030466a83547d9e5bfb63ca627ce7f4b26924cc9",
+    "blender/armor_uv.py": "06cd2451dcad260a39081bb9d1ca0427ec8fadc9c7f0b1fd9f2cddb342480159",
+    "blender/autorig.py": "dd2165491f967ccd481249326be9a4b7be8b39cbfbfea78453e782bc779731c1",
+    "blender/autorig_anim_sockets.py": "ed3efdfacbbd07fc8c935bd852a78e03ff6322fa9fa7e02310407c78585b8a8b",
+    "blender/autorig_const.py": "bc92f8441b85c6ade39a9bc1609f0d921d5971332ac5efeade6a4b2994af5d4b",
+    "blender/autorig_criaturas.py": "26cd37cfe9578ddaed8e1c582f07f373be9d708c9186edaba90f940a7deb9309",
+    "blender/autorig_criaturas_marcos.py": "123e2ca128b5e0b7cf8e5cf34067bb124b69e3e40c00c27b621a2fa9cb27ad7a",
+    "blender/autorig_criaturas_orient.py": "aa125b050dcf34a19dd4dbcf6b61e76fdc7543c21d4ef110355147da7ab03f8c",
+    "blender/autorig_grafo.py": "4d80a807674b76cb7afc530d1fc1056bac1377fd4a3e5a444b92b521af1ad084",
+    "blender/autorig_marcos.py": "c9bef4cb4317313f3465337ae200aff5806bcddb1b90d4ec4c4fb4418642c674",
+    "blender/autorig_marcos_tronco.py": "255ae3932c5e0741a90c90b34777e53c56527f805bc5b3c7f143932e0c09c956",
+    "blender/autorig_ossos.py": "a100c28d3fdbc125e2fac2be12355200a8305eb7779d8c4ab0eb4bf5ab381e6c",
+    "blender/autorig_pesos_aa.py": "df8fd942bc276496fc04207bb0cb003ceee06e1358de0c0867e3f29be01a2413",
+    "blender/autorig_pesos_coerencia.py": "650806c9eabe8cd04a72d32823c53027dfe6b7113df4ed7d29799763840dbd86",
+    "blender/autorig_pesos_geo.py": "3e5d49fbff26d565bc4a28b0edcd2fdf74de863f74437dc3c505154d62089218",
+    "blender/autorig_pesos_limites.py": "a88e091fdd8b5ebfb67dbc11bafefa10712b3112a46a30f55bf73192b773d5ae",
+    "blender/autorig_pose_calculo.py": "19de0287552819ea5a08b4bf3fa30a73de8c2fb2b3258d94443a7752b2976754",
+    "blender/autorig_pose_natural.py": "b4967c786ee1a240cc2a860bf53b1f0cb6a18adb154ff6faf2820f6961220a8d",
+    "blender/autorig_sockets.py": "20e3aa4af92a5d3869d6fb5648d5a51a3abe4b4e82429619d3fa5f8e75b65e2f",
+    "blender/bake_pbr.py": "29956d21cde65f5eb56b91d70dada7f4e3b13a95575c6b50ff553d2828d1ee25",
+    "blender/bake_pbr_alpha.py": "fa0e37d4b83dda28d1ccb5c08f6daa0c15ab9b65763a9cb49b792861180a2728",
+    "blender/bake_pbr_bleed_pele.py": "001ed82a92447368a129ac07ed1aca1ed5883ef20f6969727c200023114f98f3",
+    "blender/bake_pbr_buffers.py": "2ecb293b417d7b075abf8cbd01842bb1f2670046177c7880c50f2970bddce5d4",
+    "blender/bake_pbr_cascas.py": "538d471fe2586081b9d01e3c257d0f002fd4d28d272a68326ce59aa2f3a8b04d",
+    "blender/bake_pbr_config.py": "17355006ed2af9911639f7e22dadfc5b3926addfa5e107289f5385b318b500cb",
+    "blender/bake_pbr_emissive.py": "3ccea10ea73235945871fed84a7b7377f9642dc103fa1395598d55c0b038abf6",
+    "blender/bake_pbr_exec.py": "835ff720ba340c3e7ecef1bde1cc368541f823f959df0b47b7c17f6e804ba4da",
+    "blender/bake_pbr_heal.py": "bc0bf070a8d2e904dd2ac5d40ca00e5cb21beec1534adf5ac9082bc8f167fe91",
+    "blender/bake_pbr_maps.py": "a53f1a030186c2149a399e5baf2877044327577a384f2cdc3ee5b0e96a2ff280",
+    "blender/bake_pbr_nativo.py": "7f26104d742e44bdbaf69ed11a0b49669c19e8924fbde2cf88c0b7618d7f318f",
+    "blender/bake_pbr_nativo_back.py": "6cc8e4a00885a684dfc7c7b915be876918425ee1c5dfd0042daafc78f729cf8d",
+    "blender/bake_pbr_nativo_blend.py": "db101b93128926548c921ed7fdf14126d7995ba027b92d3370714eeec7f7fbbb",
+    "blender/bake_pbr_passes.py": "4de4ebf6003cd7a64ef6410955d8ce9caebeb691dde39770a03333a5d7bfd880",
+    "blender/bake_pbr_preparo.py": "2dd16db4a911b34d247ade91484399bee95dd0d2eaa6aee340c4a1ed5a760111",
+    "blender/bake_pbr_proj.py": "ba29b78f0a9c6e5817201f41d703244ba5ce7066a6111562fb4cf959adaf692b",
+    "blender/bake_pbr_proj_regioes.py": "0ea2652d36579bc49335f8d261079c6e264d9ade72538a78c6f62652a90cd2b7",
+    "blender/bake_pbr_rosto_finish.py": "ea3e88c8ba11d7832d995622e7fb24b29916173f8386736a02cff927fe19c4a5",
+    "blender/bake_pbr_rosto_proj.py": "ee4a96e51b5ab831ca8d9c26369f82fa6328d29e6c64c529e581653227dc8f94",
+    "blender/bake_pbr_semantico.py": "07435519e59471d6c0dc3a24ab5b271cc8d53e2d934409c9fccfe44396f1b5fe",
+    "blender/bake_pbr_shaders.py": "f56b9c319715dd586bcbca64bec7f0be590a7024c26ed51e9e9ea718afe0aa0c",
+    "blender/bake_pbr_sss.py": "d4acbe54cd15238c7c2b31d60cc163bd2e547f3fdfdc9a8e2359e0828fb2d8b6",
+    "blender/cena_editavel.py": "ea1e750f0a9f72c93a0429a6eefd39c9fc4d7d2e6608b8c0432d91210bb3b6ab",
+    "blender/corpo_solido.py": "658cd00347598274439dee8a6ac51365cd0ee003afe12a7eddc71880d6f14095",
+    "blender/dedos_contato.py": "c43fa5bf68b7c074884f899c7e0558e559fe05cadad2fda75d9da61874ed0046",
+    "blender/extrude_2d.py": "eae3cafcfc4243cb671ba62cfc5dc06bc5e945a4e958c5f0d56f3d6f3b05faff",
+    "blender/extrude_contorno.py": "87820055fc4cd32a60770f5524eea2fe370b54d197a1da68f2e360d45867b761",
+    "blender/extrude_mascara.py": "b0c6d7b63fc563e8928fe21191aecaae5ad52a6188a56146111895ded3c1fd73",
+    "blender/extrude_solido.py": "388bf12fcef3c8beaa6e912847b46230ce0b67d98c8d95f1cb964fb50cf549cc",
+    "blender/kitbash_weld_helper.py": "f002af81db9c515098796098663503d3ed6a2ac685bd1689c6e42112ddea3ce8",
+    "blender/locomocao.py": "3e2ecc61644cfcf2d21b1082508674ef4c6d311cc24312930e263a13e1e8f839",
+    "blender/maos_template.py": "0e80e41e518c15d6ac082d0678d193b437c070be34cec050f2fd0e0cc36edb4d",
+    "blender/mocap_retarget.py": "ef6ea05918e19596df27e6d41b27333ca3c5d31f3c13f107c114c900597c118b",
+    "blender/modular_armor.py": "9e6da45b2ac5df32beb20e98af019a57cf00fa648c99c68b71179117887b4a31",
+    "blender/organic_sculpt.py": "df70b0fd1fe561d38a08e864e4d5208b01ab5fc460cf66e038bb4cd70baf23d9",
+    "blender/organic_sculpt_criatura.py": "8c95aecc40b114b86a5c3ac051cae949df59f9305c4f367c3d427f41862701bb",
+    "blender/organic_sculpt_weld.py": "94ef6889cb810daa46668123d9de7103dabdbd2ab671787872ee4cafec709360",
+    "blender/postprocess.py": "fb2c4eec08d2b2cb3aa2edd4c1115af8207d49c217485505ab584c12e9b1a7af",
+    "blender/postprocess_arquivos.py": "5122b61a828733e0702178602d483b52b43345c59614fe54ac6da9d89eb0c8c6",
+    "blender/postprocess_bruto.py": "477934f54ee32f02090be4cd229df838ae6cf235fb82371747519edf4d6320fc",
+    "blender/postprocess_canon.py": "88f0473175e89b45578c7412abbf62c5c6eac1137b902a7282c284f9cadcb7b8",
+    "blender/postprocess_deform.py": "ecfe637b41203b0a4339ad8ea34ee657f53b31c1871f6376e7358282db9c0a98",
+    "blender/postprocess_export_pipe.py": "ebec59bfc682093a343a63cd8f0ebab99231061ca3b093f0ec9e58df22261dce",
+    "blender/postprocess_frente_ncc.py": "4eeeda3e714365d9e028c040e24484446c168ce110d977f0699b29aff18b2c97",
+    "blender/postprocess_lod_col.py": "0cfa81360b5929ffc4342b554956931d068f90ba1108d364b4fa3ef0d387878e",
+    "blender/postprocess_normais.py": "a47972c0c13d395b509ee7a4f6b450a247c2ebb2fbf863b151434345c0c51d5e",
+    "blender/postprocess_normals_uv.py": "6445d7af3810cabcc6f99fb30e02996ec8a645212c3713bd8283040b68ff2aa6",
+    "blender/postprocess_preparo_bruto.py": "8e5fa6b65bc4bb7ec8aa51c85b626d2ff38a900086cf56c9454d3124e619f85e",
+    "blender/postprocess_protecao.py": "cd7112839005ef0c78681fa83a013d550545d145277a7adbef4c7d2065e083f0",
+    "blender/postprocess_repair.py": "508983824c85a136f8a1c00680630773d5147bbfa79933e8852dc346dcb6a00b",
+    "blender/postprocess_scene.py": "2a458041103de4f679ab5fb4eaffeae3f853aedcf9e846af94a7f608aa235ce8",
+    "blender/postprocess_topologia.py": "15516bf453331c8e1562e71fe2bf67e6f30f66708966ecb319c1b7fec4e21c7e",
+    "blender/postprocess_uv_boost.py": "045b6034eeef787cc935a75c600d76e24ed38b7f636d4dc02aa04159c8c9cf88",
+    "blender/postprocess_uv_overlap.py": "3a42c22fb50826d0dcdbe612a8065554afc9a7889f9f31efb6b2f2bff1b3de19",
+    "blender/postprocess_uv_regioes.py": "6144c3a5b2160a3cb3133de18341b4a4b7cacd654f21ef84c07a1b068cb0abd6",
+    "blender/postprocess_vazados.py": "41bb65c82df841036c0dc9c3a17a4675959162f1741ccea7d715bcd0c507aebb",
+    "blender/postprocess_vistas.py": "1817172956ecc46884d2fde8dcaee29c4598b54a2fb46a43eb823dd33cea1af3",
+    "blender/postprocess_voxel.py": "77700d6cfea2892956836a7ed35228d0516f0c54a6d41055dfc7b657be3e47ad",
+    "blender/procedural_pbr.py": "1b6ede3090aafb7fbf5506dab6299ba1a61fa861fe781cc36d834144f5c585d1",
+    "blender/procedural_pbr_presets.py": "76bf4bbef255e1d26358495304492b709addaa99f649049e2752d80717835a63",
+    "blender/procedural_pbr_single.py": "9a4b2ec0de2caca910bc8b02bb14034635f7b9c6da633de8aaa7f76acc90af23",
+    "blender/procedural_pbr_zonas.py": "373c5537eecea7ec517cf4d1e5a6e122ae0ef04cc280573ca5751f3b53421df0",
+    "blender/queda_corpo.py": "00c23a9a7290cdcd3dedc5a493d707a8317f44b05e48088ae1fa0dd522e76a72",
+    "blender/smart_fit.py": "ad87ab2210f04899196a08eeaca11f255dbeaa133231f106887fb6b0f4d1f1ad",
+    "blender/smart_fit_armadura.py": "8f179a1eb141bd6776bb7fffeee4d4057d786ad4ea40e5d8a891ab605b0c6e6a",
+    "blender/smart_fit_botas.py": "6d76f358e9a4d9280eac66ec9758d9d0a8084d93d0b32ce127b1178bdc024b58",
+    "blender/smart_fit_calcas.py": "f09e2caa5f31c352de4332847eb81e73940ec43472206a3a2ba2616a7e4bef0c",
+    "blender/smart_fit_casca.py": "2cc6f29cbd81ef2a00ddc14282812aca768ccd0976133146bde593abed4f6bc2",
+    "blender/smart_fit_contato.py": "9e58e1ca56e84e607ac3c4a05578a3144bda461ed77db1e2f5864a64d8394eab",
+    "blender/smart_fit_corpo.py": "fa5ebee82032a98f3e16c997f738ed97ff649f34f318f19abcbd3c4830dd6d45",
+    "blender/smart_fit_elmo.py": "22899c1f588acaa2948d95776aee3234dcd7dd1a15c270425237ef5420154728",
+    "blender/smart_fit_luvas.py": "63a9ece305ffab9bd706f66a8dc431f1146e889b384228fe3b035489b86e9028",
+    "blender/smart_fit_luvas_casca.py": "1df32b394fe9b53e133dc77d06727d18f9320bf77d2c0aeedceea4952f0db34e",
+    "blender/smart_fit_luvas_refino.py": "15d98bfaa16079645e91c359fffc8526ed3f348b3090230bb01648464ae4ea33",
+    "blender/smart_fit_math.py": "f172265d787ece7e09b803b2e1a9f1445412f9d43dbaca7d3348498f88bd7b5b",
+    "blender/smart_fit_oclusao_grip.py": "04a1bff01ce9382274d202f43ac7172b9676221379df3ddb42576940ce6e87a6",
+    "blender/smart_fit_ombreiras.py": "0967b493f29cbb40880bbb14c1492d4e82e4644e075b6f1d8cd27c731b54d699",
+    "blender/smart_fit_pares.py": "3f13daacd43761fcf26bb939fbee6f8e9a914c130543d2ce6eab0a23b2c0c1a9",
+    "blender/smart_fit_topologia.py": "a11f8c14898be077c13f832354ff0722df93d891004694cffba41f1025bd6758",
+    "blender/split_por_ossos.py": "039adac4138b64fb4aa198dc9943431dab5583ca6890f5f79394d917b4120a54",
+    "blender/split_por_ossos_sep.py": "eb72fabe6f138bcf357ba93292a572c606f5dd5db5026e5377217b4ebb62fa1f",
+    "blender/stress_poses.py": "b46f4d61dab60b8ed828e4bb52dd556cb76b8ce17bb0c6531f7fa725e1f67484",
+    "blender/template_body.py": "10cbb3f46eacddf6c2c68b8b9090dba01a608dbc3eeb79eed3328924f0182f34",
+    "blender/template_body_armor_3d.py": "10d478a509f1d586010b1a470c148a10374a97eaf735e5584984612f86837621",
+    "blender/template_body_assets.py": "2313ffd2a969ab19d9d951212029a6ff671df36bf9a9ab648feec64af20db6cc",
+    "blender/template_body_camadas.py": "a669665afb36d6bccf5911562280f01a4a5ac997a19d78666bf04e9c0f875732",
+    "blender/template_body_foto.py": "61264103ab31923870dd5737aa6d1259dc58cab3e01f37a5a3e94206b1ab99c7",
+    "blender/template_body_hair.py": "58d6d2ed5b8c57175fed777dddb2db9067561e05a07b5314707989d45d9d803e",
+    "blender/template_body_layers_mat.py": "dd3525f4dfdf45f8c2318e4153b26964738e8236868242115604c746c154418c",
+    "blender/template_body_suit.py": "a34e96d79fb1f82dc174752d3aa4478d3dc6533ec60eeb39ea1546bd1150f391",
+    "blender/template_body_uv.py": "6d3ab8fe1576e50585a210bb8dac326e8be15b67215178955cb20cb06683ce71",
+    "blender/uv_anatomia.py": "b140bdb1106d538890c8296d449d59784d585f5bbac266dadd37ea3e35824fb8",
+    "blocky.py": "fd1885274d44da1baf45c2cb12f18c1b143c1eeaed4ed20b593ff889129228b2",
+    "profiles/godot4.yaml": "0650854ba369358c23d1c364fa4957a3d64cab2b3bbc5fdaf61965e81e1ed167"
+  }
+}

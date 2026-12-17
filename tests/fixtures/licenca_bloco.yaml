@@ -1,0 +1,15 @@
+schema: forge3d/spec@7
+projeto: prova
+perfil: godot4
+estilo_global: blocky_voxel
+destino_exportacao: ~/.local/state/forge3d/saida/prova
+lote:
+  - id: prova.bloco.01
+    tipo: modulo_cenario
+    rota: blocky
+    prompt: Bloco geometrico de teste
+    altura_metros: 1.0
+    pivot: base
+    colisao: none
+    lod: [100]
+    seed: 124

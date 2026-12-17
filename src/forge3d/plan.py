@@ -34,6 +34,8 @@ def montar(
     no_cache: bool = False,
 ) -> list[dict]:
     """Lista de tarefas resolvidas. Rota nao implementada vira ``bloqueada``, nao erro fatal."""
+    from .licencas import validar_lote, finalidade
+    validar_lote(spec_doc)
     tarefas: list[dict] = []
     perfil_para_chave = perfil_resolvido(perfil)
     isolamento = (spec_doc.get("requisicao") or {}).get("isolamento", "padrao")
@@ -44,6 +46,7 @@ def montar(
             "id": item["id"],
             "tipo": item["tipo"],
             "rota": item["rota"],
+            "finalidade": finalidade(),
             "estado_previsto": "pronto",
             "razao": None,
             "chave": None,

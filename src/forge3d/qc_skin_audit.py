@@ -66,7 +66,10 @@ def _extrair_vertices_skinned(
     vistos: dict[tuple[float, float, float], dict[str, float]] = {}
     num_joints = len(skin_obj.get("joints") or []) if isinstance(skin_obj.get("joints"), list) else 0
     for mat_mundo, malha_obj in instancias:
-        for prim in (malha_obj.get("primitives") if isinstance(malha_obj.get("primitives"), list) else ()):
+        primitivas = malha_obj.get("primitives")
+        if not isinstance(primitivas, list):
+            continue
+        for prim in primitivas:
             if not isinstance(prim, dict) or prim.get("mode", 4) != 4 or not isinstance(attrs := prim.get("attributes"), dict):
                 continue
             p_idx, j_idx, w_idx = attrs.get("POSITION"), attrs.get("JOINTS_0"), attrs.get("WEIGHTS_0")

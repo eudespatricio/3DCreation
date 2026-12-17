@@ -139,7 +139,7 @@ Viaja **junto** do asset, no destino. É o que permite o jogo validar sem ter o 
 | `colisao` | objeto | `{tipo, partes, arquivo}` |
 | `files` | objeto[] | `{caminho, papel, sha256, bytes}` — `papel` ∈ `mesh\|textura\|normal\|orm\|roughness\|metallic\|colisor\|lod\|animacao\|manifesto\|concept\|parte\|partes_combinadas` |
 | `qc` | objeto | `{aprovado, gates: [{id, status, medido, limite}]}` (`G1`–`G16` no `@7`) |
-| `licenca` | objeto | `{modelo, uso_comercial, notice}` |
+| `licenca` | objeto | `{modelo, uso_comercial, notice}` registra o gate do provider. A autorização da entrega depende também de finalidade, recibo separado e NOTICE em [D151](validacao-0.9.21.md). |
 | `origem_spec` | objeto | `{arquivo, hash}` |
 | `run_id` / `created_at` | string | rastreabilidade (UTC) |
 

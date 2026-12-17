@@ -57,8 +57,8 @@ dentro do Blender: isso contamina o DCC e quebra na próxima atualização.
 
 | Item | Valor medido |
 |---|---|
-| instalação | `~/.cache/forge3d/trellis2` (`venv`, `repo`, `models`, `cuda128` — **~34 GB**, `21 GB` em pesos) |
-| stack | Python 3.12 · `torch 2.9.1+cu128` · kernels CUDA `sm_86` (`flash_attn`, `o_voxel`, `flex_gemm`, `nvdiffrast`, `cumesh`) |
+| instalação histórica, somente fonte de leitura | `~/.cache/forge3d/trellis2` (`venv`, `repo`, `models`, `cuda128` — **~34 GB**, `21 GB` em pesos) |
+| adaptador 0.9.21 | Python 3.12 · `torch 2.9.1+cu128` · `flash_attn`, `o_voxel` adaptado, `flex_gemm`, `cumesh` e UV CPU NumPy/Numba. Ver [instalação isolada](validacao-0.9.21.md). |
 | seleção/env | `FORGE3D_MODELO_MESH=trellis2` (ou automático quando instalado em GPU CUDA), `FORGE3D_TRELLIS2_DIR`, `FORGE3D_TRELLIS2_QUANT=BF16`, `FORGE3D_TRELLIS2_PIPELINE_TYPE=512`, `FORGE3D_TRELLIS2_STEPS=25` |
 | medido | Iron Ram (`BF16/512 tuned`, `2048 px`): **301,01 s**, VRAM pico **4.488 MiB**, **87.839** faces (`tools/trellis2_infer.py`) |
 

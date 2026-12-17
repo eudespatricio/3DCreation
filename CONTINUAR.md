@@ -1,5 +1,10 @@
 # CONTINUAR — handoff de sessão
 
+**16/12/2026 · desenvolvimento 0.9.21 (D151)** · [Auditoria e retomada](docs/validacao-0.9.21.md).
+Branch `codex/forge3d-licencas-021` enviada com workflow. Verificar a matriz do SHA exato antes de promover.
+Não trocar credenciais nem permissões. Studio fechado. Seis IDs históricos reservados ao titular.
+Raster CPU em venv isolada. A política só qualifica a prova sintética. Sem release nem aprovação da Regente.
+
 **16/12/2026 · desenvolvimento 0.9.20 (D150)** · [Validação e limites](docs/validacao-0.9.20.md).
 0.9.18 e 0.9.19 consolidadas em conjunto até 27691bf. Nenhuma release aprovada.
 CLI com anatomia opcional. Contratos spec@7, manifest@8 e motion_clip@1 inalterados.

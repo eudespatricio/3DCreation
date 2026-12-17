@@ -6,6 +6,43 @@
 > Rótulos: `[oficial]` README/licença do projeto · `[terceiro]` issue/blog/usuário · `[estimado]`
 > derivação declarada · `[não verificado]` não achei fonte.
 
+## Revisão de produção 0.9.21 · D151
+
+Prevalecem os bloqueios por finalidade em [validação e retomada](validacao-0.9.21.md).
+O quadro histórico de modelos é informativo. O gate G8 verifica declarações dos providers.
+A execução de ferramentas, a distribuição de software, a incorporação em jogo e a revenda
+de arquivos extraíveis têm exigências distintas. Confirmar ainda direitos de imagens, voz,
+captura, animações, templates, fontes e texturas de cada item.
+
+- Restrição confirmada no software histórico. A cláusula 3.3 em
+  [nvdiffrast](https://github.com/NVlabs/nvdiffrast/blob/main/LICENSE.txt),
+  [nvdiffrec](https://github.com/NVlabs/nvdiffrec/blob/main/LICENSE.txt) e no
+  [fork renderutils](https://github.com/JeffreyXiang/nvdiffrec/blob/renderutils/LICENSE.txt)
+  limita a utilização da obra e derivados a pesquisa e avaliação para este caso.
+  O escopo sobre um GLB específico requer análise própria. A reconstrução exclui ambos.
+- [TRELLIS.2](https://github.com/microsoft/TRELLIS.2/blob/75fbf0183001ed9876c8dbb35de6b68552ee08bd/LICENSE),
+  [modelo 4B](https://huggingface.co/microsoft/TRELLIS.2-4B),
+  [adaptador GGUF](https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF/tree/b3b9e951874c5fb5c936566c93b908299be08b2c),
+  [CuMesh](https://github.com/JeffreyXiang/CuMesh) e [FlexGEMM](https://github.com/JeffreyXiang/FlexGEMM)
+  publicam MIT. Preservar copyright e avisos na redistribuição de software.
+  Exigir para cada conversão o hash do peso original, proveniência do binário, revisão e processo.
+  A licença [SDNQ](https://github.com/Disty0/sdnq) GPL-3.0-only exige análise de distribuição do software.
+  Avaliar as obrigações específicas de cada kernel e runtime.
+- [DINOv3](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) tem termos próprios
+  sobre uso, atribuição na publicação de pesquisa, distribuição e controles de comércio.
+  Verificar a modalidade e a documentação do titular. A presença de um checkpoint não demonstra
+  que a conta proprietária documentou os termos aplicáveis.
+- [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) indica MIT e
+  [U²-Net](https://github.com/xuebinqin/U-2-Net) indica Apache-2.0. Exigir o vínculo do arquivo
+  ONNX efetivamente usado com o modelo e o conversor. Confirmar a modalidade do serviço
+  nos [termos do Antigravity](https://antigravity.google/terms) à data de geração.
+  Não transferir automaticamente condições de API, Cloud ou assinatura empresarial.
+- [MPFB](https://static.makehumancommunity.org/about/license.html) diferencia o programa
+  dos recursos centrais CC0. Identificar cada recurso e eventuais extensões. O uso de
+  [Blender](https://www.blender.org/about/license/) em subprocesso e de
+  [Godot](https://godotengine.org/license/) como validador não implica empacotar esses programas.
+  Antes de distribuir uma cena editável, verificar bibliotecas, dados incorporados e sublicenças.
+
 ## 1. Viabilidade em 6 GB — tabela de modelos
 
 | Modelo | Licença | VRAM mín. relatada | Qualidade | PBR | Veredito 6 GB |

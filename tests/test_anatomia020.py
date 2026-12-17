@@ -287,3 +287,23 @@ def test_apoio_so_depois_do_reparo_solido(monkeypatch):
     monkeypatch.setenv("FORGE3D_ANATOMIA", "apoio")
     with contexto(pedido()):
         assert usa_apoio(outro)
+
+
+def test_g16_descontinuidade_escapular_em_aresta_curta():
+    from blender.anatomia_pos import regularizar_bracos_aa
+
+    pesos = {
+        0:[("LowerArm.L",0.542),("UpperArm.L",0.416),("Shoulder.L",0.042)],
+        1:[("UpperArm.L",0.350),("LowerArm.L",0.332),("Shoulder.L",0.318)],
+        2:[("Hand.L",0.1),("LowerArm.L",0.9)],
+        3:[("UpperArm.R",1.0)],
+        4:[("Chest",1.0)],
+    }
+    orig = pesos.copy()
+    adj = {i:[(j,.00854) for j in pesos if i!=j] for i in pesos}
+    regularizar_bracos_aa(pesos,adj,1.88)
+    assert abs(dict(pesos[1])["Shoulder.L"]-dict(pesos[0])["Shoulder.L"]) < .1
+    assert all(orig[i]==pesos[i] for i in (3,4))
+    assert dict(pesos[2])["Hand.L"] == 0.1
+    assert all(len(ws) <= 4 for ws in pesos.values())
+    assert all(abs(sum(w for _,w in ws)-1)<1e-6 for ws in pesos.values())

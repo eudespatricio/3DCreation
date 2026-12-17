@@ -232,3 +232,25 @@ def animar_com_apoio(obj, rig, job, perfil, animar):
             dados = resolver_queda(obj, rig, unidade, 0, detalhado=d["modo"] == "premium")
             info["queda"] = dados[max(dados)]["medidas"]
     return resultado
+
+
+def regularizar_bracos_aa(pesos, adj, altura):
+    """Evita transferir o salto de Shoulder para arestas curtas perto do cotovelo."""
+    if __package__:
+        from .dedos_contato import suavizar_cintura_escapular
+    else:
+        from dedos_contato import suavizar_cintura_escapular
+    # Inclui a transição do peitoral ao braço sem deslocar vértices exclusivos do tronco.
+    bracos = {f"{nome}.{lado}" for nome in ("Shoulder", "UpperArm", "LowerArm") for lado in "LR"}
+    vizinhos = bracos | {"Chest", "Spine", "UpperChest", "Hand.L", "Hand.R"}
+    regiao = {i: ws for i, ws in pesos.items()
+              if any(n in bracos for n, _ in ws) and all(n in vizinhos for n, _ in ws)}
+    suavizar_cintura_escapular(regiao, adj, altura)
+    for i, ws in regiao.items():
+        # Mantém exatamente a influência da mão e reserva seu espaço no limite glTF de quatro.
+        fixos = [(k, x) for k, x in pesos[i] if k.startswith("Hand.")]
+        livres = [(k, x) for k, x in ws if not k.startswith("Hand.")][:4-len(fixos)]
+        total = sum(x for _, x in livres)
+        if total > 0:
+            restante = 1.0 - sum(x for _, x in fixos)
+            pesos[i] = fixos + [(k, x * restante / total) for k, x in livres]

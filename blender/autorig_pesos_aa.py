@@ -474,13 +474,15 @@ def _atribuir_pesos_inverso(
         _refinar_pesos_aa_56(obj, ossos, m, coords, coords_xyz, ilhas, pesos_por_vertice, adj=adj)
 
     if __package__:
-        from .anatomia_pos import enxerto, estado
+        from .anatomia_pos import enxerto, estado, regularizar_bracos_aa
     else:
-        from anatomia_pos import enxerto, estado
+        from anatomia_pos import enxerto, estado, regularizar_bracos_aa
     dados = enxerto(obj)
     if dados and eh_aa:
         pesos_por_vertice.update(dados["rows"])
     regularizar_joelhos(pesos_por_vertice, adj, h)
+    if eh_aa and estado().get("modo") == "apoio":
+        regularizar_bracos_aa(pesos_por_vertice, adj, h)
     if dados or estado().get("modo") == "protegida" or estado().get("solido") == obj:
         if __package__:
             from .dedos_contato import suavizar_cintura_escapular

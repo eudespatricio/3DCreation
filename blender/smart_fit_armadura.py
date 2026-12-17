@@ -279,6 +279,28 @@ def _normalizar_densidade_uv_armadura(peca_obj, grid: int = 448) -> int:
     return import_module(".smart_fit_luvas_casca" if __package__ else "smart_fit_luvas_casca", __package__ or None)._garantir_densidade_uv_limpa(peca_obj, grid=grid)
 
 
+def _orientar_peitoral_final(peca_obj):
+    """A projeção pode trocar o sinal do volume após a limpeza inicial da casca."""
+    if __package__:
+        from .postprocess_topologia import _garantir_orientacao_externa_bm
+        from .smart_fit_contato import bmesh
+    else:
+        from postprocess_topologia import _garantir_orientacao_externa_bm
+        from smart_fit_contato import bmesh
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(peca_obj.data)
+        faces = [f for f in bm.faces if len(f.verts) > 3]
+        if faces:
+            bmesh.ops.triangulate(bm, faces=faces)
+        _garantir_orientacao_externa_bm(bm)
+        bm.normal_update()
+        bm.to_mesh(peca_obj.data)
+        peca_obj.data.update()
+    finally:
+        bm.free()
+
+
 def _altura_peitoral_ombro(rig_obj, c_verts: Sequence[Any], info: dict[str, Any], folga_eff: float) -> tuple[float, float, float]:
     s_corpo, cx, hip_z, sh_z = info["s_corpo"], info["cx"], info["hip_z"], info["sh_z"]
     sh_half = max(abs(info["sh_x_l"] - cx), abs(info["sh_x_r"] - cx))
@@ -377,6 +399,7 @@ def posicionar_peitoral_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m:
         peca_obj.data.update()
     finally:
         bm.free()
+    _orientar_peitoral_final(peca_obj)
     tri, pen, sd, dist = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
     res.update(colisoes_tri=tri, penetracoes_verts=pen, signed_dist_min_m=round(sd, 6), distancia_min_m=round(dist, 6))
     _normalizar_densidade_uv_armadura(peca_obj)

@@ -109,6 +109,17 @@ for tag, sc, off, out_glb in CFG["cases"]:
     corpo_obj, rig_obj, _ = smart_fit_contato._importar_corpo_glb(CFG["corpo_glb"])
     bpy.context.view_layer.update()
     res = smart_fit_armadura.posicionar_peitoral_anatomico(peca, corpo_obj, rig_obj=rig_obj, folga_m=0.010)
+    # Exercitar o reparo com winding invertido sem esconder o resultado real exportado.
+    from types import SimpleNamespace
+    probe = SimpleNamespace(data=peca.data.copy())
+    probe.data.flip_normals()
+    smart_fit_armadura._orientar_peitoral_final(probe)
+    bm = bmesh.new()
+    bm.from_mesh(probe.data)
+    assert bm.calc_volume(signed=True) > 0.0
+    bm.free()
+    assert [v.co[:] for v in probe.data.vertices] == [v.co[:] for v in peca.data.vertices]
+    bpy.data.meshes.remove(probe.data, do_unlink=True)
     import smart_fit_pares as pares
     from mathutils.geometry import intersect_ray_tri
 

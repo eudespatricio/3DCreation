@@ -121,8 +121,16 @@ rodar_godot_check() {
     cat "$log"
 }
 
-if [ -n "$GODOT_BIN" ]; then
-    echo "== Godot headless check (addons/forge3d) =="
+if [ -z "$GODOT_BIN" ]; then
+    echo "FALHA: Godot ausente para a integração headless" >&2
+    exit 1
+else
+    versao=$("$GODOT_BIN" --version)
+    echo "== Godot headless check (addons/forge3d) $versao =="
+    if [ -n "${FORGE3D_GODOT_ESPERADO:-}" ] && [[ "$versao" != "$FORGE3D_GODOT_ESPERADO".stable.* ]]; then
+        echo "FALHA: versão divergente de $FORGE3D_GODOT_ESPERADO" >&2
+        exit 1
+    fi
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/plugin.gd"
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import.gd"
     rodar_godot_check --headless --path tools/godot_project --check-only --quit --script "$(pwd)/addons/forge3d/post_import_lod_col.gd"

@@ -96,6 +96,8 @@ jobs:
       - run: uv venv --python 3.12 .venv
       - run: uv pip install --python .venv/bin/python -c tools/constraints-ci.txt -e ".[dev]"
       - name: Run PYTHON=.venv/bin/python bash tools/ci_verify.sh
+        env:
+          FORGE3D_GODOT_ESPERADO: ${{ matrix.godot }}
         shell: bash
         run: |
           set -o pipefail

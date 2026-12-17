@@ -178,6 +178,26 @@ backlog e operação:
 
 O contrato de integração está em `docs/integracao.md`.
 
+### Infraestrutura planejada para o Forge3D Studio
+
+Diretriz do operador em 16/12/2026 para as próximas semanas, ainda sem implantação.
+
+- **Desktop com Omarchy — central dedicada exclusivamente a renderizações e processamento pesado.**
+  Concentrar a geração de assets 3D, o processamento em lote, o bake de texturas e as
+  renderizações para jogos e catálogo comercial.
+- **Dell G15 com Windows e WSL — interface de trabalho e gestão.** Desenvolver, preparar e
+  acompanhar os trabalhos, revisar os resultados e validar os assets no Roblox Studio e no Godot.
+
+| Recurso | Dell G15 5511 [medido em 16/12/2026] | Desktop [planejado pelo operador] |
+|---|---|---|
+| Processador | Core i7-11800H (11ª geração) | Core Ultra 5 245K (Série 2) em placa Biostar Valkyrie |
+| RAM física | 32 GB DDR4-3200 (2 × 16 GB) | 16 GB DDR5-5600 inicialmente, com expansão posterior |
+| GPU | RTX 3060 Laptop com 6 GB de VRAM | RTX 5060 Ti com 16 GB de VRAM |
+
+Até a expansão da RAM, a recomendação inicial é executar as etapas pesadas em série e medir
+o uso de RAM e VRAM no Omarchy antes de habilitar o paralelismo. A integração entre as
+máquinas e o agendamento das cargas ainda serão definidos.
+
 ## Caminho crítico
 
 ```

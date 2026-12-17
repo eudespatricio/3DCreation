@@ -396,7 +396,7 @@ Path(cfg["out_json"]).write_text(json.dumps({
 }), encoding="utf-8")
 """
 
-
+@pytest.mark.recursos
 def test_bake_pbr_proj_regioes_pure_numpy_helpers(tmp_path: Path) -> None:
     d = _executar_numpy_script(tmp_path, "proj_regioes_np", _SCRIPT_PROJ_REGIOES_NUMPY)
     assert d["core_min"] >= 0.99 and d["ring_max"] <= 0.01 and d["outside_max"] == 0.0
@@ -488,7 +488,7 @@ Path(cfg["out_json"]).write_text(json.dumps({
 }), encoding="utf-8")
 """
 
-
+@pytest.mark.recursos
 def test_bake_pbr_semantico_material_zones_arm_guard_and_steel_compat(tmp_path: Path) -> None:
     d = _executar_numpy_script(tmp_path, "pbr_semantico_np", _SCRIPT_PBR_SEMANTICO_NUMPY)
     rr, rm = d["row_rough"], d["row_met"]

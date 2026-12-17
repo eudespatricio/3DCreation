@@ -133,10 +133,11 @@ def test_extrator_idempotente_pacote_mpfb_cc0(tmp_path):
 
 
 @pytest.mark.blender
+@pytest.mark.mpfb
 def test_humanoide_camadas_cc0_g1_pele_natural_grip_e_sockets(tmp_path):
     blender = _blender_bin()
     if not _tem_mpfb2():
-        pytest.skip("extensao MPFB2 nao instalada neste ambiente")
+        pytest.fail("extensao MPFB2 nao instalada neste ambiente")
 
     saida = tmp_path / "hero_cc0"
     saida.mkdir(parents=True, exist_ok=True)

@@ -34,6 +34,7 @@ def _rodar_blender(codigo: str, timeout: int = 120) -> subprocess.CompletedProce
 
 
 # 1. UV Unwrap Coverage (blender/postprocess_normals_uv.py)
+@pytest.mark.blender
 def test_c1_uv_unwrap_coverage_subdivided_icosphere(tmp_path: Path) -> None:
     saida = tmp_path / "uv_res.json"
     codigo = f"""
@@ -100,6 +101,7 @@ Path({str(saida)!r}).write_text(json.dumps({{"faces": len(obj.data.polygons), "u
 
 
 # 2. Convex Collider at Roblox Stud Scale (postprocess_lod_col.py + qc_geom)
+@pytest.mark.blender
 def test_c2_convex_collider_roblox_stud_scale(tmp_path: Path) -> None:
     glb_out = tmp_path / "boss_col.glb"
     codigo = f"""
@@ -134,6 +136,7 @@ bpy.ops.export_scene.gltf(filepath={str(glb_out)!r}, export_format="GLB", use_se
 
 
 # 3. All-Pair Non-Adjacent R15 Split Separation (split_por_ossos.py + qc_roblox)
+@pytest.mark.blender
 def test_c3_r15_split_non_adjacent_separation(tmp_path: Path) -> None:
     blender = post.binario()
     perfil = profiles.carregar("roblox-aa-80")
@@ -327,6 +330,7 @@ def test_c5_local_trellis2_subprocess_and_d18_license(tmp_path: Path, monkeypatc
 
 
 # 6. QC G3 Low-UV-Area Rejection (forge3d.qc)
+@pytest.mark.blender
 def test_c6_qc_g3_low_uv_area_rejection(tmp_path: Path) -> None:
     perfil = profiles.carregar("roblox-aa-80")
     glb_h, glb_t = tmp_path / "healthy.glb", tmp_path / "tiny.glb"

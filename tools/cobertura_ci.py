@@ -18,6 +18,13 @@ def comparar(pasta):
         print(grupo, len(rel))
     resultado = dict(coletados=len(coleta), observados=len(vistos), faltam=sorted(set(coleta)-vistos),
                      extras=sorted(vistos-set(coleta)), repetidos=repetidos, falhos=falhos, skips=pulados)
+    matriz = pasta / "blender43.json"
+    if matriz.exists():
+        outra = json.loads(matriz.read_text())
+        base = json.loads((pasta / "blender.json").read_text())
+        resultado["diferencas_43"] = sorted(set(base) ^ set(outra))
+        resultado["incompletos_43"] = sorted(k for k, v in outra.items() if v != ["passed"] * 3)
+        print("blender43", len(outra))
     print(json.dumps(resultado,ensure_ascii=False,indent=2))
     return int(any(v for v in resultado.values() if isinstance(v,list)))
 

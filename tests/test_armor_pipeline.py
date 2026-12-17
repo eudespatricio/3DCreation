@@ -15,10 +15,11 @@ from tests.test_armor_rig_e_materiais import (
 
 
 @pytest.mark.blender
+@pytest.mark.mpfb
 def test_e2e_forge3d_run_modular_armor_e_extrude_2d(tmp_path):
     """E2E real `forge3d plan` + `forge3d run`: peitoral, botas, elmo, escudo e espada extrude_2d (G1-G9)."""
     if not _tem_mpfb2_clothes():
-        pytest.skip("Pacote MPFB2 clothes nao instalado no ambiente")
+        pytest.fail("Pacote MPFB2 clothes nao instalado no ambiente")
 
     import sys
 

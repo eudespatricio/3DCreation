@@ -117,6 +117,12 @@ def pytest_runtest_logreport(report):
 
 def pytest_sessionfinish(session):
     import json
+    if os.environ.get("FORGE3D_EXIGIR_EXECUCAO") == "1":
+        incompletos = [item.nodeid for item in session.items if _execucoes.get(item.nodeid) != ["passed"] * 3]
+        if incompletos:
+            print("Execução incompleta", incompletos, file=sys.stderr)
+            if not session.exitstatus:
+                session.exitstatus = pytest.ExitCode.TESTS_FAILED
     rel = os.environ.get("FORGE3D_TEST_REPORT")
     if rel:
         dados = sorted(x.nodeid for x in session.items) if session.config.option.collectonly else _execucoes

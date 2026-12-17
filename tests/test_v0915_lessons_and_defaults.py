@@ -368,6 +368,7 @@ def test_acceleration_defaults_warm_worker_pin_memory_cli_and_pipeline(tmp_path:
     config.adicionar(dest)
     lote = tmp_path / "lote.yaml"
     lote.write_text(json.dumps({"schema": "forge3d/spec@6", "projeto": "acc", "perfil": "godot4", "destino_exportacao": str(dest), "lote": [{"id": "p.b.01", "tipo": "prop_estatico", "rota": "blocky", "altura_metros": 1.0, "prompt": "cubo de teste"}]}), encoding="utf-8")
+    monkeypatch.setattr("forge3d.doctor.post.versao", lambda: (5, 2, 5))
     vistos, encerrados = [], []
     monkeypatch.setattr(pipeline, "_executar_serial", lambda *_a, **_kw: (vistos.append(mesh_trellis.warm_worker_ativo()), ([], []))[1])
     monkeypatch.setattr(mesh_trellis_worker, "encerrar_worker_trellis2", lambda: encerrados.append(True))

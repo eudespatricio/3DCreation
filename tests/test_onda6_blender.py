@@ -403,12 +403,10 @@ def test_onda6_blender_extrude_2d_com_emissive_hint_gap052(tmp_path: Path) -> No
 
 
 @pytest.mark.blender
-@pytest.mark.skipif(
-    not all(p.is_file() for _, p in _STAGING_GLBS),
-    reason="Arquivos reais de staging (egg.dracorex.10 / relic.placa_de_ambar.04 / relic.ovo_raro_de_gelo.05) ausentes",
-)
+@pytest.mark.recursos
 def test_onda6_blender_regressao_staging_real_tres_glbs(tmp_path: Path) -> None:
     blender = _exigir_blender()
+    assert all(p.is_file() for _, p in _STAGING_GLBS), "staging real ausente"
     items_cfg = [{"nome": nome, "glb_path": str(caminho), "saida_dir": str(tmp_path / nome)} for nome, caminho in _STAGING_GLBS]
     cfg_path, script_path, out_json = tmp_path / "cfg_staging.json", tmp_path / "run_onda6_staging.py", tmp_path / "out_staging.json"
     cfg_path.write_text(json.dumps({"blender_dir": str(_BLENDER_DIR), "items": items_cfg, "out_json": str(out_json)}), encoding="utf-8")

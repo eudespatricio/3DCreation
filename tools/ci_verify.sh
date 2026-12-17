@@ -10,8 +10,6 @@ cd "$(dirname "$0")/.."
 FORGE3D="${FORGE3D:-.venv/bin/forge3d}"
 RAIZ="$(mktemp -d)"
 trap 'rm -rf "$RAIZ"' EXIT
-ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
-ORIG_XDG_STATE_HOME="${XDG_STATE_HOME:-}"
 export XDG_CONFIG_HOME="$RAIZ/config"
 export XDG_STATE_HOME="$RAIZ/state"
 unset FORGE3D_HOME FORGE3D_CONFIG FORGE3D_JSON_OUT PYTHONPATH FORGE3D_ROOT 2>/dev/null || true
@@ -76,11 +74,9 @@ mv "$GLB.bak" "$GLB"
 echo "== suite Blender sem GPU (inclui regressao de orientacao GAP-048) =="
 PY="${PYTHON:-.venv/bin/python}"
 (
-    if [ -n "$ORIG_XDG_CONFIG_HOME" ]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
-    if [ -n "$ORIG_XDG_STATE_HOME" ]; then export XDG_STATE_HOME="$ORIG_XDG_STATE_HOME"; else unset XDG_STATE_HOME; fi
     export HOME="$RAIZ/home" XDG_CONFIG_HOME="$RAIZ/conf-limpa" XDG_STATE_HOME="$RAIZ/estado-limpo"
     mkdir -p "$HOME"
-    "$PY" -m pytest -m "blender and not gpu and not captura and not mpfb and not raster and not recursos" -ra
+    FORGE3D_EXIGIR_EXECUCAO=1 "$PY" -m pytest -m "blender and not gpu and not captura and not mpfb and not raster and not recursos" -ra
 )
 
 echo "== contratos GLB Godot game-ready (Pacote 3) =="

@@ -290,6 +290,7 @@ def test_render_preview_e_bake_pbr_calibracao_sem_estouro():
 
 
 @pytest.mark.blender
+@pytest.mark.mpfb
 def test_blender_template_body_cabelo_mhclo_cc0_passa_g1(tmp_path):
     try:
         blender_bin = post.binario()
@@ -300,7 +301,7 @@ def test_blender_template_body_cabelo_mhclo_cc0_passa_g1(tmp_path):
     cfg_root = Path(xdg) if xdg else (Path.home() / ".config")
     mh_root = cfg_root / "blender" / "5.2" / "extensions" / ".user" / "user_default" / "mpfb" / "data" / "hair"
     if not (mh_root / "long01" / "long01.mhclo").is_file():
-        pytest.skip("pacote MPFB2 hair/long01 nao instalado neste ambiente")
+        pytest.fail("pacote MPFB2 hair/long01 nao instalado neste ambiente")
 
     saida = tmp_path / "mh_hair"
     saida.mkdir(parents=True, exist_ok=True)

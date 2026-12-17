@@ -16,7 +16,7 @@ case "$grupo" in
   *) exit 2 ;;
 esac
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
-"$py" -m pytest -m "$grupo" -ra
+FORGE3D_EXIGIR_EXECUCAO=1 "$py" -m pytest -m "$grupo" -ra
 "$py" - <<'PY'
 import json,os,sys
 rel=json.load(open(os.environ["FORGE3D_TEST_REPORT"]))

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 PY="${PYTHON:-.venv/bin/python}"
 
 "$PY" -m forge3d audit-licenses --ci
-"$PY" -m pytest -m "not gpu and not blender and not captura and not mpfb and not raster and not recursos" -ra
+FORGE3D_EXIGIR_EXECUCAO=1 "$PY" -m pytest -m "not gpu and not blender and not captura and not mpfb and not raster and not recursos" -ra
 if "$PY" -m ruff --version >/dev/null 2>&1; then
     "$PY" -m ruff check src tests tools blender
 fi

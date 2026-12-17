@@ -247,12 +247,13 @@ def test_autorig_isolamento_dorso_cabeca_e_poses(tmp_path: Path, esqueleto: str)
 
 
 @pytest.mark.blender
+@pytest.mark.mpfb
 def test_autorig_mpfb2_dorso_ombro_e_poses(tmp_path: Path):
     if not _tem_mpfb2():
-        pytest.skip("extensao MPFB2 nao instalada/visivel no Blender deste ambiente")
+        pytest.fail("extensao MPFB2 nao instalada/visivel no Blender deste ambiente")
     rel = _executar_isolamento(tmp_path, "godot-humanoid@1", "mpfb2")
     if "skip" in rel:
-        pytest.skip(f"MPFB2 indisponivel: {rel['skip']}")
+        pytest.fail(f"MPFB2 indisponivel: {rel['skip']}")
     assert rel["sem_peso"] == 0
     assert rel["max_inf"] <= 4
     assert rel["max_soma_err"] < 1e-4

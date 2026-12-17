@@ -17,9 +17,10 @@ from forge3d.providers import mesh
 
 
 @pytest.mark.blender
+@pytest.mark.mpfb
 def test_blender_modular_armor_gera_peitoral_skinned_e_elmo_socket(tmp_path):
     if not _tem_mpfb2_clothes():
-        pytest.skip("MPFB2 clothes nao instalados no ambiente")
+        pytest.fail("MPFB2 clothes nao instalados no ambiente")
     try:
         blender_bin = post.binario()
     except ForgeError:

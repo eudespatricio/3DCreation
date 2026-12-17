@@ -342,6 +342,7 @@ open(cfg["out_json"], "w", encoding="utf-8").write(json.dumps({
 """
 
 
+@pytest.mark.recursos
 def test_mesclar_vista_buffers_ganho_por_canal_ajusta_tom_e_clampa_extremos(tmp_path: Path) -> None:
     py_np = _python_com_numpy()
     cfg_path = tmp_path / "gain_cfg.json"

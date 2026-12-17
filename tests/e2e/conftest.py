@@ -95,7 +95,7 @@ def _run_cli_with_env(
             proc_env.pop("FORGE3D_JSON_OUT", None)
 
         proc = subprocess.run(
-            [sys.executable, "-m", "forge3d.cli.main", *cmd_args],
+            [sys.executable, "-m", "forge3d", *cmd_args],
             cwd=str(cwd or RAIZ),
             env=proc_env,
             capture_output=True,

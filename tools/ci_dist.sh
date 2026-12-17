@@ -38,9 +38,28 @@ cp examples/lote_01.yaml "$RAIZ/fora/lote.yaml"
 # o exemplo aponta para ~/.local/state: redireciona para o estado isolado deste teste
 sed -i "s|^destino_exportacao:.*|destino_exportacao: $RAIZ/state/forge3d/saida/lote_01|" "$RAIZ/fora/lote.yaml"
 cd "$RAIZ/fora"
+"$FORGE3D" audit-licenses --json > "$RAIZ/sbom.json"
 "$FORGE3D" validate lote.yaml
 "$FORGE3D" migrate lote.yaml --json | grep -q '"para": "forge3d/spec@7"'
 "$FORGE3D" plan lote.yaml --json > "$RAIZ/plan.json"
 grep -q '"tarefas"' "$RAIZ/plan.json"
+
+# Verifica o rasterizador instalado fora da árvore com a venv técnica opcional.
+if [ -n "${FORGE3D_VENV_TRELLIS2:-}" ]; then
+    DADOS=$("$RAIZ/venv/bin/python" -I -c 'from forge3d.paths import raiz_dados; print(raiz_dados())')
+    HOME="$RAIZ/home" "$FORGE3D_VENV_TRELLIS2/bin/python" -I - "$DADOS/tools" "$FORGE3D_TRELLIS2_REPO" <<'WHEEL'
+import sys
+from pathlib import Path
+pasta = Path(sys.argv[1]).resolve()
+sys.path.insert(0,str(pasta))
+import trellis_runtime
+trellis_runtime.validar(Path(sys.argv[2]))
+import raster_uv
+assert Path(raster_uv.__file__).resolve() == pasta/"raster_uv.py"
+m, xyz = raster_uv.rasterizar([[0,0],[1,0],[0,1]], [[0,0,0],[1,0,0],[0,1,0]], [[0,1,2]], 4)
+assert m[0,0] and xyz[0,0,0] == .125
+print("WHEEL_UV_OK",trellis_runtime._hash(pasta/"raster_uv.py"))
+WHEEL
+fi
 
 echo "CI_DIST_OK"

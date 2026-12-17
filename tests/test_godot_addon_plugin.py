@@ -95,6 +95,7 @@ def test_post_import_animacoes_lod1_e_check_sintetico(tmp_path: Path) -> None:
     _validar_cena_godot(godot, tmp_path / "check_lod1.gd", corpo_gd, glb)
 
 
+@pytest.mark.recursos
 def test_post_import_hero_t2i_real_se_presente(tmp_path: Path) -> None:
     godot = _exigir_godot()
     if not HERO_REAL_GLB.is_file():

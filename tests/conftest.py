@@ -87,7 +87,7 @@ def _estado_isolado(tmp_path, monkeypatch, request):
     # Os assets MPFB2 são dados locais de entrada para os testes de Blender.
     ext = Path("blender/5.2/extensions")
     origem = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / ext
-    if request.node.get_closest_marker("blender"):
+    if request.node.get_closest_marker("mpfb"):
         _expor_mpfb(origem, xdg / ext)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg_state"))
@@ -106,3 +106,18 @@ def _expor_mpfb(origem: Path, extensoes: Path) -> None:
         destino = extensoes.parent / "config/userpref.blend"
         destino.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pref, destino)
+
+
+_execucoes: dict[str, list[str]] = {}
+
+
+def pytest_runtest_logreport(report):
+    _execucoes.setdefault(report.nodeid, []).append(report.outcome)
+
+
+def pytest_sessionfinish(session):
+    import json
+    rel = os.environ.get("FORGE3D_TEST_REPORT")
+    if rel:
+        dados = sorted(x.nodeid for x in session.items) if session.config.option.collectonly else _execucoes
+        Path(rel).write_text(json.dumps(dados, sort_keys=True))

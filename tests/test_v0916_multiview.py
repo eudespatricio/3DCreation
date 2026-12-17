@@ -226,6 +226,7 @@ def test_contract2_multiview_axis_patch_shim_and_idempotency() -> None:
     _verificar_matriz_eixos(sampler, lambda data: _ShimTensor(data), lambda t: t.tolist())
 
 
+@pytest.mark.recursos
 def test_contract2_multiview_axis_patch_real_torch_subprocess(tmp_path: Path) -> None:
     if not VENV_TRELLIS2_PY.is_file():
         pytest.skip("venv trellis2 com torch nao disponivel")

@@ -10,6 +10,7 @@ def test_isolamento_padrao(tmp_path):
 
 
 def test_diagnostico(monkeypatch):
+    monkeypatch.setattr(doctor.post, 'versao', lambda: (5, 2, 5))
     monkeypatch.setattr(pipeline_overlap, "_ler_ram_host_mb", lambda: (17985, 13100))
     rel = doctor.checar()
     assert rel["recursos"]["overlap"]["automatico"] is False

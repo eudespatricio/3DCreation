@@ -368,8 +368,8 @@ def test_i1_d33_forge3d_run_lote_16_nunca_invoca_mocap_extractor(monkeypatch: py
     assert [it.get("estado") for it in json.loads(out).get("itens", [])] == ["aprovado_nao_publicado"]
     assert any("blender" in " ".join(c).lower() for c in comandos_observados)
 
-
 def test_doctor_json_reporta_conector_mocap_e_schemas_novos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(doctor.post, 'versao', lambda: (5, 2, 5))
     rc, out, _err = _cli(["doctor", "--json"], capsys)
     assert rc == 0
     doc = json.loads(out)
@@ -447,7 +447,7 @@ vw.release()
     assert proc.returncode == 0, f"falha ao sintetizar MP4:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
     assert destino_mp4.is_file() and destino_mp4.stat().st_size > 4096
 
-
+@pytest.mark.captura
 def test_integracao_real_mediapipe_capture_anim_offline(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from forge3d.providers import mocap
 

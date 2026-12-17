@@ -294,10 +294,10 @@ def test_v0917_line_caps_and_version_parity() -> None:
         assert 0 < n_linhas <= teto, f"{rel} excedeu teto {teto}L ({n_linhas}L)"
 
     pyproject = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["version"] == "0.9.20"
-    assert forge3d.__version__ == "0.9.20"
-    assert forge3d.PIPELINE_VERSION == "0.9.20"
-    assert post.PIPELINE_VERSION == "0.9.20"
+    assert pyproject["project"]["version"] == "0.9.21"
+    assert forge3d.__version__ == "0.9.21"
+    assert forge3d.PIPELINE_VERSION == "0.9.21"
+    assert post.PIPELINE_VERSION == "0.9.21"
 
 
 _SCRIPT_PROJ_REGIOES_NUMPY = r"""

@@ -94,6 +94,7 @@ def test_contract4_limpar_bolsos_fundo_borda_pure_pil() -> None:
     _assert_cenario_bolsos_limpo(limpo, boxes)
 
 
+@pytest.mark.recursos
 def test_contract4_limpar_bolsos_fundo_borda_cv2_numpy_subprocess(tmp_path: Path) -> None:
     if not VENV_I23D_PY.is_file():
         pytest.skip("venv-i23d com cv2+numpy nao disponivel")

@@ -250,10 +250,11 @@ def _tem_mpfb2() -> bool:
 
 
 @pytest.mark.blender
+@pytest.mark.mpfb
 def test_blender_template_body_e_modular_armor_aa_56(tmp_path: Path):
     blender = _blender_bin()
     if not _tem_mpfb2():
-        pytest.skip("extensao MPFB2 nao instalada/visivel no Blender deste ambiente")
+        pytest.fail("extensao MPFB2 nao instalada/visivel no Blender deste ambiente")
     dir_body = tmp_path / "body_aa"
     dir_body.mkdir()
     job_body = tmp_path / "job_body.json"

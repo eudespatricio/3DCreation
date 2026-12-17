@@ -109,6 +109,31 @@ for tag, sc, off, out_glb in CFG["cases"]:
     corpo_obj, rig_obj, _ = smart_fit_contato._importar_corpo_glb(CFG["corpo_glb"])
     bpy.context.view_layer.update()
     res = smart_fit_armadura.posicionar_peitoral_anatomico(peca, corpo_obj, rig_obj=rig_obj, folga_m=0.010)
+    import smart_fit_pares as pares
+    from mathutils.geometry import intersect_ray_tri
+
+    def cruza(a,b):
+        tri = [v.co for v in b.verts]
+        for e in a.edges:
+            inicio, fim = (v.co for v in e.verts)
+            d = fim - inicio
+            if d.length < 1e-8:
+                continue
+            hit = intersect_ray_tri(*tri, d.normalized(), inicio, True)
+            if hit is not None and 1e-7 < (hit-inicio).dot(d.normalized()) < d.length - 1e-7:
+                return True
+        return False
+
+    bp, mp = pares._bvh_tri_mundo(peca)
+    bc, mc = pares._bvh_tri_mundo(corpo_obj, soldar=True)
+    try:
+        pares_bvh = bp.overlap(bc)
+        res["pares_bvh"] = len(pares_bvh)
+        res["intersecoes_segmento"] = sum(
+            cruza(mp.faces[i], mc.faces[j]) or cruza(mc.faces[j], mp.faces[i]) for i,j in pares_bvh)
+    finally:
+        mp.free()
+        mc.free()
     bvh, bm_c = smart_fit_armadura._bvh_mundo(corpo_obj)
     try:
         pts_w = [peca.matrix_world @ v.co for v in peca.data.vertices]
@@ -154,6 +179,7 @@ def test_blender_cuirass_smart_fit_with_back_hair_cluster_and_uv_density(tmp_pat
         assert m["res"]["aplicado"] is True, tag
         assert m["z_max"] >= m["neck_head_z"] - 0.005, (tag, m["z_max"], m["neck_head_z"])
         assert m["z_min"] >= m["hip_z"] - 0.03 * m["s_corpo"], (tag, m["z_min"], m["hip_z"], m["s_corpo"])
+        assert 0 <= m["res"]["intersecoes_segmento"] <= m["res"]["pares_bvh"]
         assert m["min_sd"] >= 0.008, (tag, m["min_sd"])
 
         g_p, b_p = qc.ler_glb_bin(Path(m["glb"]))

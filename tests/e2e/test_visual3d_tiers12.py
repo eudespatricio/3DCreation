@@ -61,6 +61,7 @@ def _assert_validate_spec_error(
 
 @pytest.mark.blender
 @pytest.mark.lento
+@pytest.mark.mpfb
 def test_tier1_explicit_subroutes_honor_prompt_and_origem(
     e2e_sandbox, write_spec, make_minimal_glb
 ) -> None:
@@ -245,6 +246,7 @@ def test_tier1_high_low_cycles_bake_pbr_zonas_quadriflow_and_min_res_512(
 
 @pytest.mark.blender
 @pytest.mark.lento
+@pytest.mark.mpfb
 def test_tier1_template_body_overlays_attached_and_smart_fit_conformance(
     e2e_sandbox, write_spec
 ) -> None:
@@ -269,7 +271,7 @@ def test_tier1_template_body_overlays_attached_and_smart_fit_conformance(
         },
     ]))
     rc, _, err, rep = e2e_sandbox.run_cli(["run", str(spec_path), "--no-cache"], env_overrides={**mpfb_sandbox_env(e2e_sandbox.root), "FORGE3D_DELIGHT": "0"})
-    assert rc == 0 and isinstance(rep, dict) and rep["resumo"]["publicados"] == 3, err
+    assert rc == 0 and isinstance(rep, dict) and rep["resumo"]["publicados"] == 3, (err, rep)
     assert e2e_sandbox.run_cli(["verify", str(e2e_sandbox.dest_dir)])[0] == 0
 
     gaps = inspect_glb_overlay_gaps_mm(e2e_sandbox.dest_dir / "char.tmpl.ov.01.glb")

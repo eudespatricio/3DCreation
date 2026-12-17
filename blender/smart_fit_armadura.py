@@ -356,6 +356,29 @@ def posicionar_peitoral_anatomico(peca_obj, corpo_obj, rig_obj=None, *, folga_m:
         if mv > 0:
             emp2, col_tri, pen_v, min_sd, dist_final = _garantir_zero_colisao_bvh(peca_obj, corpo_obj, folga_eff)
             res.update({"empurrados": int(res["empurrados"]) + int(mv) + int(emp2), "colisoes_tri": int(col_tri), "penetracoes_verts": int(pen_v), "signed_dist_min_m": round(float(min_sd), 6), "distancia_min_m": round(float(dist_final), 6)})
+    # A triangulação do solver e a malha original podem escolher normais
+    # diferentes na aresta. Projete a folga residual na superfície de saída.
+    bvh, bm = _bvh_mundo(corpo_obj)
+    try:
+        mw = peca_obj.matrix_world
+        inv = mw.inverted_safe()
+        for vert in peca_obj.data.vertices:
+            pw = mw @ vert.co
+            for _ in range(8):
+                loc, norm, _, _dist = bvh.find_nearest(pw)
+                if loc is None or norm is None:
+                    break
+                falta = folga_eff - float((pw - loc).dot(norm))
+                if falta < 1e-6:
+                    break
+                pw = pw + norm * min(falta, 0.022)
+                vert.co = inv @ pw
+                res["empurrados"] += 1
+        peca_obj.data.update()
+    finally:
+        bm.free()
+    tri, pen, sd, dist = medir_colisoes_corpo_bvh(peca_obj, corpo_obj)
+    res.update(colisoes_tri=tri, penetracoes_verts=pen, signed_dist_min_m=round(sd, 6), distancia_min_m=round(dist, 6))
     _normalizar_densidade_uv_armadura(peca_obj)
     return res
 

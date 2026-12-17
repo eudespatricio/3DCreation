@@ -23,6 +23,7 @@ from tests.test_v0916_face_4dof_and_normal_weld_fixes import (
 )
 
 
+@pytest.mark.recursos
 def test_registrar_rosto_4dof_ncc_recupera_transformacao_e_guarda_identidade(tmp_path: Path) -> None:
     py_np = _python_com_numpy()
     cfg_path = tmp_path / "ncc_cfg.json"

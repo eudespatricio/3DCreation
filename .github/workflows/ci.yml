@@ -13,7 +13,21 @@ jobs:
         with:
           version: "0.13.7"
       - run: uv venv --python 3.12 .venv
-      - run: uv pip install --python .venv/bin/python -e ".[dev]"
+      - run: uv pip install --python .venv/bin/python -c tools/constraints-ci.txt -e ".[dev]"
+      - name: Godot 4.7.2 headless
+        env:
+          VERSION: 4.7.2
+          ZIP_SHA: "9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65"
+          BIN_SHA: "8d106cbe6144c2dc7e881d61d2429c1a8a76e6b22ef48bd5e48dcf934953f71e"
+        run: |
+          bin="Godot_v${VERSION}-stable_linux.x86_64"
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${VERSION}-stable/$bin.zip"
+          echo "$ZIP_SHA  /tmp/godot.zip" | sha512sum -c -
+          unzip -q /tmp/godot.zip -d "$RUNNER_TEMP"
+          echo "$BIN_SHA  $RUNNER_TEMP/$bin" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/$bin"
+          ln -sf "$RUNNER_TEMP/$bin" "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Run bash tools/ci.sh
         shell: bash
         run: |
@@ -80,7 +94,7 @@ jobs:
           ln -sf "$RUNNER_TEMP/$bin" "$RUNNER_TEMP/godot"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: uv venv --python 3.12 .venv
-      - run: uv pip install --python .venv/bin/python -e ".[dev]"
+      - run: uv pip install --python .venv/bin/python -c tools/constraints-ci.txt -e ".[dev]"
       - name: Run PYTHON=.venv/bin/python bash tools/ci_verify.sh
         shell: bash
         run: |

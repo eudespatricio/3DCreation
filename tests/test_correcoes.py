@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from forge3d import publish
@@ -260,6 +261,7 @@ def test_montar_manifesto_emite_tipo_e_verify_aceita_mapa_setor_sem_altura(tmp_p
     assert any("G2/G9" in (e.get("erro") or "") for e in rel_bad["erros"])
 
 
+@pytest.mark.blender
 def test_cli_run_e_verify_mapa_setor_sem_altura_import_e_blocky(tmp_path: Path, monkeypatch) -> None:
     import yaml
     from forge3d import config

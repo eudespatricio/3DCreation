@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 BLENDER_DIR = RAIZ / "blender"
 TOOLS_DIR = RAIZ / "tools"
 VENV_I23D_PY = Path.home() / ".cache/forge3d/venv-i23d/bin/python"
-VENV_TRELLIS2_PY = Path.home() / ".cache/forge3d/trellis2/venv/bin/python"
+VENV_TRELLIS2_PY = Path(os.getenv("FORGE3D_VENV_TRELLIS2",Path.home()/".cache/forge3d/trellis2/venv"))/"bin/python"
 _ANTIGRAVITY_BLENDER = Path.home() / ".gemini/antigravity/bin/blender"
 
 for _d in (str(BLENDER_DIR), str(TOOLS_DIR)):

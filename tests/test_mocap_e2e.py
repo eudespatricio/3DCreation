@@ -166,7 +166,7 @@ def _exigir_blender() -> str:
     except Exception:
         bl = None
     if not bl:
-        pytest.skip("Blender 5.2 nao disponivel neste host")
+        pytest.fail("Blender 5.2 nao disponivel neste host")
     return bl
 
 
@@ -180,13 +180,13 @@ def _exigir_godot() -> str:
         cand = base / ".gemini" / "antigravity" / "bin" / "godot"
         if cand.is_file():
             return str(cand)
-    pytest.skip("Godot 4 headless nao disponivel neste host")
+    pytest.fail("Godot 4 headless nao disponivel neste host")
 
 
 def _exigir_mocap_venv() -> Path:
     py, modelo = mocap.venv_python(), mocap.modelo_landmarker()
     if py is None or not py.is_file() or not modelo.is_file():
-        pytest.skip("~/.venvs/mocap ou pose_landmarker_full.task indisponivel neste host")
+        pytest.fail("~/.venvs/mocap ou pose_landmarker_full.task indisponivel neste host")
     return py
 
 
@@ -367,6 +367,7 @@ def _garantir_publicados(e2e_env: dict[str, Any], capsys: pytest.CaptureFixture[
     return e2e_env
 
 
+@pytest.mark.captura
 @pytest.mark.blender
 def test_e2e_a_blender_render_to_mediapipe_capture(e2e_env: dict[str, Any]) -> None:
     walk_cap = _garantir_captura_real(e2e_env)
@@ -379,6 +380,7 @@ def test_e2e_a_blender_render_to_mediapipe_capture(e2e_env: dict[str, Any]) -> N
     assert clip["proveniencia"]["origem_sha256"].removeprefix("sha256:") == sha256_arquivo(e2e_env["walk_mp4"]).removeprefix("sha256:")
 
 
+@pytest.mark.captura
 @pytest.mark.blender
 def test_e2e_b_spec7_run_i1_determinism_and_verify(e2e_env: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
     ctx = _garantir_publicados(e2e_env, capsys)
@@ -406,6 +408,7 @@ def test_e2e_b_spec7_run_i1_determinism_and_verify(e2e_env: dict[str, Any], caps
         assert rel_v["ok"] is True and rel_v["erros"] == []
 
 
+@pytest.mark.captura
 @pytest.mark.blender
 @pytest.mark.godot
 def test_e2e_c_godot4_sidecars_and_headless_anim_check(e2e_env: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
@@ -423,6 +426,7 @@ def test_e2e_c_godot4_sidecars_and_headless_anim_check(e2e_env: dict[str, Any], 
         assert proc.returncode == 0 and "GODOT_ANIM_OK" in proc.stdout, f"Godot ({clipe}):\n{proc.stdout}\n{proc.stderr}"
 
 
+@pytest.mark.captura
 @pytest.mark.blender
 def test_e2e_d_roblox_r15_motor6d_bone_g14_and_fk_chain(e2e_env: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
     ctx = _garantir_publicados(e2e_env, capsys)

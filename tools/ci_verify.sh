@@ -78,7 +78,9 @@ PY="${PYTHON:-.venv/bin/python}"
 (
     if [ -n "$ORIG_XDG_CONFIG_HOME" ]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
     if [ -n "$ORIG_XDG_STATE_HOME" ]; then export XDG_STATE_HOME="$ORIG_XDG_STATE_HOME"; else unset XDG_STATE_HOME; fi
-    "$PY" -m pytest -m "blender and not gpu" -q
+    export HOME="$RAIZ/home" XDG_CONFIG_HOME="$RAIZ/conf-limpa" XDG_STATE_HOME="$RAIZ/estado-limpo"
+    mkdir -p "$HOME"
+    "$PY" -m pytest -m "blender and not gpu and not captura and not mpfb and not raster and not recursos" -ra
 )
 
 echo "== contratos GLB Godot game-ready (Pacote 3) =="

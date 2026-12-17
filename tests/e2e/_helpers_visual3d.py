@@ -236,7 +236,7 @@ def setup_offline_trellis2_shim(base_dir: Path, glb_template: Path) -> dict[str,
     (site_dir / "torch" / "__init__.py").write_text(
         "__version__ = '2.9.1+e2e'\nclass cuda:\n    @staticmethod\n    def is_available(): return True\n", encoding="utf-8"
     )
-    for mod_name in ("o_voxel", "flex_gemm", "nvdiffrast", "cumesh"):
+    for mod_name in ("o_voxel", "flex_gemm", "raster_uv", "cumesh"):
         (site_dir / f"{mod_name}.py").write_text("", encoding="utf-8")
 
     py_shim = venv_bin / "python"

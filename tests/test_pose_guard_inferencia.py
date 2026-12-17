@@ -27,6 +27,7 @@ from tests.test_pose_guard_delight import (
     not (Path.home() / ".cache" / "forge3d" / "venv-i23d" / "bin" / "python").is_file(),
     reason="venv-i23d nao instalada neste host",
 )
+@pytest.mark.recursos
 def test_pose_guard_e_delight_cli_cv2_na_venv_i23d(tmp_path):
     """Garante execucao real com cv2+numpy nas ferramentas CLI dentro da venv-i23d."""
     py = str(Path.home() / ".cache" / "forge3d" / "venv-i23d" / "bin" / "python")

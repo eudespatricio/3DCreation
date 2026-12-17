@@ -155,7 +155,7 @@ def _bake_chunked_texture(
     import cv2
     import cumesh
     import numpy as np
-    import nvdiffrast.torch as dr
+    from raster_uv import tensores
     from PIL import Image
     import torch
     import trimesh
@@ -164,17 +164,9 @@ def _bake_chunked_texture(
 
     torch.cuda.reset_peak_memory_stats()
     t0 = time.monotonic()
-    ov_g, of_g, ouv_g = out_v_cpu.cuda(), out_f_cpu.cuda(), out_uv_cpu.cuda()
-    ctx = dr.RasterizeCudaContext()
-    uvs_r = torch.cat([ouv_g * 2 - 1, torch.zeros_like(ouv_g[:, :1]), torch.ones_like(ouv_g[:, :1])], dim=-1).unsqueeze(0)
-    rast = torch.zeros((1, texture_size, texture_size, 4), device="cuda", dtype=torch.float32)
-    for i in range(0, of_g.shape[0], 100_000):
-        rc, _ = dr.rasterize(ctx, uvs_r, of_g[i : i + 100_000], resolution=[texture_size, texture_size])
-        rc[..., 3:4] += i
-        rast = torch.where(rc[..., 3:4] > i, rc, rast)
-    mask = rast[0, ..., 3] > 0
-    valid_pos_cpu, mask_cpu = dr.interpolate(ov_g.unsqueeze(0), rast, of_g)[0][0][mask].detach().cpu(), mask.cpu().numpy()
-    del ctx, uvs_r, rast, mask, ov_g, of_g, ouv_g
+    mask, pos = tensores(out_uv_cpu, out_v_cpu, out_f_cpu, texture_size)
+    valid_pos_cpu, mask_cpu = pos[mask], mask.numpy()
+    del pos, mask
     _free_cuda(torch)
 
     n_valid = int(valid_pos_cpu.shape[0])
@@ -343,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
     ):
         ap.add_argument(fl, **kw)
     args = ap.parse_args(argv)
+    from trellis_runtime import validar
+    validar(Path(args.repo_dir))
     run_dir, mod_d, rep_d = Path(args.run_dir), Path(args.models_dir), Path(args.repo_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     if args.stage == "orchestrate":

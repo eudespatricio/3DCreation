@@ -273,7 +273,7 @@ def diagnostico_trellis2() -> dict[str, Any]:
     elif not script.is_file():
         res = {"ok": False, "razao": f"P3: script TRELLIS.2 ausente em {script}"}
     else:
-        codigo = "import json, torch, o_voxel, flex_gemm, nvdiffrast, cumesh; print(json.dumps({'torch': torch.__version__, 'cuda': bool(torch.cuda.is_available())}))"
+        codigo = "import json, importlib.util as iu; any(iu.find_spec(n) for n in ('nvdiffrast','_nvdiffrast_c','nvdiffrec_render','nvdiffrec')) and exit('backend restrito'); import torch, raster_uv, o_voxel, flex_gemm, cumesh; print(json.dumps({'torch': torch.__version__, 'cuda': bool(torch.cuda.is_available())}))"
         try:
             proc = _diag.subproc_run([str(python), "-c", codigo], capture_output=True, text=True, timeout=180, env=env_subprocesso_trellis2())
             linha = next((ln for ln in reversed(proc.stdout.splitlines()) if ln.strip().startswith("{")), "")

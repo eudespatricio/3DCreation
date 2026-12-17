@@ -228,6 +228,8 @@ def _executar_inferencia(
     saida_dir: Path,
     resultado: dict[str, Any],
 ) -> None:
+    from trellis_runtime import validar
+    validar(repo_dir)
     if args.pipeline_type == "1024_cascade_chunked":
         import trellis2_chunked_1024 as _chunked
 

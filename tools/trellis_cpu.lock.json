@@ -1,0 +1,466 @@
+{
+ "ImageIO": [
+  "2.38.2",
+  "7b774f2a7011f3022f7b82259deb2d04481b97a98ea5a14d847e48df795e79e1"
+ ],
+ "Jinja2": [
+  "3.1.6",
+  "f012c1e62b566dd3d78c849a127d3659b8040acbdcda698f76953870542b9cc7"
+ ],
+ "MarkupSafe": [
+  "3.0.3",
+  "5bf8505d90fc6d3cfdc7e39f5165f94b8f064850b783266bfe4e085c909d9b45"
+ ],
+ "PyMatting": [
+  "1.1.16",
+  "efc8833e29441a5bfccfb968f6546494649131a6484ca59e56575c545b3e6617"
+ ],
+ "PyYAML": [
+  "6.0.4",
+  "ddb7a9221224909f52815166384570c1e82db37562cb9e2c209752b45da8cc41"
+ ],
+ "Pygments": [
+  "2.21.0",
+  "4310ba3cfaf7bec452f12d1c80296e1863ee52122988cc16edbac482ff7c35b3"
+ ],
+ "accelerate": [
+  "1.16.0",
+  "84974dbadcc44f0f9b27359d56654dca728a7036f2f4bf947e1a6edbd6dbd8f6"
+ ],
+ "annotated-doc": [
+  "0.0.7",
+  "e8e1f01a64046c3d9bcb94d41c4c3533ef1dd09e7a6d6c9a3bfb395104fe9d0e"
+ ],
+ "annotated-types": [
+  "0.8.0",
+  "7daa15b546ffe39d8da6c640fc4e660520225873166f7a5ea35f8b8a583f565f"
+ ],
+ "anyio": [
+  "4.16.0",
+  "2da892ff8d3be73ea94a6aee0fdf3aa8a5474b864eb48e00def0b41995bf3229"
+ ],
+ "attrs": [
+  "26.1.0",
+  "408886115b6bf331267b99c669167bbcf1e1af76ede76156eee369e8dbc9b9ca"
+ ],
+ "certifi": [
+  "2026.11.20",
+  "db1c8ed07a59203b8ad4489c63dd3a27b98290761fdf2157736e550214a94581"
+ ],
+ "charset-normalizer": [
+  "3.5.2",
+  "10d55421e3ddd0449808ea0fe811025d5c8225a89867db7c14aa88a6990e9042"
+ ],
+ "click": [
+  "8.5.1",
+  "0d6e534fcf711da50b65df8d05f3691b2b72ed40c0a03392840c020d9c4bd3a0"
+ ],
+ "cumesh": [
+  "1.0",
+  "d3aa54213f76c06b51b56a77d8d5804daa49b4a0b92e88cd370d5066ef802f56"
+ ],
+ "diffusers": [
+  "0.43.0",
+  "06719a40ed44aa362ceac2de43504b45df618f436caf1337a12c1041b9e33a29"
+ ],
+ "easydict": [
+  "1.14",
+  "7e8bf6f8516c1613eddd3e6e3245dcff988f3832752d5c94deaee1766d4adc31"
+ ],
+ "einops": [
+  "0.8.2",
+  "f66f128484094d249d65de21fa5d5207028584f22dca6b6cf0bad0bbf5c0c959"
+ ],
+ "filelock": [
+  "4.2.4",
+  "8aa94cf6fcfca10060f80dab63acf672f864f7c2fcb79ad0b1bcb14801d060eb"
+ ],
+ "flash_attn": [
+  "2.8.3+cu128torch2.9",
+  "fa6b536c368a804751a13115fc6d89a3c6579b48724cd1c30214e2804b0bbdd8"
+ ],
+ "flatbuffers": [
+  "25.12.19",
+  "1269d3dafe57d6abe7d0ee36e39cd93b545ab954f00c054960557520b87275dc"
+ ],
+ "flex_gemm": [
+  "1.0.0",
+  "c1d58c7d1bb0c95fdc38537e478514d3a241ad607f55f6220b5a3c7208b56b54"
+ ],
+ "fsspec": [
+  "2026.9.0",
+  "a02f76eda85f5933930ec4bd138106988afcd3f984e3fff1c8b5e794ab524b15"
+ ],
+ "gguf": [
+  "0.19.0",
+  "49bf2ac5b4fd9290281313a05853e19faf460ba62302a531bdaf79ab07b52e54"
+ ],
+ "glcontext": [
+  "3.1.0",
+  "2da2fd592cdc3582a364fd1f15f8a1a5bfaba80ee137e4fde8c7b3f6748091cb"
+ ],
+ "h11": [
+  "0.16.0",
+  "372b71dbb6f847bd3353eeabce15127c01427ededf52ce5aeb7a07e75036a29f"
+ ],
+ "hf-xet": [
+  "1.8.0",
+  "6ccca2a3740ae510ded8b706cc7866764af50169d5b46eb92f2af03b5895f702"
+ ],
+ "httpcore": [
+  "1.0.9",
+  "df9c3a731d221866d3e7d8f44109327924884b5165263904b25bf296410b9b25"
+ ],
+ "httpx": [
+  "0.28.1",
+  "ec371fc0784b050783cca13fb9934953fa73c111814250a1b53b92e94f9c9912"
+ ],
+ "huggingface_hub": [
+  "1.33.0",
+  "c2062f42339715aa4eb1dafbdd568dd3f6895e4f85f32d9c288e33e5a883ffd3"
+ ],
+ "idna": [
+  "3.20",
+  "0bbc1576cb1a5147a6776e7a20b35f180fb6d15419d966ed9daac6b2b0c8c437"
+ ],
+ "igraph": [
+  "1.0.0",
+  "ead7756f9dfddd9c8c1975cfa8af2d2bbf92f605948a1da7d11ad692571d235c"
+ ],
+ "importlib_metadata": [
+  "10.2.0",
+  "8007dee6eeafd1b0c4ca0831865252eec4186bdae4a93ecf579eac0b8a287b73"
+ ],
+ "jsonschema": [
+  "4.26.0",
+  "f137ffc69b3e281e5f93e23d968451fdb436b3f3f5b76c513915df863497ce84"
+ ],
+ "jsonschema-specifications": [
+  "2025.9.1",
+  "2211f5863d06cb01194f11be63f3fe5902c8b86e3a4ea91e8cb88d9cbfc77981"
+ ],
+ "kornia": [
+  "0.9.2",
+  "6fd140ada76dc8ecdba11834e247c2cb1b05862bab10ca85e647ba6559dbe398"
+ ],
+ "kornia_rs": [
+  "0.2.0",
+  "aa0d446c6b022b762a8d7927a20505bd50bb29c9f535b8058207db42c98f8a71"
+ ],
+ "lazy-importer": [
+  "0.1.0",
+  "082e132098654dc16c4a0146efd2a9941a6ed2fd6962c09744ae0189afd4c7a2"
+ ],
+ "lazy-loader": [
+  "0.6",
+  "57123daefd6c4762df6aed4d471e315cabdce40918d9b4f45c3f9e82aed68cbb"
+ ],
+ "llvmlite": [
+  "0.50.0",
+  "bdb445491893b11f990d6efdf9bd31d773d1fc54cf40eeeb587d6657ec1530fc"
+ ],
+ "markdown-it-py": [
+  "4.3.0",
+  "68830e153fd808bb3f6988349bb692b11563ce97dba06890d2fa8496d10b29b6"
+ ],
+ "mdurl": [
+  "0.1.2",
+  "60445531d65ee90eda13f85fcc4bbe005af49739aad140afaf77290b0e32561b"
+ ],
+ "meshlib": [
+  "3.2.0.29",
+  "af3bfa1a943f2f62ef4046685425184a3506064fb7c1652a269a3559d4e4b00d"
+ ],
+ "meshlib-core": [
+  "3.2.0.29",
+  "88061d7ad43c4b8e585111cbbdd4bb30515f67f9e29d11c37e88c1d3784cb50c"
+ ],
+ "mmgp": [
+  "3.8.2",
+  "8cd0c24cbbbeba6cd039b164e8327185c780f5da7942f88b3d47852526e41a1f"
+ ],
+ "moderngl": [
+  "5.13.0",
+  "5d7154097a54494e04720d5ce7cdb3a03db10f788073b2c31c86511ab2fe84f7"
+ ],
+ "mpmath": [
+  "1.3.0",
+  "5f272478bdd7fc7a405907702b1f2fb03639bbae2e094aac7a5011bd687154fd"
+ ],
+ "networkx": [
+  "3.7",
+  "dcc61a24bc47f71bc30bfdd8a5de0812a064427d9c83fb7d2d79264298230896"
+ ],
+ "ninja": [
+  "1.13.2",
+  "c306b7d87e2953f2cb9f8b5872f609331bfc7430564fa41ba6143bf6c71820d1"
+ ],
+ "numba": [
+  "0.68.1",
+  "8fe3b504b74ffbb3f610268cfda5174a3f035f9d068948f74aa2fe351677f20f"
+ ],
+ "numpy": [
+  "2.5.4",
+  "f3f8648fe4519d125dd7633464d938088b3806709ade8e269f0201e7f95c07b4"
+ ],
+ "nvidia-cublas-cu12": [
+  "12.8.4.1",
+  "f408a6669a6811305c50d8ed2ec3126856db8f6779da83a76d5e79a4da42c9f9"
+ ],
+ "nvidia-cuda-cupti-cu12": [
+  "12.8.90",
+  "5d6de897bb148cc23fe4684564e3ba7877fd9f659e04012e16023ef278b3323f"
+ ],
+ "nvidia-cuda-nvrtc-cu12": [
+  "12.8.93",
+  "46c5aed6b2aa5a334ed87b247023ccf205a1d1d8066a000ec1fa560169444d13"
+ ],
+ "nvidia-cuda-runtime-cu12": [
+  "12.8.90",
+  "65d9ca761a961abd0799dd7e9f4b2807acaca0177fdf1f22d3f614f29a79a812"
+ ],
+ "nvidia-cudnn-cu12": [
+  "9.10.2.21",
+  "2692ac8cc134dd8fe17d5cfbada7a61f46e0a7be596e6552fc658bae92f43fb1"
+ ],
+ "nvidia-cufft-cu12": [
+  "11.3.3.83",
+  "673400c8e5598e5bc941f068618b13a1dbbfc2a6fa34e2a61b5a968071345d2f"
+ ],
+ "nvidia-cufile-cu12": [
+  "1.13.1.3",
+  "72b2f292d2573697a1378a798f31748624b12321066c29f898d81fef6a27f6d2"
+ ],
+ "nvidia-curand-cu12": [
+  "10.3.9.90",
+  "583b51e0cbdfbd3ce3899df968652bb903e07db311e5f83babc2aa45e5a75606"
+ ],
+ "nvidia-cusolver-cu12": [
+  "11.7.3.90",
+  "01840a8fd45e91e0b8e30f31fbf3da9a8d5c0b52fea23dfd994ba1f0a93ca02d"
+ ],
+ "nvidia-cusparse-cu12": [
+  "12.5.8.93",
+  "2820509a8af1e622f7374d498a9529cf41c15f18f24fe036a4ea20b06af905aa"
+ ],
+ "nvidia-cusparselt-cu12": [
+  "0.7.1",
+  "08f4d749af2d28ece185b3271da07ea6d2aef94ff1cedcf6d37a291500fc2456"
+ ],
+ "nvidia-nccl-cu12": [
+  "2.27.5",
+  "fb10cfbb686eb8e27928db78cc81522f87d890874c2f62efdc1d7371ce65517d"
+ ],
+ "nvidia-nvjitlink-cu12": [
+  "12.8.93",
+  "01f72248440d38fae8a2ac758fd0719f1d5b1b42c02527a3eeba937731a858b0"
+ ],
+ "nvidia-nvshmem-cu12": [
+  "3.3.20",
+  "d9a99a7a3acf42fcb19ebbb14094701ad6ac4753c81e902268550e3431fe55d7"
+ ],
+ "nvidia-nvtx-cu12": [
+  "12.8.90",
+  "688a21db032b040ea462690c26b92353569fec1e2a8f1f3a14079f2ce933af00"
+ ],
+ "o_voxel": [
+  "0.0.1",
+  "82df6843d84233a912b1df292f4c77a9d7c49d462317d7c4eeb2741262cd7837"
+ ],
+ "onnxruntime": [
+  "1.32.0",
+  "42b4c6ee214694df0aa059595e06bdd60ec2f29010dc2ebfac501bdec867a95e"
+ ],
+ "opencv-python-headless": [
+  "5.1.0.95",
+  "a6f03b6d65481d63fc6853d3bcb79cebf1b8f080e1a62c503e96b3107fbe1d9a"
+ ],
+ "optimum-quanto": [
+  "0.2.7",
+  "dc5af36ffc9e2cbd81c625ccc55b37ac541859b0e6cb527dc9b8e47bb669c706"
+ ],
+ "packaging": [
+  "26.3",
+  "67152de5a0ead8d14184cb6c5babdef92bbdeb34cc4571726a5da5cabef8b8e3"
+ ],
+ "pillow": [
+  "13.0.0",
+  "d2a356c35766ef90fff187fe127a1d5738eaa838ef92ba7d6037aef8283243b3"
+ ],
+ "platformdirs": [
+  "4.14.8",
+  "52eff1c53f6730e0d52bf0f2c9c9bfc99eed2eb1fdeea9b42bb83884e0ebf731"
+ ],
+ "plyfile": [
+  "1.1.5",
+  "f2d95152711eefe7e5266c11b204fc80cf1108e8e10f77a10c6b67ab88a48216"
+ ],
+ "pooch": [
+  "1.9.0",
+  "77dd36751567137871de9e4e8388aee624f8a75859f2a2ecdd87da7f0ceb74f1"
+ ],
+ "protobuf": [
+  "7.36.2",
+  "4b32a0fd57eeef30c486248b7c444c5dc658c98ff993b88009ccbc6c45e731de"
+ ],
+ "psutil": [
+  "7.2.2",
+  "963e629e1e7d46abfff589f2935f97765e0cd7661a1bd5b5ad19a4d15b79ccbd"
+ ],
+ "pydantic": [
+  "2.14.4",
+  "559232854ec0233f1ca739656a3b1446695fea10d13c30e6289d6c25737d0a08"
+ ],
+ "pydantic_core": [
+  "2.50.5",
+  "d07a615ff1512f7da519a1819a55656a0a83da94b14e778332e4bb9109fae51e"
+ ],
+ "pymeshlab": [
+  "2025.7.post1",
+  "75600fdeda7da5cb64ff127f0ceddff3a2a1fe97fe06b8bcf4f8425b35dfd02b"
+ ],
+ "python-igraph": [
+  "1.0.0",
+  "4f03204fb82b36f4418f6dc60df92844cd5d53ae8ae9549230b2d1b2f14fdb1b"
+ ],
+ "rectpack": [
+  "0.2.2",
+  "a7820b336fc28101a886ac296ed4e6966b8c58e77ddeec993b2f20f7108fadec"
+ ],
+ "referencing": [
+  "0.37.0",
+  "63527586525e483fe02d0de8951e5bc7567d8918a88250f925a1fea8d5f0cc73"
+ ],
+ "regex": [
+  "2026.11.19",
+  "afebcc4f4c154c39655f01f8a87a8f7d6c18e21084d117a0300ec2df406ec46b"
+ ],
+ "rembg": [
+  "2.0.87",
+  "0016d099390854d9948b44d1844916c3b7c93240b5041e8700eb19b604e33cdc"
+ ],
+ "requests": [
+  "2.34.2",
+  "d86b7e5610fb18fdc9f50d44670abe694a0fdc140df987c2858f414711a2dc6c"
+ ],
+ "rich": [
+  "15.0.0",
+  "9fe615f38703742aac5f063e2afde313b89c488dd02c5b75e2e9b3f4b61a5a06"
+ ],
+ "rpds-py": [
+  "2026.9.1",
+  "28bb94e34d79bac174f97fe75f59a1d988b4616ee4cefe4f5d9b9d9f0cdcb6d7"
+ ],
+ "safetensors": [
+  "0.8.0",
+  "e04bee921bc31298ab2f2d14e4e6682d3ee300d11d45e83ffc15fc637248a87f"
+ ],
+ "sageattention": [
+  "1.0.6",
+  "92319f7e03a390bb65f527176a5dcc5fbf73ecdb90a90c8a3ffbcdafcced3774"
+ ],
+ "scikit-image": [
+  "0.26.0",
+  "034c130612d3e86a1d2ec621abb0c5e9fe95efe7f8c5f3a90e084f923bec3fb1"
+ ],
+ "scipy": [
+  "1.18.1",
+  "ed71dd24f0a84eb17a50aafd0bb0911819d519ac2d132a869c53b68487061bc8"
+ ],
+ "sdnq": [
+  "0.3.0",
+  "ff6d80d8f5b65a21c76b5d723b36167fb539b7769204d3be0e12160ef8107d96"
+ ],
+ "setuptools": [
+  "78.1.0",
+  "645db6c5a85d73018ffe1f4dc6df51412b661120bdf52664f62ce07397ccac4b"
+ ],
+ "shellingham": [
+  "1.5.4",
+  "e984d5f43ba24a112f4d4a9dfdcbc13b60a534450e22dadbee33566bc6a87226"
+ ],
+ "sympy": [
+  "1.14.0",
+  "bc0c4c7eae77c6bd4dd16c636f26ec04510b7eb302eedf2594dff67f4cb2e4ba"
+ ],
+ "texttable": [
+  "1.7.3",
+  "4566071c79e5f5c0d950d6e1069c402e48a70d2d9526ec49e25463db27b1c9e9"
+ ],
+ "tifffile": [
+  "2026.11.16",
+  "c85f1511ed82c3a4a019f3872f8d32217ea562be98c0a651f0681bbf89b5d0ad"
+ ],
+ "tokenizers": [
+  "0.22.2",
+  "60550752f757970c10b64ad9c1a7915d9f0e3b461b5383943fd88ba9e29c7eaf"
+ ],
+ "torch": [
+  "2.9.1+cu128",
+  "8008c6f0961b8965ce954c209999572dc99c5ad342ac773bf363c9ae22db2e77"
+ ],
+ "torchaudio": [
+  "2.11.0+cu128",
+  "060552e78ff3f864b991b938c1ea3d80ff991d9ce87d67b3cb6a348322477f11"
+ ],
+ "torchvision": [
+  "0.24.1+cu128",
+  "40767a30b6eea2f3d9fa39a6719f157c7a6a5f63498371f4b5829b4dc5a61aec"
+ ],
+ "tqdm": [
+  "4.70.1",
+  "fed1d59641804ec4b7d81859d6da04e5b53754da45e14e144c540b0ab449db42"
+ ],
+ "transformers": [
+  "5.2.0",
+  "f9624d8f7c7b8ec300896671d572f6335a19cb5f2d09d8417be8e18615d42d26"
+ ],
+ "trimesh": [
+  "5.2.1",
+  "4088b1df99dc66d694afc381bb831be6feb6ce18dbc52c3f498f5f4fa641029b"
+ ],
+ "triton": [
+  "3.5.1",
+  "bb6bac713a0b614372b0cb60a944a12ffe82de1b72d34c6cbf80aac86e78b48b"
+ ],
+ "typer": [
+  "0.29.2",
+  "121ef7c28d776b180a332e605edf3922d153c506f08564689c079d9b6e3478c9"
+ ],
+ "typer-slim": [
+  "0.24.0",
+  "ea99204de7fdd228e0394d493f9b40235c7625e4ad80f5e767d2c54813e6ac1f"
+ ],
+ "typing-inspection": [
+  "0.4.5",
+  "e31b5c9504af00e5245535dd7c6955514aa6aabd7254adfb0816c28d650b7968"
+ ],
+ "typing_extensions": [
+  "4.16.0",
+  "d48bb864c62b61a957d7ed760669dfd2dc484a7c9a5b2ca36295391f95145e09"
+ ],
+ "urllib3": [
+  "2.8.0",
+  "5c6d058417df2110d79db8fc016ac60e6a337dd7cc9005509ab0762cd3cf1346"
+ ],
+ "utils3d": [
+  "1.7",
+  "c6be0d05a13f918204d6bc16b3546dda47ab2ba8b43f1c81bd067f3afb747b91"
+ ],
+ "wheel": [
+  "0.48.0",
+  "61f82ac6de69dac044e205a9f87f6d6871d0b6ff2b3d5bd470c8efb21e61f9f3"
+ ],
+ "xatlas": [
+  "0.0.11",
+  "d78b9d67ecc0783514f0a9c056f8ec91ee549d5e4349b0156a1317a3f2c6fe89"
+ ],
+ "zipp": [
+  "4.1.2",
+  "650f6a75f38ff65faa2af90160929e64186839be7e2a9ccfe4a601585f15a0f4"
+ ],
+ "zstandard": [
+  "0.25.0",
+  "5ed7e671a63dfe0ba21f860ccf16fb0ae8c744ebb2cb93e1f7f2c2f533cd8d41"
+ ]
+}

@@ -291,6 +291,8 @@ def _executar_infer(estado: _WorkerEstado, req_path_str: str) -> dict[str, Any]:
         img_back = _infer._abrir_imagem_back(args)
         saida_dir = Path(args.saida_dir).expanduser()
 
+        from trellis_runtime import validar
+        validar(repo_dir)
         import torch
 
         resultado["torch"] = torch.__version__

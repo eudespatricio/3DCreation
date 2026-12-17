@@ -10,6 +10,7 @@ from tools import trellis2_chunked_1024 as chunk
 
 @pytest.mark.parametrize("stage", ("stage1", "stage2", "stage3", "stage4"))
 def test_worker_recebe_opcoes_sem_reinterpretar(tmp_path, monkeypatch, stage):
+    monkeypatch.setattr("trellis_runtime.validar", lambda repo: None)
     visto = []
 
     def etapa(*args):

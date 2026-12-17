@@ -108,6 +108,19 @@ def _rotacionar_malha_y(mesh: Any, yaw_deg: float) -> Any:
     return out
 
 
+def _conferir_uv(mesh: Any, orig_uv: Any) -> float:
+    import numpy as np
+    if orig_uv is None:
+        return 0.0
+    uv = getattr(mesh.visual, "uv", None)
+    if uv is None or uv.shape != orig_uv.shape or not uv.size:
+        raise RuntimeError("UV perdida")
+    delta = float(np.max(np.abs(np.asarray(uv) - orig_uv)))
+    if not math.isfinite(delta) or delta > 1e-6:
+        raise RuntimeError("UV divergente")
+    return delta
+
+
 def _exportar_com_ucx(out_mesh: Any, ucx_nodes: list[tuple[str, Any]], glb_out: Path) -> None:
     import trimesh
 
@@ -170,6 +183,8 @@ def retexturizar_malha_trellis2(
     if not (r_root / "trellis2_gguf").is_dir():
         raise FileNotFoundError(f"pacote trellis2_gguf ausente em {r_root}")
 
+    from trellis_runtime import validar
+    validar(r_root)
     import cv2
     import numpy as np
     import torch
@@ -288,11 +303,18 @@ def retexturizar_malha_trellis2(
             f"topologia alterada no postprocess_mesh: ({len(out_mesh.vertices)}, {len(out_mesh.faces)}) "
             f"!= ({len(orig_verts)}, {len(orig_faces)})"
         )
-    uv_max_diff = 0.0
-    if orig_uv is not None and getattr(out_mesh.visual, "uv", None) is not None:
-        uv_max_diff = float(np.max(np.abs(np.asarray(out_mesh.visual.uv) - orig_uv)))
+    uv_max_diff = _conferir_uv(out_mesh, orig_uv)
     out_mesh.vertices = orig_verts.copy()
-    _exportar_com_ucx(out_mesh, ucx_nodes, glb_out_p)
+    import tempfile
+    glb_out_p.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=glb_out_p.parent) as tmp:
+        arquivo = Path(tmp) / "teste.glb"
+        _exportar_com_ucx(out_mesh, ucx_nodes, arquivo)
+        reaberta, _ = _carregar_malha_e_ucx(arquivo)
+        uv_max_diff = max(uv_max_diff, _conferir_uv(reaberta, orig_uv))
+        if not np.array_equal(reaberta.faces, orig_faces) or not np.allclose(reaberta.vertices, orig_verts, atol=1e-6, rtol=0):
+            raise RuntimeError("topologia divergente no GLB")
+        arquivo.replace(glb_out_p)
 
     doc_res: dict[str, Any] = {
         "ok": True, "glb_in": str(glb_in_p), "glb_out": str(glb_out_p),

@@ -63,10 +63,14 @@ def avaliar(p: dict, raiz: str, uso: str) -> list[str]:
 
 def ambiente() -> dict:
     """Confere payload e licenças instalados no núcleo. Falha se o RECORD não os cobre."""
-    from .inventario import pacotes
     p = politica()
     site = Path(sys.prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
     validar_ferramentas(p)
+    return validar_nucleo(site, p)
+
+
+def validar_nucleo(site: Path, p: dict) -> dict:
+    from .inventario import pacotes
     dados = pacotes(site, True, set(p["nucleo"]))
     if sorted(x["id"] for x in dados) != sorted(p["nucleo"]):
         raise erro_licenca("núcleo incompleto ou duplicado")
@@ -136,9 +140,9 @@ def _conteudo(raiz: Path) -> str:
     return resumo(arquivos)
 
 
-def revisao(item: dict) -> str:
+def revisao(item: dict, uso: str | None = None) -> str:
     p = politica()
-    dados = [resumo(p), finalidade(), resumo(p["nucleo"])]
+    dados = [resumo(p), uso or finalidade(), resumo(p["nucleo"])]
     rota = item.get("rota")
     if rota in ("mesh", "i23d", "concept"):
         from .providers import concept, mesh_diag
@@ -168,7 +172,11 @@ def revisao(item: dict) -> str:
 
 
 def fontes_ok(lic: dict, resultado: dict) -> bool:
+    if not isinstance(lic, dict):
+        return False
     conceito = resultado.get("concept")
+    if isinstance(conceito, dict) and not isinstance(conceito.get("licenca"), dict):
+        return False
     if conceito is not None and (not isinstance(conceito, dict) or (conceito.get("licenca") or {}).get("uso_comercial") is not True):
         return False
     return lic.get("uso_comercial") is True
@@ -191,7 +199,7 @@ def comprovantes(man: dict, uso: str) -> dict[str,bytes]:
             or man["rota"] != "blocky" or man["asset_id"] != p["id"] or man["perfil"] != "godot4"
             or man["providers"] != p["providers"] or man["qc"]["aprovado"] is not True
             or resumo(man["files"]) != p["saida"] or man["origem_spec"]["arquivo"] != "lote"
-            or man["licenca"]["notice"] != p["aviso"] + f" | Forge3D/1 {uso} {p['receita']} {revisao(man)}"):
+            or man["licenca"]["notice"] != p["aviso"] + f" | Forge3D/1 {uso} {p['receita']} {revisao(man, uso)}"):
         raise erro_licenca("sem evidência válida para " + uso, motivos=erros)
     aviso = (AVISO + "\n" + p["componentes"]["primitiva"]["texto"] + "\n" + uso + "\n").encode()
     import hashlib
@@ -216,6 +224,8 @@ def exigir_destino(destino: Path, man: dict) -> None:
                 uso = u
     if uso != "avaliacao":
         conferir(destino, man, uso)
+    elif (destino/(man["asset_id"]+".receipt.json")).is_file():
+        raise erro_licenca("recibo sem finalidade correspondente")
 
 
 def novas_dependencias(raiz: Path) -> list[str]:
@@ -243,6 +253,8 @@ def novas_dependencias(raiz: Path) -> list[str]:
                     if m in p["restritos"] or m and m not in internos | sys.stdlib_module_names and m not in p["imports"][k]:
                         erros.append(f.name+" > "+m)
     from packaging.requirements import Requirement
+    site = Path(sys.prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    validar_nucleo(site, p)
     for nome in p["nucleo"]:
         for req in md.requires(nome) or ():
             r = Requirement(req)

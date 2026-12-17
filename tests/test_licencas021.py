@@ -124,6 +124,11 @@ def test_entrega_controlada(tmp_path,monkeypatch):
     spec.write_text(yaml.safe_dump(doc))
     assert main(["run", str(spec),"--no-cache"]) == 0
     assert main(["verify",str(dest)]) == 0
+    from forge3d.auditoria import relatar_ativos
+    monkeypatch.delenv("FORGE3D_FINALIDADE")
+    ativo, = relatar_ativos(dest)
+    assert ativo["usos"]["game-ready"]["estado"] == "verificado"
+    assert ativo["usos"]["premium"]["estado"] == "bloqueado"
     rel = empacotar(dest,"game-ready")
     arq = paths.raiz_estado()/rel["pacote"]
     assert offline(arq,"game-ready")["asset"] == "prova.bloco.01"
@@ -132,6 +137,7 @@ def test_entrega_controlada(tmp_path,monkeypatch):
     assert main(["audit-licenses","--zip",str(arq),"--finalidade","game-ready"]) == 5
     arq.write_bytes(arq.read_bytes()[:50])
     assert main(["audit-licenses","--zip",str(arq),"--finalidade","game-ready"]) == 5
+    monkeypatch.setenv("FORGE3D_FINALIDADE","game-ready")
     for ext in ("NOTICE","receipt.json"):
         arq = next(dest.glob("*."+ext))
         b = arq.read_bytes()
@@ -140,8 +146,65 @@ def test_entrega_controlada(tmp_path,monkeypatch):
             pipeline.verificar(dest)
         arq.write_bytes(b)
     antes = {p.name:p.read_bytes() for p in dest.iterdir()}
+    from forge3d import licencas
+    nova = politica()
+    nova["componentes"]["primitiva"]["pendencias"] = ["sem autorização"]
+    with monkeypatch.context() as mp:
+        mp.setattr(licencas,"politica",lambda:nova)
+        assert main(["run",str(spec)]) == 5
+        assert antes == {p.name:p.read_bytes() for p in dest.iterdir()}
     doc["lote"][0]["prompt"] = "outra fonte"
     spec.write_text(yaml.safe_dump(doc))
     for etapa in ("plan","run"):
         assert main([etapa,str(spec)]) == 5
         assert antes == {p.name:p.read_bytes() for p in dest.iterdir()}
+
+
+def test_revisao_peso_e_backend(tmp_path, monkeypatch):
+    from forge3d.licencas import revisao
+    monkeypatch.setenv("FORGE3D_MODELO_MESH","trellis2")
+    monkeypatch.setenv("FORGE3D_TRELLIS2_DIR",str(tmp_path))
+    peso = tmp_path/"models"/"local.gguf"
+    peso.parent.mkdir()
+    peso.write_bytes(b"a")
+    a = revisao({"rota":"i23d"})
+    bloco = revisao({"rota":"blocky"})
+    peso.write_bytes(b"b")
+    b = revisao({"rota":"i23d"})
+    monkeypatch.setenv("FORGE3D_TRELLIS2_QUANT","Q4_0")
+    assert len({a,b,revisao({"rota":"i23d"})}) == 3
+    assert bloco == revisao({"rota":"blocky"})
+
+
+def test_sem_record_nao_atesta_payload(tmp_path):
+    from forge3d.inventario import pacotes
+    meta = tmp_path/"teste-1.dist-info"
+    meta.mkdir()
+    (meta/"METADATA").write_text("Name: teste\nVersion: 1\n")
+    (tmp_path/"teste.py").write_text("pass")
+    item, = pacotes(tmp_path, True)
+    assert item["faltam"] and item["verificacao"] == "parcial"
+
+
+def test_processo_observado(tmp_path):
+    import json
+    from forge3d.errors import ForgeError
+    from forge3d.inventario import processos, sha
+    f = tmp_path/"trace-1.json"
+    r = tmp_path/"raster_uv.py"
+    r.write_text("pass")
+    with pytest.raises(ForgeError):
+        processos(tmp_path,r)
+    dado = dict(pid=1,pai=0,modulos=["raster_uv"],nativos=[],eventos=[["peso","privado"]],
+                raster=dict(arquivo=r.name,sha256=sha(r),adjacente=True))
+    f.write_text(json.dumps(dado))
+    assert processos(tmp_path,r)[0]["raster"] is True
+    assert "privado" not in json.dumps(processos(tmp_path,r))
+    r.write_text("alterado")
+    with pytest.raises(ForgeError):
+        processos(tmp_path,r)
+    r.write_text("pass")
+    dado["nativos"].append("_nvdiffrast_c.so")
+    f.write_text(json.dumps(dado))
+    with pytest.raises(ForgeError):
+        processos(tmp_path,r)

@@ -39,6 +39,11 @@ cp examples/lote_01.yaml "$RAIZ/fora/lote.yaml"
 sed -i "s|^destino_exportacao:.*|destino_exportacao: $RAIZ/state/forge3d/saida/lote_01|" "$RAIZ/fora/lote.yaml"
 cd "$RAIZ/fora"
 "$FORGE3D" audit-licenses --json > "$RAIZ/sbom.json"
+if [ -n "${FORGE3D_TEST_ZIP:-}" ]; then
+    "$FORGE3D" audit-licenses --zip "$FORGE3D_TEST_ZIP" --finalidade game-ready --json > "$RAIZ/offline.json"
+    grep -q '"exit": 0' "$RAIZ/offline.json"
+    echo "WHEEL_ZIP_OK"
+fi
 "$FORGE3D" validate lote.yaml
 "$FORGE3D" migrate lote.yaml --json | grep -q '"para": "forge3d/spec@7"'
 "$FORGE3D" plan lote.yaml --json > "$RAIZ/plan.json"

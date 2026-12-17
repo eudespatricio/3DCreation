@@ -38,11 +38,14 @@ def pacotes(site: Path, completo: bool = False, selecionar: set[str] | None = No
         faltam = int(not registros)
         nativos = []
         for f in registros:
-            if f.is_absolute() or ".." in f.parts or f.suffix == ".pyc":
+            if f.is_absolute():
+                faltam += 1
+                continue
+            if ".." in f.parts or f.suffix == ".pyc":
                 continue
             p = Path(str(dist.locate_file(f)))
             lic = f.name.lower().startswith(("license", "licence", "copying", "notice"))
-            if not p.is_file():
+            if not p.is_file() or not p.resolve().is_relative_to(site.resolve()):
                 faltam += 1
                 continue
             if ".so" in f.name:
@@ -122,3 +125,30 @@ def inventario(raiz: Path, completo: bool) -> dict:
             "ambientes": {k: [d for site in v.glob("lib/python*/site-packages")
                               for d in pacotes(site, completo)] for k, v in sites.items()},
             "arquivos": {k: fontes(v) for k, v in bases.items() if v.exists()}}
+
+
+def processos(pasta: Path, raster: Path) -> list[dict]:
+    """Relata a observação, sem aceitar o arquivo como autorização ou prova de completude."""
+    from .errors import erro_licenca
+    saida = []
+    for arquivo in sorted(pasta.rglob("trace-*.json")):
+        if arquivo.is_symlink() or not arquivo.is_file():
+            raise erro_licenca("rastro externo")
+        dados = json.loads(arquivo.read_bytes())
+        nomes = []
+        for chave in ("modulos", "nativos"):
+            nomes.extend(dados[chave])
+        eventos = dados["eventos"]
+        nomes.extend(valor for tipo, valor in eventos)
+        if any("nvdiff" in nome.lower() for nome in nomes):
+            raise erro_licenca("backend restrito observado em processo")
+        uv = dados.get("raster")
+        if uv is not None and (uv.get("arquivo") != "raster_uv.py" or uv.get("sha256") != sha(raster)
+                               or (uv.get("venv") is not True and uv.get("adjacente") is not True)):
+            raise erro_licenca("origem ou hash do raster divergente")
+        saida.append(dict(pid=int(dados["pid"]), pai=int(dados["pai"]), evidencia=sha(arquivo),
+                          raster=uv is not None, modulos=len(dados["modulos"]), nativos=len(dados["nativos"]),
+                          eventos={tipo:sum(t == tipo for t, _ in eventos) for tipo, _ in eventos}))
+    if not saida:
+        raise erro_licenca("sem rastros de execução")
+    return saida

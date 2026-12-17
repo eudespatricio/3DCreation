@@ -155,7 +155,8 @@ def _retiradas(destino, novos, limpar):
             obsoletos.update(antigos)
             for ext in (".receipt.json", ".NOTICE"):
                 extra = _caminho_seguro(destino, man["asset_id"] + ext)
-                if extra.is_file():
+                if extra.is_file() and any(" | Forge3D/1 "+u+" " in man.get("licenca",{}).get("notice","")
+                                           for u in ("game-ready","premium","jogo")):
                     obsoletos.add(extra)
             if p not in novos:
                 obsoletos.add(p)
